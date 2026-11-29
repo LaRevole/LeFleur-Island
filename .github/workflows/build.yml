@@ -3,8 +3,12 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -88,3 +92,48 @@ jobs:
         with:
           name: DynamicIsland-setup
           path: dist/*-setup.exe
+
+      - name: Extract version & notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content DynamicIsland.csproj
+          $ver = ($proj.Project.PropertyGroup | Where-Object Version | Select-Object -First 1).Version
+          "APP_VER=$ver" >> $env:GITHUB_ENV
+          $tag = "${{ github.ref_name }}"
+          "TAG=$tag" >> $env:GITHUB_ENV
+          Copy-Item DynamicIsland-win-x64.zip "dist/LeFleur-Island-$ver-win-x64.zip" -Force
+          $lines = Get-Content CHANGELOG.md -Encoding UTF8
+          $start = ($lines | Select-String "^##\s+$([regex]::Escape($ver))\b" | Select-Object -First 1).LineNumber
+          $notes = @()
+          if ($start) {
+            for ($i = $start; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -match "^##\s+\d") { break }
+              $notes += $lines[$i]
+            }
+          }
+          if (-not $notes -or ($notes -join "").Trim().Length -eq 0) {
+            $notes = @("LeFleur Island $ver")
+          }
+          $notes | Set-Content (Join-Path $env:RUNNER_TEMP "release-notes.md") -Encoding UTF8
+
+      - name: Create or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:TAG
+          $ver = $env:APP_VER
+          $notes = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          $setup = (Get-ChildItem dist/*-setup.exe | Select-Object -First 1).FullName
+          $zip = (Get-ChildItem dist/*-win-x64.zip | Select-Object -First 1).FullName
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setup $zip --clobber
+            gh release edit $tag --title "LeFleur Island $ver" --notes-file $notes --latest
+          } else {
+            gh release create $tag $setup $zip --title "LeFleur Island $ver" --notes-file $notes --latest
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed: $LASTEXITCODE" }
