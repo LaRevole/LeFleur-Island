@@ -9,7 +9,7 @@ namespace DynamicIsland;
 
 /// <summary>
 /// Built-in voice recorder (tab + Home action + Ctrl+Shift+R): records 48 kHz mono PCM WAV
-/// into Documents\LeFleur Atoll\Voice, shows live timer and level, and plays back saved clips.
+/// into Documents\LeFleur Island\Voice, shows live timer and level, and plays back saved clips.
 /// </summary>
 public partial class MainWindow
 {
@@ -254,9 +254,14 @@ public partial class MainWindow
         List<FileInfo> files = [];
         try
         {
-            if (Directory.Exists(VoiceRecorder.DefaultFolder))
-                files = new DirectoryInfo(VoiceRecorder.DefaultFolder).GetFiles("*.wav")
-                    .OrderByDescending(f => f.LastWriteTime).Take(30).ToList();
+            var dirs = new[] { VoiceRecorder.DefaultFolder, VoiceRecorder.LegacyFolder }
+                .Where(Directory.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            files = dirs
+                .SelectMany(d => new DirectoryInfo(d).GetFiles("*.wav"))
+                .OrderByDescending(f => f.LastWriteTime)
+                .Take(30)
+                .ToList();
         }
         catch (Exception ex) { Log.Write("voice list: " + ex.Message); }
 

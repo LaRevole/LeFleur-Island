@@ -53,7 +53,20 @@ public sealed class RubberStack : StackPanel
         _rim.GradientStops.Add(new GradientStop(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), 1));
         AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, e) => { if (e.OriginalSource is ToggleButton t && t.Parent == this) Choose(t); }));
         Loaded += (_, _) => { foreach (var t in Children.OfType<ToggleButton>()) Adopt(t); _chosen ??= Children.OfType<ToggleButton>().FirstOrDefault(t => t.IsChecked == true); Retarget(snap: true); };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) Stop(); };
+        MouseLeave += (_, _) => { if (!_dragging) _pressed = false; };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) return;
+            _pressed = false;
+            if (_dragging) { _dragging = false; if (IsMouseCaptured) ReleaseMouseCapture(); }
+            Stop();
+        };
+        IsHitTestVisibleChanged += (_, _) =>
+        {
+            if (IsHitTestVisible) return;
+            _pressed = false;
+            if (_dragging) { _dragging = false; if (IsMouseCaptured) ReleaseMouseCapture(); }
+        };
     }
 
     protected override void OnVisualChildrenChanged(DependencyObject? added, DependencyObject? removed)
@@ -178,7 +191,7 @@ public sealed class RubberStack : StackPanel
     protected override void OnPreviewMouseMove(MouseEventArgs e)
     {
         base.OnPreviewMouseMove(e);
-        if (!_pressed || e.LeftButton != MouseButtonState.Pressed || _chosen == null) return;
+        if (!_pressed || !IsVisible || !IsHitTestVisible || e.LeftButton != MouseButtonState.Pressed || _chosen == null) return;
         double at = Along(e);
         if (!_dragging)
         {

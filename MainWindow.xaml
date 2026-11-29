@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:DynamicIsland.Views"
-        Title="LeFleur Atoll"
+        Title="LeFleur Island"
         Width="900" Height="720"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" ShowActivated="False"
@@ -56,7 +56,7 @@
       </Border.RenderTransform>
       <Border.ContextMenu>
         <ContextMenu x:Name="IslandMenu">
-          <MenuItem Header="Виджеты на рабочем столе…" Click="EditWidgets_Click"><MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8A9;"/></MenuItem.Icon></MenuItem>
+          <MenuItem x:Name="MenuWidgetsItem" Header="Виджеты на рабочем столе…" Click="EditWidgets_Click"><MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8A9;"/></MenuItem.Icon></MenuItem>
           <MenuItem x:Name="PlacementMenu" Header="Положение" SubmenuOpened="PlacementMenu_Opened"><MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8A0;"/></MenuItem.Icon>
             <MenuItem Header="Сверху у края" Tag="dock" Click="PlacementItem_Click"/>
             <MenuItem Header="Плавающий" Tag="float" Click="PlacementItem_Click"/>
@@ -164,6 +164,13 @@
                     ToolTip="Микрофон выключен · нажмите, чтобы включить (Ctrl+Alt+M)"
                     MouseLeftButtonUp="MicMuteBadge_Click" Visibility="Collapsed">
               <TextBlock Text="&#xEC54;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="#FF453A"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Border x:Name="SoundMuteBadge" Width="20" Height="20" CornerRadius="10" Margin="0,0,6,0"
+                    Background="#28FF453A" BorderBrush="#FF453A" BorderThickness="1" Cursor="Hand"
+                    ToolTip="Звук выключен · нажмите, чтобы включить"
+                    MouseLeftButtonUp="SoundMuteBadge_Click" Visibility="Collapsed">
+              <TextBlock Text="&#xE74F;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="#FF453A"
                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Margin="0,0,5,0" Visibility="Collapsed"/>
@@ -498,7 +505,8 @@
               </Grid>
 
               <!-- the player in one line, while a service's site takes the place -->
-              <Border x:Name="MusicBar" Style="{StaticResource Tile}" Padding="10,8" Visibility="Collapsed">
+              <Border x:Name="MusicBar" Style="{StaticResource Tile}" Padding="10,8" Visibility="Collapsed"
+                      Cursor="Hand" MouseLeftButtonUp="MusicBar_Click" ToolTip="Скрыть сайт и открыть проигрыватель">
                 <DockPanel>
                   <Border x:Name="BarArt" Width="42" Height="42" CornerRadius="11" Background="{DynamicResource ChipBg}"/>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -1009,8 +1017,8 @@
               <DockPanel>
                 <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
                   <Button DockPanel.Dock="Left" Style="{StaticResource GhostPill}" Foreground="#FF6961" Content="Выйти" Click="Exit_Click"/>
-                  <!-- the Atoll channel on Telegram: news, betas, ideas -->
-                  <Button DockPanel.Dock="Right" Width="30" Height="30" Cursor="Hand" ToolTip="Канал Atoll в Telegram" Click="Telegram_Click"
+                  <!-- the Island channel on Telegram: news, betas, ideas -->
+                  <Button DockPanel.Dock="Right" Width="30" Height="30" Cursor="Hand" ToolTip="Канал LeFleur Island в Telegram" Click="Telegram_Click"
                           Background="Transparent" BorderThickness="0" Padding="0" Margin="4,0,0,0">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
@@ -1023,7 +1031,7 @@
                     </Button.Template>
                   </Button>
                   <Button x:Name="DonateButton" DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,6" Visibility="Collapsed"
-                          ToolTip="Поддержать разработку Atoll" Click="Donate_Click">
+                          ToolTip="Поддержать разработку LeFleur Island" Click="Donate_Click">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="&#xEB52;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="#FF5C8A" VerticalAlignment="Center" Margin="0,0,6,0"/>
                       <TextBlock Text="Поддержать" VerticalAlignment="Center"/>
@@ -1261,7 +1269,15 @@
                 </Border>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
-                    <CheckBox x:Name="HoverSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Раскрывать при наведении"/>
+                    <DockPanel Margin="0,0,0,8">
+                      <TextBlock Text="Открытие острова" FontSize="12.5" VerticalAlignment="Center"/>
+                      <Border Background="{DynamicResource TileBg}" CornerRadius="13" Padding="2" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal">
+                          <RadioButton x:Name="OpenHoverMode" Style="{StaticResource Segment}" GroupName="OpenMode" Content="При наведении" Checked="OpenMode_Checked"/>
+                          <RadioButton x:Name="OpenClickMode" Style="{StaticResource Segment}" GroupName="OpenMode" Content="Только по клику" Checked="OpenMode_Checked"/>
+                        </StackPanel>
+                      </Border>
+                    </DockPanel>
                     <CheckBox x:Name="YieldSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Уступать курсору"/>
                     <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,-4,0,6"
                                Text="Курсор пролетает по острову (в игре, по пути к вкладкам) — остров становится прозрачным и пропускает клики к окну под ним. Задержите на нём курсор или упритесь в верхний край — и он вернётся. В играх на весь экран не мешает совсем."/>
@@ -1335,7 +1351,32 @@
                         <TextBlock x:Name="TranslateHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                     </DockPanel>
+                    <DockPanel Margin="0,0,0,10">
+                      <ComboBox x:Name="InvulnerableHotkeyBox" DockPanel.Dock="Right" Style="{StaticResource SoftCombo}" Width="200"
+                                SelectionChanged="InvulnerableHotkey_Changed"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Режим «неуязвимости» клавишами" FontSize="13"/>
+                        <TextBlock x:Name="InvulnerableHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,10">
+                      <ComboBox x:Name="MicMuteHotkeyBox" DockPanel.Dock="Right" Style="{StaticResource SoftCombo}" Width="200"
+                                SelectionChanged="MicMuteHotkey_Changed"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Выключение микрофона клавишами" FontSize="13"/>
+                        <TextBlock x:Name="MicMuteHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
                     <CheckBox x:Name="MicMuteDotSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Индикатор выключенного микрофона в острове"/>
+                    <DockPanel Margin="0,0,0,10">
+                      <ComboBox x:Name="SoundMuteHotkeyBox" DockPanel.Dock="Right" Style="{StaticResource SoftCombo}" Width="200"
+                                SelectionChanged="SoundMuteHotkey_Changed"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Выключение звука клавишами" FontSize="13"/>
+                        <TextBlock x:Name="SoundMuteHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <CheckBox x:Name="SoundMuteDotSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Индикатор выключенного звука в острове"/>
 
                     <CheckBox x:Name="LiteSwitch" Style="{StaticResource Switch}" Click="Lite_Click" ToolTip="Без стекла, свечения и эффектов: заметно меньше нагрузка" Content="Облегчённая графика для слабых ПК"/>
                     <v:CopyButton x:Name="PerfReportButton" Style="{StaticResource GhostPill}" HorizontalAlignment="Left" Padding="12,6" Margin="0,0,0,10"
@@ -1375,6 +1416,7 @@
                     <CheckBox x:Name="NotifySwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Сообщения Telegram, Discord, Viber… на острове"/>
                     <CheckBox x:Name="NotifyAllSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Уведомления всех приложений, не только мессенджеров"/>
                     <TextBlock x:Name="NotifyHint" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,-4,0,8" Visibility="Collapsed"/>
+                    <CheckBox x:Name="WidgetsEnabledSwitch" Style="{StaticResource Switch}" Click="WidgetsEnabled_Click" Content="Система виджетов на рабочем столе"/>
                     <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Click="Autostart_Click" Content="Запускать вместе с Windows"/>
                     <CheckBox x:Name="CleanDesktopSwitch" Style="{StaticResource Switch}" Click="CleanDesktopSwitch_Click"
                               Content="Чистый рабочий стол: прятать значки"/>
@@ -1389,7 +1431,7 @@
                             Click="Uninstall_Click" ToolTip="Удалить приложение, автозапуск и хуки Claude Code">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock Text="Удалить Atoll" VerticalAlignment="Center"/>
+                        <TextBlock Text="Удалить LeFleur Island" VerticalAlignment="Center"/>
                       </StackPanel>
                     </Button>
                   </StackPanel>
@@ -1408,7 +1450,7 @@
                     <CheckBox x:Name="RecSysSwitch" Style="{StaticResource Switch}" Margin="0,10,0,4" Click="RecordAudio_Click" Content="Запись экрана: звук компьютера"/>
                     <CheckBox x:Name="RecMicSwitch" Style="{StaticResource Switch}" Click="RecordAudio_Click" Content="Запись экрана: микрофон"/>
                     <TextBlock Style="{StaticResource Muted}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
-                               Text="Ctrl+Alt+S — скриншот области · Ctrl+Alt+R — запись · Ctrl+Shift+R — диктофон · Ctrl+Alt+M — микрофон · Ctrl+Shift+T — перевод · Ctrl+Alt+I — показать/спрятать · Ctrl+Alt+Space — командная строка"/>
+                               Text="Ctrl+Alt+S — скриншот области · Ctrl+Alt+R — запись · Ctrl+Shift+R — диктофон · Ctrl+Alt+M — микрофон · Ctrl+Alt+U — звук · Ctrl+Shift+T — перевод · Ctrl+Alt+G — неуязвимость · Ctrl+Alt+I — показать/спрятать · Ctrl+Alt+Space — командная строка"/>
                   </StackPanel>
                 </Border>
                   </StackPanel>

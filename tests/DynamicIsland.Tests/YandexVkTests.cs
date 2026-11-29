@@ -37,6 +37,17 @@ public class YandexVkTests
     public void CyrillicAndLatinArtists(string a, string b, bool same) => Assert.Equal(same, LyricsService.SameArtist(a, b));
 
     [Fact]
+    public void VkMusicHasValidUrlsAndSignInHosts()
+    {
+        var vk = MusicPlayers.ById("vk");
+        Assert.Equal("vk", vk.Id);
+        Assert.Equal("https://vk.com/audio", vk.Home);
+        Assert.Equal("https://vk.com/audio?q=%D0%9A%D0%B8%D0%BD%D0%BE", MusicPlayers.AddressFor(vk, "Кино"));
+        Assert.True(SafeShell.IsOnHost("https://id.vk.com/", MusicPlayers.Hosts));
+        Assert.True(SafeShell.IsOnHost("https://vk.ru/", MusicPlayers.Hosts));
+    }
+
+    [Fact]
     public void TitleOnlySearchTakesTheLatinSpelling()
     {
         // LRCLIB's answer for "По барам" (real, shortened): another artist first, the right one in Latin letters

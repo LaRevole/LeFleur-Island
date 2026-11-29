@@ -37,12 +37,13 @@ public partial class MainWindow
         if (_chat == null || _chatStarting) return;
         if (_mode == Mode.Expanded && TabChat.IsChecked == true) { _chatSeenAt = DateTime.Now; return; }
         var idle = DateTime.Now - _chatSeenAt;
-        if (idle >= ChatSuspendAfter && idle < ChatIdle)
+        var core = Services.WebViewHelper.TryCore(_chat);
+        if (core != null && idle >= ChatSuspendAfter && idle < ChatIdle)
         {
-            _ = Services.WebViewHelper.TrySuspendIfIdleAsync(_chat.CoreWebView2);
+            _ = Services.WebViewHelper.TrySuspendIfIdleAsync(core);
             return;
         }
-        if (idle < ChatIdle) return;
+        if (core != null && idle < ChatIdle) return;
         var chat = _chat;
         _chat = null;
         try

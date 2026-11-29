@@ -84,7 +84,7 @@ public partial class MainWindow
         var progress = new Progress<double>(p => UpdateStatus.Text = L.F("Скачиваю обновление… {0:0}%", p * 100));
         try
         {
-            ShowToast("", L.F("Скачиваю Atoll {0}…", _update.Version.ToString(3)), null);
+            ShowToast("", L.F("Скачиваю LeFleur Island {0}…", _update.Version.ToString(3)), null);
             var setup = await Updater.DownloadAsync(_update, progress);
             UpdateStatus.Text = L.T("Устанавливаю…");
             Updater.Install(setup);   // the installer closes the island and starts the new version

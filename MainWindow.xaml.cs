@@ -59,6 +59,15 @@ public partial class MainWindow : Window
         InitializeComponent();
         HomeMissed.Resized += RefitIsland;
         _shrinkTimer.Tick += (_, _) => ShrinkNow();
+        Island.LostMouseCapture += (_, _) =>
+        {
+            _pressed = false;
+            if (!_dragging) return;
+            _dragging = false;
+            _px.Stiffness = _py.Stiffness = 560;
+            Release();
+            Unsquish(1.6);
+        };
         // Esc folds the open island (when nothing inside used the key first, e.g. the app search)
         KeyDown += (_, e) =>
         {
@@ -3301,12 +3310,15 @@ public partial class MainWindow : Window
         ApplyCaptureExclusion();
         Native.AddClipboardFormatListener(_hwnd);
         uint mods = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
-        foreach (var (id, vk, name) in new[] { (1, 0x49u, "I"), (2, 0x54u, "T"), (3, 0x53u, "S"), (4, 0x52u, "R"), (8, 0x4Du, "M") })
+        foreach (var (id, vk, name) in new[] { (1, 0x49u, "I"), (2, 0x54u, "T"), (3, 0x53u, "S"), (4, 0x52u, "R") })
             if (!Native.RegisterHotKey(_hwnd, id, mods, vk))
                 Log.Write($"Ctrl+Alt+{name} is taken by another program");
         RegisterCommandHotkey();
         RegisterOpenHotkey();
         RegisterTranslateHotkey();
+        RegisterInvulnerableHotkey();
+        RegisterMicMuteHotkey();
+        RegisterSoundMuteHotkey();
         if (!Native.RegisterHotKey(_hwnd, 10, Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT, 0x52u))
             Log.Write("Ctrl+Shift+R is taken by another program");
     }
@@ -3371,11 +3383,172 @@ public partial class MainWindow : Window
             SetMode(Mode.Compact);
             return;
         }
+        if (_invulnerable) ToggleInvulnerableMode();
         if (_hidden) ShowIsland();
         _pinnedOpen = true;   // stays open until the shortcut, Esc or a click elsewhere
         GrowWindow();
         Expand();
         Activate();
+    }
+
+    // ---------------------------------------------------------------- invulnerable mode (80% opacity + click-through)
+
+    private bool _invulnerable;
+
+    public static readonly (string Name, uint Mods, uint Vk)[] InvulnerableHotkeys =
+    [
+        ("Ctrl+Alt+G", Native.MOD_CONTROL | Native.MOD_ALT, 0x47),
+        ("Ctrl+Shift+G", Native.MOD_CONTROL | 0x4, 0x47),
+        ("Ctrl+Alt+P", Native.MOD_CONTROL | Native.MOD_ALT, 0x50),
+        ("Alt+Shift+I", Native.MOD_ALT | 0x4, 0x49),
+    ];
+
+    /// <summary>Registers the invulnerability shortcut; false when another program already owns it.</summary>
+    private bool RegisterInvulnerableHotkey()
+    {
+        if (_hwnd == IntPtr.Zero) return true;
+        Native.UnregisterHotKey(_hwnd, 11);
+        var hk = InvulnerableHotkeys.FirstOrDefault(h => h.Name == _settings.InvulnerableHotkey);
+        if (hk.Name == null) return true;   // off
+        bool ok = Native.RegisterHotKey(_hwnd, 11, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
+        if (!ok) Log.Write($"{hk.Name} is taken by another program");
+        return ok;
+    }
+
+    // ---------------------------------------------------------------- mic mute hotkey (backup when Ctrl+Alt+M is taken)
+
+    public static readonly (string Name, uint Mods, uint Vk)[] MicMuteHotkeys =
+    [
+        ("Ctrl+Alt+M", Native.MOD_CONTROL | Native.MOD_ALT, 0x4D),
+        ("Ctrl+Shift+M", Native.MOD_CONTROL | 0x4, 0x4D),
+        ("Alt+Shift+M", Native.MOD_ALT | 0x4, 0x4D),
+        ("Ctrl+Alt+N", Native.MOD_CONTROL | Native.MOD_ALT, 0x4E),
+    ];
+
+    private bool _micMuteBackupOnly;
+
+    /// <summary>
+    /// Registers the mic-mute shortcut; when the default Ctrl+Alt+M is already taken by another app,
+    /// registers Ctrl+Shift+M (id 12) as a fallback so the user always gets a working hotkey.
+    /// </summary>
+    private bool RegisterMicMuteHotkey()
+    {
+        if (_hwnd == IntPtr.Zero) return true;
+        Native.UnregisterHotKey(_hwnd, 8);
+        Native.UnregisterHotKey(_hwnd, 12);
+        _micMuteBackupOnly = false;
+        var hk = MicMuteHotkeys.FirstOrDefault(h => h.Name == _settings.MicMuteHotkey);
+        if (hk.Name == null) return true;   // off
+        bool ok = Native.RegisterHotKey(_hwnd, 8, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
+        if (ok) return true;
+        Log.Write($"{hk.Name} is taken by another program");
+        if (hk.Name == "Ctrl+Alt+M" && Native.RegisterHotKey(_hwnd, 12, (Native.MOD_CONTROL | 0x4) | Native.MOD_NOREPEAT, 0x4D))
+        {
+            _micMuteBackupOnly = true;
+            Log.Write("Ctrl+Shift+M registered as backup mic mute hotkey");
+            return true;
+        }
+        return false;
+    }
+
+    private string? ActiveMicMuteShortcut() => string.IsNullOrEmpty(_settings.MicMuteHotkey)
+        ? null
+        : _micMuteBackupOnly ? "Ctrl+Shift+M" : _settings.MicMuteHotkey;
+
+    // ---------------------------------------------------------------- sound mute hotkey (all playback devices)
+
+    public static readonly (string Name, uint Mods, uint Vk)[] SoundMuteHotkeys =
+    [
+        ("Ctrl+Alt+U", Native.MOD_CONTROL | Native.MOD_ALT, 0x55),
+        ("Ctrl+Shift+U", Native.MOD_CONTROL | 0x4, 0x55),
+        ("Alt+Shift+U", Native.MOD_ALT | 0x4, 0x55),
+        ("Ctrl+Alt+B", Native.MOD_CONTROL | Native.MOD_ALT, 0x42),
+    ];
+
+    private bool _soundMuteBackupOnly;
+
+    /// <summary>
+    /// Registers the global output-mute shortcut; when the default Ctrl+Alt+U is already taken by another app,
+    /// registers Ctrl+Shift+U (id 14) as a fallback so the user always gets a working hotkey.
+    /// </summary>
+    private bool RegisterSoundMuteHotkey()
+    {
+        if (_hwnd == IntPtr.Zero) return true;
+        Native.UnregisterHotKey(_hwnd, 13);
+        Native.UnregisterHotKey(_hwnd, 14);
+        _soundMuteBackupOnly = false;
+        var hk = SoundMuteHotkeys.FirstOrDefault(h => h.Name == _settings.SoundMuteHotkey);
+        if (hk.Name == null) return true;   // off
+        bool ok = Native.RegisterHotKey(_hwnd, 13, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
+        if (ok) return true;
+        Log.Write($"{hk.Name} is taken by another program");
+        if (hk.Name == "Ctrl+Alt+U" && Native.RegisterHotKey(_hwnd, 14, (Native.MOD_CONTROL | 0x4) | Native.MOD_NOREPEAT, 0x55))
+        {
+            _soundMuteBackupOnly = true;
+            Log.Write("Ctrl+Shift+U registered as backup sound mute hotkey");
+            return true;
+        }
+        return false;
+    }
+
+    private string? ActiveSoundMuteShortcut() => string.IsNullOrEmpty(_settings.SoundMuteHotkey)
+        ? null
+        : _soundMuteBackupOnly ? "Ctrl+Shift+U" : _settings.SoundMuteHotkey;
+
+    private void ToggleInvulnerableMode()
+    {
+        _invulnerable = !_invulnerable;
+        if (_invulnerable)
+        {
+            if (_hidden) ShowIsland();
+            if (IslandMenu != null) IslandMenu.IsOpen = false;
+            _pinnedOpen = false;
+            _expandDelay.Stop();
+            _collapseDelay.Stop();
+            _pressed = false;
+            if (_dragging)
+            {
+                _dragging = false;
+                Island.ReleaseMouseCapture();
+            }
+            Release();
+            Unsquish(0);
+            _yield.Reset();
+            if (_mode != Mode.Compact) SetMode(Mode.Compact);
+            ClickThrough(true);
+            _idleTargetOpacity = null;
+            UpdateIdleDim();
+            ApplyInvulnerableToPopups();
+            ShowKeyPill("\uE8F4", L.T("Режим неуязвимости"), "80%", Color.FromRgb(0x5E, 0x5C, 0xE6));
+        }
+        else
+        {
+            ClickThrough(false);
+            _idleTargetOpacity = null;
+            UpdateIdleDim();
+            ApplyInvulnerableToPopups();
+            Kick(2);
+            ShowKeyPill("\uE72E", L.T("Режим неуязвимости выкл"), null, null);
+        }
+    }
+
+    private void ApplyInvulnerableToPopups()
+    {
+        double op = _invulnerable ? 0.80 : 1.0;
+        if (_keyLayer != null) _keyLayer.Opacity = op;
+        if (_sideLayer != null) _sideLayer.Opacity = op;
+        _sideToast?.SetInvulnerable(_invulnerable);
+        ApplyWindowInvulnerable(_card, _invulnerable);
+    }
+
+    private static void ApplyWindowInvulnerable(Window? win, bool on)
+    {
+        if (win == null) return;
+        win.Opacity = on ? 0.80 : 1.0;
+        var h = new WindowInteropHelper(win).Handle;
+        if (h == IntPtr.Zero) return;
+        int ex = Native.GetWindowLong(h, Native.GWL_EXSTYLE);
+        Native.SetWindowLong(h, Native.GWL_EXSTYLE, on ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -3402,9 +3575,11 @@ public partial class MainWindow : Window
                 case 4: _ = RunAction("record"); break;
                 case 5 or 6: ToggleCommandBar(); break;
                 case 7: ToggleOpenFromKeyboard(); break;
-                case 8: ToggleMicMute(); break;
+                case 8 or 12: ToggleMicMute(); break;
                 case 9: _ = TranslateSelectionAsync(); break;
                 case 10: ToggleVoiceRecording(); break;
+                case 11: ToggleInvulnerableMode(); break;
+                case 13 or 14: ToggleSoundMute(); break;
             }
             handled = true;
         }
@@ -3417,7 +3592,7 @@ public partial class MainWindow : Window
     {
         if (_shutDown) return;
         _shutDown = true;
-        for (int id = 1; id <= 10; id++) Native.UnregisterHotKey(_hwnd, id);
+        for (int id = 1; id <= 14; id++) Native.UnregisterHotKey(_hwnd, id);
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();
         _media.Dispose();
@@ -3915,9 +4090,9 @@ public partial class MainWindow : Window
         _collapseDelay.Stop();
         _shrinkTimer.Stop();
         GrowWindow();   // room to open, before anything moves (resizing mid-animation would stutter)
-        if (_mode == Mode.Compact && !_dragging) PrecaptureFrost(TargetSize(Mode.Expanded));   // and the glass's picture for the open size
         if (_mode == Mode.Compact && !_dragging)
         {
+            if (_settings.ExpandOnHover) PrecaptureFrost(TargetSize(Mode.Expanded));   // and the glass's picture for the open size
             Squish(1.05); // swells a little under the cursor
             Kick(1.2);
             if (_settings.ExpandOnHover) _expandDelay.Start();
@@ -3959,6 +4134,7 @@ public partial class MainWindow : Window
         foreach (var page in AllPages)
             page.Visibility = Visibility.Collapsed;
 
+        CurrentPage.IsHitTestVisible = true;
         Reveal(CurrentPage, 0.98, slide, 0);
         UpdatePageDots();
         if (_mode == Mode.Expanded)
@@ -4033,8 +4209,10 @@ public partial class MainWindow : Window
     {
         while (d != null)
         {
-            if (d is ButtonBase or TextBoxBase or Slider or ScrollBar or InkCanvas) return true;
-            if (d is FrameworkElement fe && fe.Name is "ChatHost" or "MusicWebHost" or "MusicResults" or "ShelfList" or "CommandResults") return true;
+            if (d is ButtonBase or TextBoxBase or PasswordBox or Slider or ScrollBar or ComboBox or InkCanvas
+                or Views.RubberStack or Views.JellySlider or Views.Scrubber or Views.EqView
+                or Views.MusicRecordView or Views.NotificationStack) return true;
+            if (d is FrameworkElement fe && fe.Name is "ChatHost" or "MusicWebHost" or "MusicResults" or "ShelfList" or "CommandResults" or "TabArea" or "DotsRow") return true;
             d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
         }
         return false;
@@ -4090,7 +4268,7 @@ public partial class MainWindow : Window
     {
         for (var d = e.OriginalSource as DependencyObject; d != null && d != Island; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
         {
-            if (d is Slider or ComboBox or TextBoxBase or Views.EqView
+            if (d is Slider or ComboBox or TextBoxBase or PasswordBox or Views.EqView or Views.Scrubber or Views.JellySlider
                 or Microsoft.Web.WebView2.Wpf.WebView2CompositionControl or Microsoft.Web.WebView2.Wpf.WebView2) return;
             if (d is ScrollViewer sv && (sv.ScrollableHeight > 0.5 || sv.ScrollableWidth > 0.5)) return;
         }
@@ -4186,10 +4364,14 @@ public partial class MainWindow : Window
         }
 
         Unsquish(1.6);
-        // easter egg: poking a character shows one of seven emotions
-        if (TryEmote(e)) return;
+        // easter egg: poking a character shows one of seven emotions (in click-only mode, clicking anywhere on the compact pill opens it)
+        if ((_mode != Mode.Compact || _settings.ExpandOnHover) && TryEmote(e)) return;
         // plain click on the compact pill opens it
-        if (_mode == Mode.Compact && !_editMode) OpenSmart();
+        if (_mode == Mode.Compact && !_editMode)
+        {
+            if (!_settings.ExpandOnHover) PrecaptureFrost(TargetSize(Mode.Expanded));
+            OpenSmart();
+        }
     }
 
     // ================================================================ hide / show
@@ -4206,7 +4388,7 @@ public partial class MainWindow : Window
         if (_hidden && animate) return;
         if (_mode != Mode.Compact && _mode != Mode.Claude) SetMode(Mode.Compact);
         _hidden = true;
-        if (_yield.Reset()) StopYield(reopen: false);   // the gaze loop rests while hidden: the handle would stay see-through
+        if (_yield.Reset() && !_invulnerable) StopYield(reopen: false);   // the gaze loop rests while hidden: the handle would stay see-through
         UpdateAuraVisibility();
         _posActive = false;
         _settings.Hidden = true;
@@ -4354,7 +4536,7 @@ public partial class MainWindow : Window
             CaptureFrost();
             if (fs)
             {
-                if (_yield.Reset()) ClickThrough(false);
+                if (_yield.Reset() && !_invulnerable) ClickThrough(false);
                 Root.IsHitTestVisible = false;
                 Fade(Root, 0, 180, 0, () => { if (_fullscreenHidden) Root.Visibility = Visibility.Hidden; });
             }
@@ -4374,6 +4556,16 @@ public partial class MainWindow : Window
 
     // ================================================================ clock & eyes
 
+    private static readonly SolidColorBrush VoicePausedBrush = CreateFrozenBrush(0xFF, 0x9F, 0x0A);
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    private bool _compactTimeCustomBrush;
+
     private void OnTick()
     {
         _tickCount++;
@@ -4385,19 +4577,25 @@ public partial class MainWindow : Window
             var t = DateTime.Now - _recording.StartedAt;
             CompactTime.Text = $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
             CompactTime.Foreground = (Brush)FindResource("Danger");
+            _compactTimeCustomBrush = true;
         }
         else if (_voiceRec.IsRecording)
         {
             var t = _voiceRec.Elapsed;
             CompactTime.Text = $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
             CompactTime.Foreground = _voiceRec.IsPaused
-                ? new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A))
+                ? VoicePausedBrush
                 : (Brush)FindResource("Danger");
+            _compactTimeCustomBrush = true;
         }
         else
         {
             CompactTime.Text = PillClockText(now);
-            CompactTime.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+            if (_compactTimeCustomBrush)
+            {
+                CompactTime.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+                _compactTimeCustomBrush = false;
+            }
         }
 
         UpdateProgress();
@@ -4446,6 +4644,7 @@ public partial class MainWindow : Window
         UpdateYield(cursor);
         if (_mode == Mode.Compact && !_rendering && _gazeTicks % 3 != 0)
         {
+            if (_invulnerable || (_settings.Character == "none" && !_settings.Reactive)) return;
             double dx = cursor.X - (Left + Width / 2) * Dpi, dy = cursor.Y - Top * Dpi;
             if (dx * dx + dy * dy > 420 * 420) return;
         }
@@ -4545,6 +4744,7 @@ public partial class MainWindow : Window
         if (_mode == Mode.Expanded && IsLoaded && PresentationSource.FromVisual(Island) != null)
         {
             _sideToast ??= new Views.SideToast { HideFromCapture = HideFromCapture };
+            _sideToast.SetInvulnerable(_invulnerable);
             var tl = Island.PointToScreen(new Point(0, 0));
             var br = Island.PointToScreen(new Point(Island.ActualWidth, Island.ActualHeight));
             var kept2 = kept;
@@ -4635,29 +4835,82 @@ public partial class MainWindow : Window
 
     // ================================================================ tray
 
+    private Forms.ToolStripItem? _trayMicMuteItem, _traySoundMuteItem;
+    private Forms.ToolStripItem? _trayWidgetsEditItem, _trayWidgetsAddItem;
+    private Forms.ToolStripMenuItem? _trayWidgetsPauseItem;
+
+    private void RefreshTrayMicLabel()
+    {
+        if (_trayMicMuteItem == null) return;
+        string? key = ActiveMicMuteShortcut();
+        _trayMicMuteItem.Text = key != null
+            ? L.T("Микрофон вкл / выкл") + $"  ({key})"
+            : L.T("Микрофон вкл / выкл");
+    }
+
+    private void RefreshTraySoundLabel()
+    {
+        if (_traySoundMuteItem == null) return;
+        string? key = ActiveSoundMuteShortcut();
+        _traySoundMuteItem.Text = key != null
+            ? L.T("Звук вкл / выкл") + $"  ({key})"
+            : L.T("Звук вкл / выкл");
+    }
+
+    private void ApplyWidgetsSystemUi()
+    {
+        bool on = _settings.WidgetsEnabled;
+        MenuWidgetsItem.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (_trayWidgetsEditItem != null) _trayWidgetsEditItem.Visible = on;
+        if (_trayWidgetsAddItem != null) _trayWidgetsAddItem.Visible = on;
+        if (_trayWidgetsPauseItem != null) _trayWidgetsPauseItem.Visible = on;
+        ApplyTabLayout();
+        if (_layoutBuilt)
+        {
+            _layoutBuilt = false;
+            LayoutHost.Children.Clear();
+            BuildLayoutPage();
+        }
+    }
+
     private void CreateTray()
     {
         using var iconStream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/icon.ico"))!.Stream;
         _tray = new Forms.NotifyIcon
         {
             Icon = new System.Drawing.Icon(iconStream, Forms.SystemInformation.SmallIconSize),
-            Text = Settings.Safe ? "LeFleur Atoll · " + L.T("безопасный режим") : "LeFleur Atoll",
+            Text = Settings.Safe ? "LeFleur Island · " + L.T("безопасный режим") : "LeFleur Island",
             Visible = true,
             ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
         _tray.ContextMenuStrip.Items.Add(L.T("Показать / спрятать  (Ctrl+Alt+I)"), null, (_, _) => ToggleHidden());
-        _tray.ContextMenuStrip.Items.Add(L.T("Микрофон вкл / выкл  (Ctrl+Alt+M)"), null, (_, _) => ToggleMicMute());
+        _trayMicMuteItem = _tray.ContextMenuStrip.Items.Add("", null, (_, _) => ToggleMicMute());
+        RefreshTrayMicLabel();
+        _traySoundMuteItem = _tray.ContextMenuStrip.Items.Add("", null, (_, _) => ToggleSoundMute());
+        RefreshTraySoundLabel();
         _tray.ContextMenuStrip.Items.Add(L.T("Диктофон  (Ctrl+Shift+R)"), null, (_, _) => ToggleVoiceRecording());
         _tray.ContextMenuStrip.Items.Add(L.T("Перевод выделенного  (Ctrl+Shift+T)"), null, (_, _) => _ = TranslateSelectionAsync());
         _tray.ContextMenuStrip.Items.Add(L.T("Скриншот области  (Ctrl+Alt+S)"), null, (_, _) => _ = RunAction("region"));
         _tray.ContextMenuStrip.Items.Add(L.T("Выровнять по центру"), null, (_, _) => AlignIsland());
         _tray.ContextMenuStrip.Items.Add(L.T("Сменить тему  (Ctrl+Alt+T)"), null, (_, _) => ToggleTheme());
-        _tray.ContextMenuStrip.Items.Add(L.T("Изменить виджеты"), null, (_, _) => EditWidgets(true));
-        _tray.ContextMenuStrip.Items.Add(L.T("Добавить виджет…"), null, (_, _) => EditWidgets(true, gallery: true));
+        var invulItem = new Forms.ToolStripMenuItem(L.T("Режим неуязвимости")) { CheckOnClick = false };
+        invulItem.Click += (_, _) => ToggleInvulnerableMode();
+        _tray.ContextMenuStrip.Items.Add(invulItem);
+        _trayWidgetsEditItem = _tray.ContextMenuStrip.Items.Add(L.T("Изменить виджеты"), null, (_, _) => EditWidgets(true));
+        _trayWidgetsAddItem = _tray.ContextMenuStrip.Items.Add(L.T("Добавить виджет…"), null, (_, _) => EditWidgets(true, gallery: true));
         var pauseItem = new Forms.ToolStripMenuItem(L.T("Пауза виджетов")) { CheckOnClick = false };
         pauseItem.Click += (_, _) => ToggleWidgetsPaused();
-        _tray.ContextMenuStrip.Opening += (_, _) => pauseItem.Checked = _settings.WidgetsPaused;
+        _trayWidgetsPauseItem = pauseItem;
+        _tray.ContextMenuStrip.Opening += (_, _) =>
+        {
+            invulItem.Checked = _invulnerable;
+            pauseItem.Checked = _settings.WidgetsPaused;
+            _trayWidgetsEditItem.Visible = _settings.WidgetsEnabled;
+            _trayWidgetsAddItem.Visible = _settings.WidgetsEnabled;
+            pauseItem.Visible = _settings.WidgetsEnabled;
+        };
         _tray.ContextMenuStrip.Items.Add(pauseItem);
+        ApplyWidgetsSystemUi();
         _tray.ContextMenuStrip.Items.Add(L.T("Настройки"), null, (_, _) => OpenTab(TabSettings));
         _tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
         _tray.ContextMenuStrip.Items.Add(L.T("Выход"), null, (_, _) => Close());

@@ -51,15 +51,23 @@ public partial class MainWindow
         UpdateMicMuteBadge();
     }
 
-    /// <summary>Permanent circular mic-muted badge inside the island pill so it moves seamlessly with karaoke/springs.</summary>
-    private void UpdateMicMuteBadge()
+    /// <summary>Permanent circular mute badges inside the island pill so they move seamlessly with karaoke/springs.</summary>
+    private void SetMuteBadge(Border badge, bool want)
     {
-        bool want = _settings.ShowMicMuteDot && _audio.MicMuted == true && !_recording.IsRecording && !_voiceRec.IsRecording;
         var vis = want ? Visibility.Visible : Visibility.Collapsed;
-        if (MicMuteBadge.Visibility == vis) return;
-        MicMuteBadge.Visibility = vis;
+        if (badge.Visibility == vis) return;
+        badge.Visibility = vis;
         if (_mode == Mode.Compact && IsLoaded) MorphTo(TargetSize(Mode.Compact));
     }
+
+    private void UpdateMicMuteBadge()
+    {
+        bool quiet = !_recording.IsRecording && !_voiceRec.IsRecording;
+        SetMuteBadge(MicMuteBadge, _settings.ShowMicMuteDot && _audio.MicMuted == true && quiet);
+        SetMuteBadge(SoundMuteBadge, _settings.ShowSoundMuteDot && _audio.SoundMuted == true && quiet);
+    }
+
+    private void UpdateSoundMuteBadge() => UpdateMicMuteBadge();
 
     private void MicMuteBadge_Click(object sender, MouseButtonEventArgs e)
     {
@@ -67,12 +75,18 @@ public partial class MainWindow
         ToggleMicMute();
     }
 
+    private void SoundMuteBadge_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        ToggleSoundMute();
+    }
+
     private void EnsureCallPill()
     {
         if (_callPill != null) return;
         if (_sideLayer == null)
         {
-            _sideLayer = new Canvas();
+            _sideLayer = new Canvas { Opacity = _invulnerable ? 0.80 : 1.0 };
             Root.Children.Add(_sideLayer);
         }
 

@@ -19,7 +19,7 @@ public partial class MainWindow
     private readonly Dictionary<string, (Border Circle, TextBlock Sub, Color On)> _toggles = [];
     private bool _controlBusy;
     /// <summary>Demo / recording: made-up states, and clicks never touch the real radios, VPN or power.</summary>
-    private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false };
+    private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true };
 
     private void InitControlCenter()
     {
@@ -34,6 +34,11 @@ public partial class MainWindow
         AddToggle("clean", "", L.T("Чистый стол"), Color.FromRgb(0xBF, 0x5A, 0xF2), () =>
         {
             SetCleanDesktop(!_settings.CleanDesktop);
+            return Task.CompletedTask;
+        });
+        AddToggle("sound", "\uE767", L.T("Звук"), Color.FromRgb(0x30, 0xD1, 0x58), () =>
+        {
+            ToggleSoundMute();
             return Task.CompletedTask;
         });
 
@@ -56,7 +61,7 @@ public partial class MainWindow
     }
 
     private bool ConfirmPower(string question) =>
-        MessageBox.Show(this, question, "LeFleur Atoll", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        MessageBox.Show(this, question, "LeFleur Island", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private void AddToggle(string id, string glyph, string label, Color on, Func<Task> click)
     {
@@ -146,6 +151,7 @@ public partial class MainWindow
             Paint("air", _demoToggles["air"], OnOff("air"));
             Paint("vpn", _demoToggles["vpn"], _demoToggles["vpn"] ? D("Рабочий", "Work") : L.T("выкл."));
             Paint("clean", _demoToggles["clean"], OnOff("clean"));
+            Paint("sound", _demoToggles["sound"], OnOff("sound"));
             BatteryLine.Visibility = Visibility.Collapsed;
             return;
         }
@@ -161,6 +167,8 @@ public partial class MainWindow
                        : await Task.Run(ControlCenter.VpnApp) is { } app ? app.Name : L.T("настроить");
         Paint("vpn", vpn != null, vpn ?? vpnIdle);
         Paint("clean", _settings.CleanDesktop, _settings.CleanDesktop ? L.T("вкл.") : L.T("выкл."));
+        bool? soundOn = _audio.SoundMuted is bool sm ? !sm : null;
+        Paint("sound", soundOn, soundOn == null ? L.T("нет") : soundOn == true ? L.T("вкл.") : L.T("выкл."));
 
         var battery = ControlCenter.Battery();
         BatteryLine.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;

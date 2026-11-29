@@ -754,6 +754,7 @@ public partial class MainWindow
     private void HideIconsTick(object? sender, EventArgs e)
     {
         _iconsHide.Stop();
+        if (TabStrip.IsMouseCaptured) { _iconsHide.Start(); return; }
         if (!TabArea.IsMouseOver) ShowTabIcons(false, animate: true);
     }
 

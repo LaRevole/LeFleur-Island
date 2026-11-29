@@ -54,7 +54,7 @@ public partial class MainWindow
     /// <summary>Quick uninstall from the settings: the installer's uninstaller, or a clean self-removal for a portable copy.</summary>
     private void Uninstall_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, L.T("Удалить Atoll с этого компьютера?"), "Atoll",
+        if (MessageBox.Show(this, L.T("Удалить LeFleur Island с этого компьютера?"), "LeFleur Island",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
 
         var uninstaller = Services.Uninstaller.InstalledUninstaller;
@@ -66,7 +66,7 @@ public partial class MainWindow
             return;
         }
 
-        bool data = MessageBox.Show(this, L.T("Удалить также настройки, заметки и вход в чаты?"), "Atoll",
+        bool data = MessageBox.Show(this, L.T("Удалить также настройки, заметки и вход в чаты?"), "LeFleur Island",
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         Services.Uninstaller.RemoveRegistrations();
         Services.Uninstaller.ScheduleDelete(data, appFolder: true);
@@ -222,19 +222,43 @@ public partial class MainWindow
         }
         TranslateHotkeyBox.SelectedIndex = Array.FindIndex(TranslateHotkeys, h => h.Name == _settings.TranslateHotkey) is int ti && ti >= 0 ? ti : TranslateHotkeys.Length;
         TranslateHotkeyStatus.Text = L.T("Копирует выделение и показывает перевод под островом.");
+        if (InvulnerableHotkeyBox.Items.Count == 0)
+        {
+            foreach (var h in InvulnerableHotkeys) InvulnerableHotkeyBox.Items.Add(h.Name);
+            InvulnerableHotkeyBox.Items.Add(L.T("Выключено"));
+        }
+        InvulnerableHotkeyBox.SelectedIndex = Array.FindIndex(InvulnerableHotkeys, h => h.Name == _settings.InvulnerableHotkey) is int gi && gi >= 0 ? gi : InvulnerableHotkeys.Length;
+        InvulnerableHotkeyStatus.Text = L.T("Опускает непрозрачность до 80% и пропускает мышь сквозь остров.");
+        if (MicMuteHotkeyBox.Items.Count == 0)
+        {
+            foreach (var h in MicMuteHotkeys) MicMuteHotkeyBox.Items.Add(h.Name);
+            MicMuteHotkeyBox.Items.Add(L.T("Выключено"));
+        }
+        MicMuteHotkeyBox.SelectedIndex = Array.FindIndex(MicMuteHotkeys, h => h.Name == _settings.MicMuteHotkey) is int mi && mi >= 0 ? mi : MicMuteHotkeys.Length;
+        MicMuteHotkeyStatus.Text = MicMuteHotkeyHint();
         MicMuteDotSwitch.IsChecked = _settings.ShowMicMuteDot;
+        if (SoundMuteHotkeyBox.Items.Count == 0)
+        {
+            foreach (var h in SoundMuteHotkeys) SoundMuteHotkeyBox.Items.Add(h.Name);
+            SoundMuteHotkeyBox.Items.Add(L.T("Выключено"));
+        }
+        SoundMuteHotkeyBox.SelectedIndex = Array.FindIndex(SoundMuteHotkeys, h => h.Name == _settings.SoundMuteHotkey) is int si && si >= 0 ? si : SoundMuteHotkeys.Length;
+        SoundMuteHotkeyStatus.Text = SoundMuteHotkeyHint();
+        SoundMuteDotSwitch.IsChecked = _settings.ShowSoundMuteDot;
         DonateButton.Visibility = DonateUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshFpsAccess();
         KaraokeSwitch.IsChecked = _settings.Karaoke;
         NotifySwitch.IsChecked = _settings.MirrorNotifications;
         RefreshNotifyHint();
         NotifyAllSwitch.IsChecked = _settings.MirrorAllApps;
+        WidgetsEnabledSwitch.IsChecked = _settings.WidgetsEnabled;
         ColorBox.Text = _settings.IslandColor;
         HomeActionsChip.IsChecked = _settings.HomeActions;
         HomeMusicChip.IsChecked = _settings.HomeMusic;
         HomeWeatherChip.IsChecked = _settings.HomeWeather;
         HomeAppsChip.IsChecked = _settings.HomeApps;
-        HoverSwitch.IsChecked = _settings.ExpandOnHover;
+        OpenHoverMode.IsChecked = _settings.ExpandOnHover;
+        OpenClickMode.IsChecked = !_settings.ExpandOnHover;
         YieldSwitch.IsChecked = _settings.YieldToCursor;
         PlacePerAppSwitch.IsChecked = _settings.PlacePerApp;
         FullscreenSwitch.IsChecked = _settings.HideInFullscreen;
@@ -313,12 +337,25 @@ public partial class MainWindow
         BuildHome();
     }
 
+    private void OpenMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_settingsLoading) return;
+        _settings.ExpandOnHover = OpenHoverMode.IsChecked == true;
+        _settings.Save();
+    }
+
+    private void WidgetsEnabled_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsLoading) return;
+        SetWidgetsSystemEnabled(WidgetsEnabledSwitch.IsChecked == true);
+    }
+
     private void Behavior_Click(object sender, RoutedEventArgs e)
     {
         // "hide in fullscreen" and "FPS in games" exclude each other: turning one on turns the other off
         if (sender == FullscreenSwitch && FullscreenSwitch.IsChecked == true) GameStatsSwitch.IsChecked = false;
         if (sender == GameStatsSwitch && GameStatsSwitch.IsChecked == true) FullscreenSwitch.IsChecked = false;
-        _settings.ExpandOnHover = HoverSwitch.IsChecked == true;
+        _settings.ExpandOnHover = OpenHoverMode.IsChecked == true;
         _settings.YieldToCursor = YieldSwitch.IsChecked == true;
         if (_settings.PlacePerApp != (PlacePerAppSwitch.IsChecked == true))
         {
@@ -340,6 +377,7 @@ public partial class MainWindow
         _settings.DiscordSidePill = DiscordSideSwitch.IsChecked == true;
         _settings.ShowDiscordCall = DiscordShowSwitch.IsChecked == true;
         _settings.ShowMicMuteDot = MicMuteDotSwitch.IsChecked == true;
+        _settings.ShowSoundMuteDot = SoundMuteDotSwitch.IsChecked == true;
         UpdateMicMuteBadge();
         DiscordSideSwitch.IsEnabled = _settings.ShowDiscordCall;
         if (HideFromCapture != (CaptureSwitch.IsChecked == true))
@@ -370,7 +408,7 @@ public partial class MainWindow
         if (_settings.MirrorNotifications)
         {
             if (NotificationMirror.CenterDisabled())
-                hint = L.T("Центр уведомлений Windows отключён (обычно это делают программы-«твикеры»), поэтому Windows не хранит уведомления и Atoll не видит их текст. Остров всё равно скажет «новое сообщение» — по счётчику непрочитанных в окне мессенджера. Чтобы видеть и текст, включите центр уведомлений обратно в той же программе.");
+                hint = L.T("Центр уведомлений Windows отключён (обычно это делают программы-«твикеры»), поэтому Windows не хранит уведомления и LeFleur Island не видит их текст. Остров всё равно скажет «новое сообщение» — по счётчику непрочитанных в окне мессенджера. Чтобы видеть и текст, включите центр уведомлений обратно в той же программе.");
             else if (!_notifications.Available)
                 hint = L.T("Windows не дал доступ к уведомлениям, поэтому остров показывает только «новое сообщение» без текста. Чтобы видеть текст: «Параметры → Конфиденциальность → Уведомления» — разрешите приложениям доступ.");
             else
@@ -451,6 +489,53 @@ public partial class MainWindow
         TranslateHotkeyStatus.Text = RegisterTranslateHotkey()
             ? L.T("Копирует выделение и показывает перевод под островом.")
             : L.T("Это сочетание уже занято другой программой — выберите другое.");
+    }
+
+    private void InvulnerableHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_settingsLoading || InvulnerableHotkeyBox.SelectedIndex < 0) return;
+        int i = InvulnerableHotkeyBox.SelectedIndex;
+        _settings.InvulnerableHotkey = i < InvulnerableHotkeys.Length ? InvulnerableHotkeys[i].Name : "";
+        _settings.Save();
+        InvulnerableHotkeyStatus.Text = RegisterInvulnerableHotkey()
+            ? L.T("Опускает непрозрачность до 80% и пропускает мышь сквозь остров.")
+            : L.T("Это сочетание уже занято другой программой — выберите другое.");
+    }
+
+    private string MicMuteHotkeyHint() => _settings.MicMuteHotkey != "Ctrl+Alt+M"
+        ? L.T("Глобально включает и выключает все микрофоны.")
+        : _micMuteBackupOnly
+            ? L.T("Ctrl+Alt+M занят другой программой — работает Ctrl+Shift+M.")
+            : L.T("Если Ctrl+Alt+M занят другой программой, работает Ctrl+Shift+M.");
+
+    private void MicMuteHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_settingsLoading || MicMuteHotkeyBox.SelectedIndex < 0) return;
+        int i = MicMuteHotkeyBox.SelectedIndex;
+        _settings.MicMuteHotkey = i < MicMuteHotkeys.Length ? MicMuteHotkeys[i].Name : "";
+        _settings.Save();
+        MicMuteHotkeyStatus.Text = RegisterMicMuteHotkey()
+            ? MicMuteHotkeyHint()
+            : L.T("Это сочетание уже занято другой программой — выберите другое.");
+        RefreshTrayMicLabel();
+    }
+
+    private string SoundMuteHotkeyHint() => _settings.SoundMuteHotkey != "Ctrl+Alt+U"
+        ? L.T("Глобально выключает и включает звук на всех динамиках и наушниках.")
+        : _soundMuteBackupOnly
+            ? L.T("Ctrl+Alt+U занят другой программой — работает Ctrl+Shift+U.")
+            : L.T("Если Ctrl+Alt+U занят другой программой, работает Ctrl+Shift+U.");
+
+    private void SoundMuteHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_settingsLoading || SoundMuteHotkeyBox.SelectedIndex < 0) return;
+        int i = SoundMuteHotkeyBox.SelectedIndex;
+        _settings.SoundMuteHotkey = i < SoundMuteHotkeys.Length ? SoundMuteHotkeys[i].Name : "";
+        _settings.Save();
+        SoundMuteHotkeyStatus.Text = RegisterSoundMuteHotkey()
+            ? SoundMuteHotkeyHint()
+            : L.T("Это сочетание уже занято другой программой — выберите другое.");
+        RefreshTraySoundLabel();
     }
 
     private void LiquidSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

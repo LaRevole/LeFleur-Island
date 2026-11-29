@@ -19,7 +19,7 @@ public partial class MainWindow
 
     private void WatchWidgetPause()
     {
-        if (_pauseWatching || _hwnd == IntPtr.Zero) return;
+        if (!_settings.WidgetsEnabled || _pauseWatching || _hwnd == IntPtr.Zero) return;
         _pauseWatching = true;
         WidgetPause.WatchDisplay(_hwnd);
         Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
@@ -40,7 +40,7 @@ public partial class MainWindow
 
     private void UpdateWidgetPause()
     {
-        if (_widgets.Count == 0) return;
+        if (!_settings.WidgetsEnabled || _widgets.Count == 0) return;
         bool fullscreen = !Settings.ReadOnly && _hwnd != IntPtr.Zero && Native.IsFullscreenAppActive(_hwnd);
         bool all = WidgetPause.All(fullscreen, _displayOff, _sessionLocked, _settings.WidgetsPaused) && !_widgetsEditing;
         string reason = !all ? "" : _settings.WidgetsPaused ? "paused by the user" : fullscreen ? "full screen" : _displayOff ? "screen off" : "locked";

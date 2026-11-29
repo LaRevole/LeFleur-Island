@@ -197,7 +197,9 @@ public partial class MainWindow
     private RadioButton[]? _pageTabs;
 
     /// <summary>The page tabs the way the user arranged them (hidden ones left out).</summary>
-    private RadioButton[] PageTabs => _pageTabs ??= OrderedTabs().Where(t => !_settings.HiddenTabs.Contains(t.Name) || t == TabHome).ToArray();
+    private RadioButton[] PageTabs => _pageTabs ??= OrderedTabs()
+        .Where(t => (_settings.WidgetsEnabled || t != TabWidgets) && (!_settings.HiddenTabs.Contains(t.Name) || t == TabHome))
+        .ToArray();
 
     private List<RadioButton> OrderedTabs()
     {
@@ -376,20 +378,29 @@ public partial class MainWindow
             SwitchRow(L.T("Звук таймера и напоминаний"), () => _settings.Sounds, v => _settings.Sounds = v)));
 
         // desktop widgets
-        var widgets = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Изменить виджеты"), Padding = new Thickness(14, 7, 14, 7), HorizontalAlignment = HorizontalAlignment.Left };
-        widgets.Click += (_, _) => EditWidgets(true);
-        host.Children.Add(Tile(L.T("ВИДЖЕТЫ НА РАБОЧЕМ СТОЛЕ"),
-            Hint(L.T("Стеклянные карточки на рабочем столе: музыка, погода, часы, календарь, таймер, заметки, загрузка процессора, видеокарты, памяти, диска и сети. Добавляйте их и двигайте в режиме изменения.")),
-            widgets));
+        if (_settings.WidgetsEnabled)
+        {
+            var widgets = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Изменить виджеты"), Padding = new Thickness(14, 7, 14, 7), HorizontalAlignment = HorizontalAlignment.Left };
+            widgets.Click += (_, _) => EditWidgets(true);
+            host.Children.Add(Tile(L.T("ВИДЖЕТЫ НА РАБОЧЕМ СТОЛЕ"),
+                Hint(L.T("Стеклянные карточки на рабочем столе: музыка, погода, часы, календарь, таймер, заметки, загрузка процессора, видеокарты, памяти, диска и сети. Добавляйте их и двигайте в режиме изменения.")),
+                widgets));
+        }
 
         // tabs
-        var tabs = OrderedTabs().Select(t => new StripItem(t.Name, (string)t.Content, !_settings.HiddenTabs.Contains(t.Name) || t == TabHome, t == TabHome));
+        var tabs = OrderedTabs()
+            .Where(t => _settings.WidgetsEnabled || t != TabWidgets)
+            .Select(t => new StripItem(t.Name, (string)t.Content, !_settings.HiddenTabs.Contains(t.Name) || t == TabHome, t == TabHome));
         host.Children.Add(Tile(L.T("ВКЛАДКИ"),
             Hint(L.T("Перетащите, чтобы поменять порядок. Нажмите, чтобы скрыть вкладку или вернуть её.")),
             ReorderStrip(tabs, state =>
             {
-                _settings.TabOrder = state.Select(s => s.Id).ToList();
-                _settings.HiddenTabs = state.Where(s => !s.On).Select(s => s.Id).ToList();
+                var order = state.Select(s => s.Id).ToList();
+                if (!_settings.WidgetsEnabled && !order.Contains(nameof(TabWidgets))) order.Add(nameof(TabWidgets));
+                var hidden = state.Where(s => !s.On).Select(s => s.Id).ToList();
+                if (!_settings.WidgetsEnabled && _settings.HiddenTabs.Contains(nameof(TabWidgets))) hidden.Add(nameof(TabWidgets));
+                _settings.TabOrder = order;
+                _settings.HiddenTabs = hidden;
                 _settings.Save();
                 ApplyTabLayout();
             })));
@@ -405,6 +416,21 @@ public partial class MainWindow
                 _settings.Actions = state.Where(s => s.On).Select(s => s.Id).ToList();
                 _settings.Save();
                 BuildHome();
+            })));
+
+        // music sources
+        var musicSources = OrderedMusicSources()
+            .Select(p => new StripItem(p.Id, p.ToString(), !_settings.HiddenMusicSources.Contains(p.Id)));
+        host.Children.Add(Tile(L.T("ИСТОЧНИКИ МУЗЫКИ"),
+            Hint(L.T("Перетащите, чтобы поменять порядок. Нажмите, чтобы убрать источник или вернуть его.")),
+            ReorderStrip(musicSources, state =>
+            {
+                _settings.MusicOrder = state.Select(s => s.Id).ToList();
+                var hidden = state.Where(s => !s.On).Select(s => s.Id).ToList();
+                if (hidden.Count >= state.Count && state.Count > 0) hidden.Remove(state[0].Id);   // keep at least one source visible
+                _settings.HiddenMusicSources = hidden;
+                _settings.Save();
+                RebuildMusicChips();
             })));
     }
 
@@ -427,23 +453,27 @@ public partial class MainWindow
         }
         UpdateShape(false);     // the corners
         CaptureFrost();         // …and the glass cut to them
-        _idleDim = null;        // the idle transparency is worked out again on the next tick
+        _idleTargetOpacity = null;        // the idle transparency is worked out again on the next tick
     }
 
-    private bool? _idleDim;
+    private double? _idleTargetOpacity;
 
     /// <summary>
     /// Every 250 ms: the folded island turns a little see-through while the cursor is away from it (if the
     /// user chose so), and comes back solid as the cursor comes near, or when anything happens on it.
+    /// In invulnerability mode, opacity stays at 80% (or lower if idle opacity is set lower).
     /// </summary>
     private void UpdateIdleDim()
     {
-        if (_hidden || _fullscreenHidden) { _idleDim = null; return; }
+        if (_hidden || _fullscreenHidden) { _idleTargetOpacity = null; return; }
         bool dim = _settings.IdleOpacity < 100 && _mode == Mode.Compact && !Island.IsMouseOver && !_editMode && !_dragging
                    && _reach.Target < 0.02 && !_recording.IsRecording && !_voiceRec.IsRecording && _demoMedia == null;
-        if (dim == _idleDim) return;
-        _idleDim = dim;
-        Fade(Island, dim ? Math.Clamp(_settings.IdleOpacity, 30, 100) / 100.0 : 1, dim ? 600 : 160, dim ? 900 : 0);
+        double target = dim ? Math.Clamp(_settings.IdleOpacity, 30, 100) / 100.0 : 1.0;
+        if (_invulnerable) target = Math.Min(0.80, target);
+        if (_idleTargetOpacity is double prev && Math.Abs(prev - target) < 0.001) return;
+        _idleTargetOpacity = target;
+        bool delay = !_invulnerable && dim;
+        Fade(Island, target, _invulnerable ? 180 : (target < 1 ? 600 : 160), delay ? 900 : 0);
     }
 
     // ================================================================ what the idle pill shows

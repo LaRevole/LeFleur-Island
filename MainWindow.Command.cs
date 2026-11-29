@@ -179,6 +179,8 @@ public partial class MainWindow
             () => { if (FocusMode.IsOn) FocusMode.End(); else FocusMode.Start(TimeSpan.FromHours(1)); }),
         (["микрофон", "mute", "mic"], _audio.MicMuted == true ? L.T("Включить микрофон") : L.T("Выключить микрофон"), "",
             ToggleMicMute),
+        (["звук", "sound", "mute", "audio", "динамики"], _audio.SoundMuted == true ? L.T("Включить звук") : L.T("Выключить звук"), "\uE74F",
+            ToggleSoundMute),
     ];
 
     private List<CommandItem> BuildCommands(string query)

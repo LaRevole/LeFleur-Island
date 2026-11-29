@@ -40,24 +40,36 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT { public uint type; public INPUTUNION u; }
     [StructLayout(LayoutKind.Explicit)]
-    private struct INPUTUNION { [FieldOffset(0)] public KEYBDINPUT ki; }
+    private struct INPUTUNION
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
     [StructLayout(LayoutKind.Sequential)]
     private struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+
+    internal static int InputStructSize => Marshal.SizeOf<INPUT>();
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
     /// <summary>Synthesize a clean Ctrl+C copy with scan codes and release any held Shift/Alt left/right keys.</summary>
-    public static void SendCtrlC()
+    public static bool SendCtrlC()
     {
-        const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 0x0002;
+        const uint INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002;
         const ushort VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5, VK_C = 0x43;
         var list = new List<INPUT>();
-        static INPUT Key(ushort vk, uint flags = 0) => new()
+        static INPUT Key(ushort vk, uint flags = 0)
         {
-            type = INPUT_KEYBOARD,
-            u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0), dwFlags = flags } },
-        };
+            if (vk is VK_RMENU or VK_RCONTROL) flags |= KEYEVENTF_EXTENDEDKEY;
+            return new()
+            {
+                type = INPUT_KEYBOARD,
+                u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0), dwFlags = flags } },
+            };
+        }
 
         foreach (var mod in new[] { VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU })
             if (KeyDown(mod)) list.Add(Key(mod, KEYEVENTF_KEYUP));
@@ -69,7 +81,7 @@ internal static class Native
         if (!ctrlDown) list.Add(Key(VK_LCONTROL, KEYEVENTF_KEYUP));
 
         var arr = list.ToArray();
-        SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
+        return SendInput((uint)arr.Length, arr, InputStructSize) == arr.Length;
     }
 
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);

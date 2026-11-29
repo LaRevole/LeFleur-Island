@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -576,6 +576,7 @@ public partial class MainWindow
         });
 
         // content comes into focus: soft first, sharp only at rest
+        if (Lite) { el.Effect = null; return; }
         var blur = new BlurEffect { Radius = 18, RenderingBias = RenderingBias.Performance };
         el.Effect = blur;
         var unblur = new DoubleAnimation(18, 0, TimeSpan.FromMilliseconds(380))

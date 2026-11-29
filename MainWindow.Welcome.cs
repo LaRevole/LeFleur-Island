@@ -36,7 +36,7 @@ public partial class MainWindow
         Dispatcher.InvokeAsync(async () =>
         {
             await Task.Delay(4000);   // let the island settle after the update
-            ShowToast("", L.F("Atoll обновился до {0}", ver), L.T("Нажмите — что нового"), () => ShowWhatsNew(ver),
+            ShowToast("", L.F("LeFleur Island обновился до {0}", ver), L.T("Нажмите — что нового"), () => ShowWhatsNew(ver),
                 (Brush)FindResource("AccentBlue"), ms: 9000);
         });
     }
@@ -66,7 +66,7 @@ public partial class MainWindow
         var win = new Window
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false, Topmost = true,
-            ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.Height, Width = width + 48, Content = panel, Title = "LeFleur Atoll",
+            ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.Height, Width = width + 48, Content = panel, Title = "LeFleur Island",
             FontFamily = FontFamily, WindowStartupLocation = WindowStartupLocation.Manual,
         };
         win.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Fg");
@@ -76,7 +76,9 @@ public partial class MainWindow
         panel.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) try { win.DragMove(); } catch { /* the button was already up */ } };
         close.Click += (_, _) => win.Close();
         win.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) win.Close(); };
+        win.SourceInitialized += (_, _) => ApplyWindowInvulnerable(win, _invulnerable);
         win.Closed += (_, _) => { if (ReferenceEquals(_card, win)) _card = null; };
+        ApplyWindowInvulnerable(win, _invulnerable);
         _card = win;
         return (win, body, buttons, title);
     }
@@ -139,7 +141,7 @@ public partial class MainWindow
             }
             if (step == 0)
             {
-                title.Text = L.T("Добро пожаловать в Atoll");
+                title.Text = L.T("Добро пожаловать в LeFleur Island");
                 body.Children.Add(CardText(L.T("Остров уже наверху экрана. Выберите, как он выглядит — поменять можно в любой момент в настройках."), muted: true));
                 var cards = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
                 foreach (var id in WelcomeThemes)
@@ -225,7 +227,7 @@ public partial class MainWindow
     {
         var lines = WhatsNew(version);
         var (win, body, buttons, title) = OpenCard(460);
-        title.Text = L.F("Atoll {0} — что нового", version);
+        title.Text = L.F("LeFleur Island {0} — что нового", version);
         if (lines.Count == 0) body.Children.Add(CardText(L.T("Исправления и мелкие улучшения."), muted: true));
         var list = new StackPanel();
         foreach (var line in lines)
@@ -250,7 +252,6 @@ public partial class MainWindow
             list.Children.Add(row);
         }
         body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        buttons.Children.Add(CardButton(L.T("Telegram-канал"), "GhostPill", () => SafeShell.OpenUrl(TelegramUrl)));
         if (!AppPackage.IsPackaged) buttons.Children.Add(CardButton(L.T("Все версии"), "GhostPill", () => SafeShell.OpenUrl($"https://github.com/{Updater.Repo}/releases")));
         buttons.Children.Add(CardButton(L.T("Понятно"), "AccentPill", win.Close));
         win.Show();

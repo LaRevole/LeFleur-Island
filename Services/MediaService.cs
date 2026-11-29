@@ -138,9 +138,34 @@ public sealed class MediaService : IDisposable
         }
     }
 
+    private DateTime _sessionsLogged = DateTime.MinValue;
+    private string _sessionsLast = "";
+
+    /// <summary>Diagnostics: every 10 seconds (and on a change) note which media sessions Windows has.</summary>
+    private void LogSessions()
+    {
+        if (!MusicWebExtras.Debug) return;   // diagnostics only: a log line is a disk write
+        if (_manager == null || (DateTime.Now - _sessionsLogged).TotalSeconds < 10) return;
+        _sessionsLogged = DateTime.Now;
+        try
+        {
+            var line = string.Join("; ", _manager.GetSessions().Select(s =>
+            {
+                var state = "?";
+                try { state = s.GetPlaybackInfo().PlaybackStatus.ToString(); } catch { }
+                return $"{s.SourceAppUserModelId ?? "?"}={state}";
+            }));
+            if (line == _sessionsLast) return;
+            _sessionsLast = line;
+            Log.Write("media sessions: " + (line.Length == 0 ? "NONE" : line));
+        }
+        catch (Exception ex) { Log.Write("media sessions: " + ex.GetType().Name); }
+    }
+
     /// <summary>Call ~once a second: picks up AIMP / Winamp when no modern player is active.</summary>
     public void PollLegacy()
     {
+        LogSessions();
         _aimp.Poll();
 
         if (_chosen == AimpRemote.AppId && !_aimp.IsConnected) _chosen = "";
@@ -582,7 +607,7 @@ public sealed class MediaService : IDisposable
     {
         if (string.IsNullOrEmpty(aumid)) return "";
         if (aumid.StartsWith("msedgewebview2", StringComparison.OrdinalIgnoreCase) && WebPlayerName.Length > 0) return L.T(WebPlayerName);
-        if (IsOwn(aumid)) return "Atoll";
+        if (IsOwn(aumid)) return "LeFleur Island";
         // the Yandex Music app ("ru.yandex.desktop.music") and its old Store version ("A025C540.Yandex.Music_…!App")
         if (aumid.Contains("yandex", StringComparison.OrdinalIgnoreCase) && aumid.Contains("music", StringComparison.OrdinalIgnoreCase))
             return L.T("Яндекс Музыка");

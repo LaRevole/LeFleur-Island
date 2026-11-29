@@ -25,7 +25,7 @@ public static class Updater
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("LeFleur-Atoll-Updater");   // GitHub requires a user agent; nothing personal in it
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("LeFleur-Island-Updater");   // GitHub requires a user agent; nothing personal in it
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return http;
     }
@@ -87,7 +87,7 @@ public static class Updater
         if (string.IsNullOrWhiteSpace(info.Sha256) || info.Sha256.Length != 64)
             throw new InvalidOperationException("This release has no checksum to verify the installer with");
 
-        var path = Path.Combine(Path.GetTempPath(), $"Atoll-{info.Version}-setup.exe");
+        var path = Path.Combine(Path.GetTempPath(), $"LeFleur-Island-{info.Version}-setup.exe");
         using (var resp = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct))
         {
             resp.EnsureSuccessStatusCode();

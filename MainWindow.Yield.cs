@@ -30,6 +30,7 @@ public partial class MainWindow
     /// <summary>~30 times a second, from the gaze loop.</summary>
     private void UpdateYield(Native.POINT cursor)
     {
+        if (_invulnerable) return;
         if (!_settings.YieldToCursor || _mode != Mode.Compact || _dragging || _hidden || _fullscreenHidden || !Island.IsVisible)
         {
             if (_yield.Reset()) StopYield(reopen: false);
@@ -74,10 +75,10 @@ public partial class MainWindow
 
     private void StopYield(bool reopen)
     {
-        ClickThrough(false);
+        if (!_invulnerable) ClickThrough(false);
         if (!_fullscreenHidden) Fade(Root, 1, 180, 0);
         // the cursor rests on it: carry on as if it had just come over it (it may open on hover)
-        if (reopen) Island_MouseEnter(Island, null!);
+        if (reopen && !_invulnerable) Island_MouseEnter(Island, null!);
     }
 
     private void ClickThrough(bool on)

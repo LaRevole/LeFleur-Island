@@ -53,6 +53,82 @@ public class V23FeaturesTests
     {
         Assert.Contains(MainWindow.TranslateHotkeys, h => h.Name == "Ctrl+Shift+T");
         Assert.Contains(MainWindow.TranslateHotkeys, h => h.Name == "Ctrl+Alt+Y");
+        Assert.Contains(MainWindow.InvulnerableHotkeys, h => h.Name == "Ctrl+Alt+G");
         Assert.Contains(MainWindow.AllActions, a => a.Id == "voice");
+    }
+
+    [Fact]
+    public void VoiceRecorder_UsesLeFleurIslandFolderWithLegacyFallback()
+    {
+        Assert.EndsWith(Path.Combine("LeFleur Island", "Voice"), VoiceRecorder.DefaultFolder);
+        Assert.EndsWith(Path.Combine("LeFleur Atoll", "Voice"), VoiceRecorder.LegacyFolder);
+    }
+
+    [Fact]
+    public void MusicWebExtras_BuildsCssInjectorSafely()
+    {
+        var script = MusicWebExtras.CssInjector(".ads{display:none;}");
+        Assert.Contains("document.createElement('style')", script);
+        Assert.Contains(".ads{display:none;}", script);
+    }
+
+    [Fact]
+    public void Settings_WidgetsEnabledDefaultsToTrue()
+    {
+        Assert.True(new Settings().WidgetsEnabled);
+    }
+
+    [Fact]
+    public void Native_InputStructMatchesWin32Size()
+    {
+        Assert.Equal(IntPtr.Size == 8 ? 40 : 28, Native.InputStructSize);
+    }
+
+    [Fact]
+    public void Settings_MicMuteAndMusicSourcesDefaults_AreExpected()
+    {
+        var s = new Settings();
+        Assert.Equal("Ctrl+Alt+M", s.MicMuteHotkey);
+        Assert.Equal("Ctrl+Alt+U", s.SoundMuteHotkey);
+        Assert.True(s.ShowSoundMuteDot);
+        Assert.Empty(s.MusicOrder);
+        Assert.Empty(s.HiddenMusicSources);
+        Assert.Contains(MainWindow.MicMuteHotkeys, h => h.Name == "Ctrl+Alt+M");
+        Assert.Contains(MainWindow.MicMuteHotkeys, h => h.Name == "Ctrl+Shift+M");
+        Assert.Contains(MainWindow.SoundMuteHotkeys, h => h.Name == "Ctrl+Alt+U");
+        Assert.Contains(MainWindow.SoundMuteHotkeys, h => h.Name == "Ctrl+Shift+U");
+    }
+
+    [Fact]
+    public void Localization_AllLanguagesContainV231Keys()
+    {
+        string langDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Assets", "lang"));
+        if (!Directory.Exists(langDir)) return;
+        string[] required =
+        [
+            "ИСТОЧНИКИ МУЗЫКИ",
+            "Выключение микрофона клавишами",
+            "Выключение звука клавишами",
+            "Индикатор выключенного звука в острове",
+            "Звук выключен",
+            "Диктофон",
+            "В заметку",
+        ];
+        foreach (var file in Directory.EnumerateFiles(langDir, "*.json"))
+        {
+            var dict = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file))!;
+            foreach (var key in required)
+                Assert.True(dict.ContainsKey(key), $"{Path.GetFileName(file)} missing key: {key}");
+        }
+    }
+
+    [Fact]
+    public void AudioService_MuteQueries_AreSafeEvenWithoutEndpoints()
+    {
+        var audio = new AudioService();
+        _ = audio.MicMuted;
+        _ = audio.SoundMuted;
+        audio.MicMuted = null;
+        audio.SoundMuted = null;
     }
 }

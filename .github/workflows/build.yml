@@ -46,7 +46,7 @@ jobs:
           SIGN_TIMESTAMP_URL: ${{ secrets.SIGN_TIMESTAMP_URL }}
         run: |
           $ts = if ($env:SIGN_TIMESTAMP_URL) { $env:SIGN_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
-          & $env:SIGNTOOL sign /f $env:SIGN_PFX /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr $ts /td SHA256 /d Atoll `
+          & $env:SIGNTOOL sign /f $env:SIGN_PFX /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr $ts /td SHA256 /d "LeFleur Island" `
             publish/DynamicIsland/DynamicIsland.exe publish/DynamicIsland/DynamicIsland.dll
           if ($LASTEXITCODE -ne 0) { throw "signtool failed: $LASTEXITCODE" }
 
@@ -76,7 +76,7 @@ jobs:
           SIGN_TIMESTAMP_URL: ${{ secrets.SIGN_TIMESTAMP_URL }}
         run: |
           $ts = if ($env:SIGN_TIMESTAMP_URL) { $env:SIGN_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
-          & $env:SIGNTOOL sign /f $env:SIGN_PFX /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr $ts /td SHA256 /d Atoll (Get-ChildItem dist/*-setup.exe).FullName
+          & $env:SIGNTOOL sign /f $env:SIGN_PFX /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr $ts /td SHA256 /d "LeFleur Island" (Get-ChildItem dist/*-setup.exe).FullName
           if ($LASTEXITCODE -ne 0) { throw "signtool failed: $LASTEXITCODE" }
 
       - name: Remove the certificate

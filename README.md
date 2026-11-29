@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/icon.png" width="96" alt="Atoll icon">
+<img src="docs/icon.png" width="96" alt="LeFleur Island icon">
 
-<img src="docs/screenshots/en/compact-music.png" width="420" alt="Atoll in its compact state">
+<img src="docs/screenshots/en/compact-music.png" width="420" alt="LeFleur Island in its compact state">
 
-# LeFleur Atoll
+# LeFleur Island
 
-### Minimalist, practical Dynamic Island–style island for Windows (based on Atoll)
+### Minimalist, practical Dynamic Island–style island for Windows
 
 **The iPhone "island", reimagined for your PC.**
 Music with live lyrics, weather, timers, screenshots with OCR and translation, an AI chat, clipboard history,
@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.3.0 update](#fork-additions-230)
+- [Fork additions & v2.3.1 update](#fork-additions-231)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,18 +45,25 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-230"></a>
-## Fork additions & v2.3.0 update
+<a id="fork-additions-231"></a>
+## Fork additions & v2.3.1 update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (`v2.2.0` — edges, side/taskbar placement, tab wheel) and maintained at [LaRevole/dynamic-island-windows](https://github.com/LaRevole/dynamic-island-windows) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
+- 🏝️ **LeFleur Island v2.3.1 highlights:**
+  - **VK Music built-in source (PR #22):** `https://vk.com/audio` in the Music tab with a MediaSession shim (`Assets/music-extras/vk.js`), ad blocking, NetEase synced lyrics fallback and plain-text karaoke pacing.
+  - **Click-only opening mode:** explicit **On hover / Click only** selector in Settings → Behavior.
+  - **Tile click → full player:** clicking the Home Music tile or mini-bar above a site hides the embedded website and opens the full player with cover art and lyrics while playback continues.
+  - **Invulnerability mode (`Ctrl+Alt+G`, configurable):** drops opacity to 80% and makes the island and all floating popups click-through (`WS_EX_TRANSPARENT`) while remaining visible.
+  - **Performance & stability optimizations:** frozen brush caching, reused collections in 250 ms loops, background `PrivacyMonitor` polling, no Lite-mode blur reveal animations, safer tab-swipe capture handling and WebView2 crash guards.
+  - **Desktop widgets toggle & Music sources order:** enable/disable desktop widgets in Settings → Behavior, reorder or hide/restore music sources in Settings → Interface, configure mic-mute (`Ctrl+Alt+M` / `Ctrl+Shift+M` backup) and global all-output sound mute (`Ctrl+Alt+U` / `Ctrl+Shift+U` backup) shortcuts, and use fixed `Ctrl+Alt+Y` translation capture.
 - 🎧 **Native AIMP Remote API (`AIMP2_RemoteInfo`) support** ([Services/AimpRemote.cs](Services/AimpRemote.cs)): real-time track metadata (title, artist, album, cover art, duration), playback state, seek, repeat and controls without external AIMP plugins.
 - 🎵 **Built-in Yandex Music web player** (`https://music.yandex.ru/`): added to the Music tab with search, Collection (`/collection`), in-island Yandex ID sign-in pop-ups (`yandex.ru`, `yandex.com`, `ya.ru`), localized source attribution and stale SMTC session recovery.
 - 🌸 **LeFleur minimalist presets** ([MainWindow.Themes.cs](MainWindow.Themes.cs)): two clean presets in Settings → Appearance (disabling mascots, waves and glass capture for minimal distraction): **LeFleur · Светлая** (floral pink with iridescent bloom shimmer) and **LeFleur · LaRCorp** (deep dark-red + turquoise), toggled via `Ctrl+Alt+T`.
 - 🎙️ **Global mic mute (`Ctrl+Alt+M`) & permanent muted badge**: mutes all active Windows capture devices (so both `Default Multimedia` and `Default Communications`, e.g. Discord, mute together) and keeps a clickable circular mic-off badge inside the pill while muted.
 - 🌐 **Selected-text translation (`Ctrl+Shift+T` / `Ctrl+Alt+Y`)** ([MainWindow.Translate.cs](MainWindow.Translate.cs)): reads selected text via UI Automation or scan-code `Ctrl+C` without polluting clipboard history, restores previous clipboard text, auto-translates and opens a compact card with **Copy** and **Save to Notes**.
-- 🗣️ **Voice Recorder tab (`TabVoice`, `Ctrl+Shift+R`)** ([Services/VoiceRecorder.cs](Services/VoiceRecorder.cs), [MainWindow.VoiceRecorder.cs](MainWindow.VoiceRecorder.cs)): 48 kHz WAV recording to `Documents\LeFleur Atoll\Voice` with live timer, mic level meter, muted-mic warning and saved-clips playback inside Atoll.
-- 🎨 **Custom LeFleur Atoll icon** ([Views/BrandArt.cs](Views/BrandArt.cs)): regenerated `Assets/icon.ico` and `docs/icon.png` in the obsidian-crimson, floral-rose & turquoise palette.
+- 🗣️ **Voice Recorder tab (`TabVoice`, `Ctrl+Shift+R`)** ([Services/VoiceRecorder.cs](Services/VoiceRecorder.cs), [MainWindow.VoiceRecorder.cs](MainWindow.VoiceRecorder.cs)): 48 kHz WAV recording to `Documents\LeFleur Island\Voice` with live timer, mic level meter, muted-mic warning and saved-clips playback inside the island.
+- 🎨 **Custom LeFleur Island icon** ([Views/BrandArt.cs](Views/BrandArt.cs)): regenerated `Assets/icon.ico` and `docs/icon.png` in the obsidian-crimson, floral-rose & turquoise palette.
 - 🔄 **Independent fork self-updates** ([Services/Updater.cs](Services/Updater.cs)): built-in update checks and 1-click installer updates now track `LaRevole/dynamic-island-windows` releases instead of upstream.
 - 🖱️ **Fixed WebView2 scrolling & visible vertical scrollbar** ([Services/WebViewHelper.cs](Services/WebViewHelper.cs)): mouse wheel scrolls inside embedded websites (Music and Chat) instead of switching island tabs, plus a visible vertical scrollbar for sites that hide it.
 - ⚡ **Memory & resource optimizations:**
@@ -117,7 +124,7 @@ Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-isla
 
 - ✨ **New name and logo — Atoll.** An atoll is a ring-shaped island: the mark is that ring, with one warm "live" dot in its lagoon. Minimal, and sharp even at 16 px in the tray.
 - 🔄 **Automatic updates**: a notice on the island when a new version is out, one click to update (Settings → Behavior → Updates).
-- 📦 **Installer and quick uninstall** (from 1.2.1): per-user setup with Start-menu entry and autostart, and *Settings → Behavior → Uninstall Atoll*.
+- 📦 **Installer and quick uninstall** (from 1.2.1): per-user setup with Start-menu entry and autostart, and *Settings → Behavior → Uninstall LeFleur Island*.
 
 ### Earlier, in 1.2
 
@@ -197,8 +204,8 @@ drag the island anywhere or **flick it up** to hide it; it hides itself in games
 
 **Installer (recommended)**
 
-1. Open **[Releases](https://github.com/LaRevole/dynamic-island-windows/releases/latest)** and download **`Atoll-…-setup.exe`**.
-2. Run it. It installs just for you (no admin rights), adds Atoll to the Start menu and can start it with Windows.
+1. Open **[Releases](https://github.com/LaRevole/dynamic-island-windows/releases/latest)** and download **`LeFleur-Island-…-setup.exe`**.
+2. Run it. It installs just for you (no admin rights), adds LeFleur Island to the Start menu and can start it with Windows.
 3. Windows may show a blue **"Windows protected your PC"** window because the app isn't signed with a paid certificate.
    Click **More info → Run anyway**. You only need to do this once.
 
@@ -216,12 +223,12 @@ drag the island anywhere or **flick it up** to hide it; it hides itself in games
 
 <a id="updates"></a>
 **Updates (automatic & manual):**
-- **Automatic check:** LeFleur Atoll checks **[LaRevole/dynamic-island-windows](https://github.com/LaRevole/dynamic-island-windows/releases)** once after startup and every 6 hours (can be toggled in **Settings → Behavior → Updates**).
-- **Installer copies:** clicking the update notification or **Update** downloads `Atoll-…-setup.exe` over HTTPS, verifies GitHub's SHA-256 digest and updates silently in place while keeping your settings and notes.
+- **Automatic check:** LeFleur Island checks **[LaRevole/dynamic-island-windows](https://github.com/LaRevole/dynamic-island-windows/releases)** once after startup and every 6 hours (can be toggled in **Settings → Behavior → Updates**).
+- **Installer copies:** clicking the update notification or **Update** downloads `LeFleur-Island-…-setup.exe` over HTTPS, verifies GitHub's SHA-256 digest and updates silently in place while keeping your settings and notes.
 - **Portable copies (`DynamicIsland-win-x64.zip`):** open the release page to download the new archive and extract it over your existing folder.
 - **Manual installer upgrade:** run the new setup over the old one — your settings are kept.
 
-**Uninstall (10 seconds):** **Settings → Behavior → Uninstall Atoll**, or Windows **Settings → Apps → Installed apps → Atoll → Uninstall**.
+**Uninstall (10 seconds):** **Settings → Behavior → Uninstall LeFleur Island**, or Windows **Settings → Apps → Installed apps → LeFleur Island → Uninstall**.
 It removes the app, its Start-menu entry, autostart and Claude Code hooks, and asks whether to delete your settings, notes and chat logins too.
 The same button works for the portable version: it cleans up and deletes its own folder.
 
@@ -251,6 +258,7 @@ The same button works for the portable version: it cleans up and deletes its own
 | `Ctrl` + `Alt` + `M` | mute / unmute all microphones |
 | `Ctrl` + `Shift` + `T` / `Ctrl` + `Alt` + `Y` | translate selected text |
 | `Ctrl` + `Shift` + `R` | toggle Voice Recorder |
+| `Ctrl` + `Alt` + `G` | toggle invulnerability mode (80% opacity + mouse pass-through) |
 | `Alt` + `Space` or `Ctrl` + `Alt` + `Space` | command bar (another shortcut or none: Settings → Behavior) |
 
 In the screenshot editor: `Ctrl+Z` undo, `Ctrl+C` copy, `Ctrl+S` save, `Esc` close.
@@ -318,7 +326,7 @@ and a chat that can't launch programs. Found a problem? Please report it as desc
 
 **Is it free?** Yes, completely: no subscription, no ads, MIT license.
 
-**Is it safe / virus-free?** Yes. All the code is open in this repository, so you can read it or build it yourself. Atoll installs without admin rights.
+**Is it safe / virus-free?** Yes. All the code is open in this repository, so you can read it or build it yourself. LeFleur Island installs without admin rights.
 
 **Is there a Linux or macOS version?** No, Windows 10 and 11 only: the app is built with WPF, a Windows technology.
 
@@ -326,7 +334,7 @@ and a chat that can't launch programs. Found a problem? Please report it as desc
 
 **Does it need the internet?** Only for the weather, song lyrics and their translation, AI chats, updates and the theme gallery. Everything else works offline.
 
-**How do I uninstall it?** *Settings → Behavior → Uninstall Atoll*, or *Windows Settings → Apps*.
+**How do I uninstall it?** *Settings → Behavior → Uninstall LeFleur Island*, or *Windows Settings → Apps*.
 
 **The blue "Windows protected your PC" window.** The app isn't signed with a paid certificate. Click *More info → Run anyway*.
 
@@ -392,10 +400,10 @@ MainWindow.xaml        the island: compact view, notifications, all pages
 MainWindow.*.cs        logic in parts: Media, Weather, Actions, Chat, Live, Tools, Liquid, Glass,
                        Command, TextShelf, Buddy, Settings, Claude, Demo
 Views/                 characters, screenshot editor, region picker / colour picker, chromatic effect
-Services/              music (AIMP Remote, Yandex Music), WebViewHelper, weather, lyrics, capture and OCR,
-                       recording, calendar, notifications, clipboard, system load, Do Not Disturb,
-                       Claude Code hooks and bridge, safe link opening
-Assets/                icon and the Claude Code bridge script
+Services/              music (AIMP Remote, Yandex Music, VK Music / MusicWebExtras), WebViewHelper, weather, lyrics,
+                       capture and OCR, recording, calendar, notifications, clipboard, system load,
+                       Do Not Disturb, Claude Code hooks and bridge, safe link opening
+Assets/                icon, site shims (music-extras/) and the Claude Code bridge script
 ```
 
 Every push is built by GitHub Actions; the ready zip is under **Actions → artifacts**.

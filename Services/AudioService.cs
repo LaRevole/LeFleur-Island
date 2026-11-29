@@ -162,34 +162,93 @@ public sealed class AudioService
         catch { return false; }
     }
 
-    private readonly List<MMDevice> _mics = [];
-    private readonly HashSet<string> _mutedByUs = new(StringComparer.OrdinalIgnoreCase);
-    private DateTime _micAt;
-
-    private void ForgetMics()
+    private sealed class EndpointGroup(DataFlow flow)
     {
-        foreach (var m in _mics)
-            try { m.Dispose(); } catch (Exception ex) { Log.Error("audio: release mic", ex); }
-        _mics.Clear();
+        public readonly DataFlow Flow = flow;
+        public readonly List<MMDevice> Devices = [];
+        public readonly HashSet<string> MutedByUs = new(StringComparer.OrdinalIgnoreCase);
+        public DateTime RefreshedAt;
+    }
+
+    private readonly EndpointGroup _capture = new(DataFlow.Capture);
+    private readonly EndpointGroup _render = new(DataFlow.Render);
+
+    private static void ForgetGroup(EndpointGroup g)
+    {
+        foreach (var d in g.Devices)
+            try { d.Dispose(); } catch (Exception ex) { Log.Error("audio: release endpoint", ex); }
+        g.Devices.Clear();
     }
 
     /// <summary>
-    /// All active capture endpoints (cached for 5 s, disposed on refresh like <see cref="Device"/>).
-    /// Windows and apps like Discord often use different mics for Default Multimedia vs Communications
-    /// or a user-picked device, so muting all active capture devices ensures the active mic actually mutes.
+    /// All active capture or render endpoints (cached for 5 s, disposed on refresh like <see cref="Device"/>).
+    /// Windows and apps like Discord often split Default Multimedia vs Communications or use multiple speakers/headsets,
+    /// so muting all active devices ensures global mute actually mutes everything.
     /// </summary>
-    private IReadOnlyList<MMDevice> CaptureDevices(bool forceRefresh = false)
+    private IReadOnlyList<MMDevice> Endpoints(EndpointGroup g, bool forceRefresh = false)
     {
-        if (!forceRefresh && _mics.Count > 0 && (DateTime.Now - _micAt).TotalSeconds <= 5) return _mics;
-        _micAt = DateTime.Now;
-        ForgetMics();
+        if (!forceRefresh && g.Devices.Count > 0 && (DateTime.Now - g.RefreshedAt).TotalSeconds <= 5) return g.Devices;
+        g.RefreshedAt = DateTime.Now;
+        ForgetGroup(g);
         try
         {
-            foreach (var d in _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
-                _mics.Add(d);
+            foreach (var d in _enumerator.EnumerateAudioEndPoints(g.Flow, DeviceState.Active))
+                g.Devices.Add(d);
         }
-        catch { ForgetMics(); }
-        return _mics;
+        catch { ForgetGroup(g); }
+        return g.Devices;
+    }
+
+    private bool? GetGroupMuted(EndpointGroup g)
+    {
+        try
+        {
+            var devs = Endpoints(g);
+            if (devs.Count == 0) return null;
+            foreach (var d in devs)
+                if (!d.AudioEndpointVolume.Mute) return false;
+            return true;
+        }
+        catch { ForgetGroup(g); return null; }
+    }
+
+    private void SetGroupMuted(EndpointGroup g, bool? value, string logTag)
+    {
+        if (!value.HasValue) return;
+        try
+        {
+            var devs = Endpoints(g, forceRefresh: true);
+            if (value.Value)
+            {
+                foreach (var d in devs)
+                {
+                    try
+                    {
+                        if (!d.AudioEndpointVolume.Mute)
+                        {
+                            d.AudioEndpointVolume.Mute = true;
+                            g.MutedByUs.Add(d.ID);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            else
+            {
+                bool selective = g.MutedByUs.Count > 0;
+                foreach (var d in devs)
+                {
+                    try
+                    {
+                        if (!selective || g.MutedByUs.Contains(d.ID))
+                            d.AudioEndpointVolume.Mute = false;
+                    }
+                    catch { }
+                }
+                g.MutedByUs.Clear();
+            }
+        }
+        catch (Exception ex) { Log.Write($"audio: {logTag}: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
     /// <summary>
@@ -226,56 +285,15 @@ public sealed class AudioService
     /// <summary>True when all active capture devices are muted; setting mutes/unmutes every active mic (Discord, Zoom, games…).</summary>
     public bool? MicMuted
     {
-        get
-        {
-            try
-            {
-                var mics = CaptureDevices();
-                if (mics.Count == 0) return null;
-                foreach (var m in mics)
-                    if (!m.AudioEndpointVolume.Mute) return false;
-                return true;
-            }
-            catch { ForgetMics(); return null; }
-        }
-        set
-        {
-            if (!value.HasValue) return;
-            try
-            {
-                var mics = CaptureDevices(forceRefresh: true);
-                if (value.Value)
-                {
-                    foreach (var m in mics)
-                    {
-                        try
-                        {
-                            if (!m.AudioEndpointVolume.Mute)
-                            {
-                                m.AudioEndpointVolume.Mute = true;
-                                _mutedByUs.Add(m.ID);
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                else
-                {
-                    bool selective = _mutedByUs.Count > 0;
-                    foreach (var m in mics)
-                    {
-                        try
-                        {
-                            if (!selective || _mutedByUs.Contains(m.ID))
-                                m.AudioEndpointVolume.Mute = false;
-                        }
-                        catch { }
-                    }
-                    _mutedByUs.Clear();
-                }
-            }
-            catch (Exception ex) { Log.Write("audio: mic mute: " + ex.GetType().Name + ": " + ex.Message); }
-        }
+        get => GetGroupMuted(_capture);
+        set => SetGroupMuted(_capture, value, "mic mute");
+    }
+
+    /// <summary>True when all active playback devices are muted; setting mutes/unmutes every active speaker/headset.</summary>
+    public bool? SoundMuted
+    {
+        get => GetGroupMuted(_render);
+        set => SetGroupMuted(_render, value, "sound mute");
     }
 
     public float MicPeak
@@ -285,14 +303,14 @@ public sealed class AudioService
             try
             {
                 float max = 0;
-                foreach (var m in CaptureDevices())
+                foreach (var m in Endpoints(_capture))
                 {
                     float p = m.AudioMeterInformation.MasterPeakValue;
                     if (p > max) max = p;
                 }
                 return max;
             }
-            catch { ForgetMics(); return 0; }
+            catch { ForgetGroup(_capture); return 0; }
         }
     }
 

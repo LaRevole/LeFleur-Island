@@ -75,8 +75,8 @@ public partial class MainWindow
 
             if (string.IsNullOrWhiteSpace(selected))
             {
-                // Wait up to ~650 ms for the user to let go of Shift/Alt/T so Ctrl+C isn't turned into Ctrl+Shift+C.
-                for (int w = 0; w < 44 && (Native.KeyDown(0x10) || Native.KeyDown(0x12) || Native.KeyDown(0x54)); w++)
+                // Wait up to ~900 ms for the user to let go of Shift/Ctrl/Alt/T/Y so Ctrl+C isn't turned into Ctrl+Alt+C / Ctrl+Shift+C.
+                for (int w = 0; w < 60 && (Native.KeyDown(0x10) || Native.KeyDown(0x11) || Native.KeyDown(0x12) || Native.KeyDown(0x54) || Native.KeyDown(0x59)); w++)
                     await Task.Delay(15);
 
                 string? prevText = null;
@@ -93,7 +93,8 @@ public partial class MainWindow
 
                 uint seqBefore = Native.GetClipboardSequenceNumber();
                 _suppressClipboard = true;
-                Native.SendCtrlC();
+                if (!Native.SendCtrlC())
+                    Log.Write("translate hotkey: SendCtrlC failed (" + System.Runtime.InteropServices.Marshal.GetLastWin32Error() + ")");
 
                 bool changed = false;
                 for (int i = 0; i < 25; i++)

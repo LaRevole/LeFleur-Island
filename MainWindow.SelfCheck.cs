@@ -92,7 +92,7 @@ public partial class MainWindow
 
         if (Settings.Safe)
             rows.Add(new(L.T("Безопасный режим"), CheckState.Warn,
-                L.T("Atoll запущен с --safe: новое из 1.8.0 (громкость и яркость, прогресс программ, караоке, голосовой ассистент, стекло при записи экрана, свой вид острова) выключено на этот запуск. Ваши настройки не изменены.")));
+                L.T("LeFleur Island запущен с --safe: новое из 1.8.0 (громкость и яркость, прогресс программ, караоке, голосовой ассистент, стекло при записи экрана, свой вид острова) выключено на этот запуск. Ваши настройки не изменены.")));
 
         // messages
         if (!_settings.MirrorNotifications)
@@ -112,13 +112,13 @@ public partial class MainWindow
         // music
         rows.Add(_media.Ready
             ? new(L.T("Музыка"), CheckState.Ok, _lastMedia != null ? L.F("Вижу плеер: {0}", Shorten(_lastMedia.Title ?? "", 40)) : L.T("Работает. Включите музыку в любом плеере или браузере — она появится на острове."))
-            : new(L.T("Музыка"), CheckState.Bad, L.T("Windows не отдаёт сведения о музыке. Обычно помогает перезапуск Atoll или компьютера.")));
+            : new(L.T("Музыка"), CheckState.Bad, L.T("Windows не отдаёт сведения о музыке. Обычно помогает перезапуск LeFleur Island или компьютера.")));
 
         // weather
         if (string.IsNullOrWhiteSpace(_settings.City))
             rows.Add(new(L.T("Погода"), CheckState.Off, L.T("Город не указан."), L.T("Указать город"), () => OpenTab(TabWeather)));
         else if (_weatherFailures > 0)
-            rows.Add(new(L.T("Погода"), CheckState.Bad, L.T("Нет связи с сервисами погоды. Проверьте интернет; Atoll сам повторяет попытки."), L.T("Обновить"), () => _ = RefreshWeatherAsync()));
+            rows.Add(new(L.T("Погода"), CheckState.Bad, L.T("Нет связи с сервисами погоды. Проверьте интернет; LeFleur Island сам повторяет попытки."), L.T("Обновить"), () => _ = RefreshWeatherAsync()));
         else if (!_weatherLoaded)
             rows.Add(new(L.T("Погода"), CheckState.Warn, L.T("Ещё не загружена."), L.T("Обновить"), () => _ = RefreshWeatherAsync()));
         else
@@ -138,7 +138,7 @@ public partial class MainWindow
         // glass
         if (_settings.Glass && !Lite && MagCapture.CrashedBefore && _excluded != true)
             rows.Add(new(L.T("Матовое стекло"), CheckState.Warn,
-                L.T("Сейчас стекло сплошное: прошлый раз Windows закрыл Atoll, когда он снимал фон за островом. Пока остров виден записи экрана, фон не снимается."),
+                L.T("Сейчас стекло сплошное: прошлый раз Windows закрыл LeFleur Island, когда он снимал фон за островом. Пока остров виден записи экрана, фон не снимается."),
                 L.T("Попробовать снова"), () => { MagCapture.TryAgain(); CaptureFrost(); }));
         else if (_settings.Glass && !Lite)
             rows.Add(FrostCanGrab
@@ -177,7 +177,7 @@ public partial class MainWindow
     private string SelfCheckReport()
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"LeFleur Atoll {Updater.Current.ToString(3)} · Windows {Environment.OSVersion.Version.Build} · {(AppPackage.IsPackaged ? "Store" : Updater.CanSelfUpdate ? "installed" : "portable")} · {Loc.Lang}");
+        sb.AppendLine($"LeFleur Island {Updater.Current.ToString(3)} · Windows {Environment.OSVersion.Version.Build} · {(AppPackage.IsPackaged ? "Store" : Updater.CanSelfUpdate ? "installed" : "portable")} · {Loc.Lang}");
         foreach (var r in _checkRows)
         {
             var mark = r.State switch { CheckState.Ok => "OK", CheckState.Warn => "!", CheckState.Bad => "X", _ => "-" };

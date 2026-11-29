@@ -247,11 +247,39 @@ public partial class MainWindow
     private WidgetTheme WidgetThemeOf(string id) =>
         WidgetThemes.Get(_settings.WidgetThemeOf.TryGetValue(id, out var t) ? t : _settings.WidgetTheme);
 
+    private bool _widgetsRuntimeWired, _widgetsRuntimeStarted;
+
     private void InitWidgets()
     {
-        _widgetTimer.Tick += (_, _) => Measure("widgets", TickWidgets);
-        _wallpaper.Changed += RefreshWidgetGlass;
-        if (IsToolRun) return;
+        if (!_widgetsRuntimeWired)
+        {
+            _widgetsRuntimeWired = true;
+            _widgetTimer.Tick += (_, _) => Measure("widgets", TickWidgets);
+            _wallpaper.Changed += RefreshWidgetGlass;
+            // monitors added, removed, resized: their own layout comes back, nothing stays off screen
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) =>
+            {
+                if (_settings.WidgetsEnabled) Dispatcher.BeginInvoke(OnMonitorsChanged, DispatcherPriority.Background);
+            };
+        }
+        ApplyWidgetsSystemUi();
+        if (IsToolRun || !_settings.WidgetsEnabled) return;
+        StartWidgetsRuntime();
+    }
+
+    private void StartWidgetsRuntime()
+    {
+        if (_widgetsRuntimeStarted)
+        {
+            if (!_settings.WidgetsHidden && _widgets.Count == 0)
+            {
+                foreach (var id in _settings.DesktopWidgets.ToList())
+                    try { ShowWidget(id); } catch (Exception e) { Log.Write($"widget {id}: {e}"); }
+                if (_widgets.Count > 0) _widgetTimer.Start();
+            }
+            return;
+        }
+        _widgetsRuntimeStarted = true;
         if (_settings.DesktopWidgets.Count > 0 && !_settings.WidgetsHidden && _settings.WidgetLiveGlass && !Lite && !Motion.NoTransparency)
             EnsureWallpaperStarted();
         Spec = GridLayout.Get(_settings.WidgetGrid);
@@ -271,8 +299,37 @@ public partial class MainWindow
         if (_widgets.Count > 0) _widgetTimer.Start();
         if (_settings.WidgetGridVersion < 2) { ReflowAll(); _settings.WidgetGridVersion = 2; _settings.Save(); }
         else RememberLayout();
-        // monitors added, removed, resized: their own layout comes back, nothing stays off screen
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(OnMonitorsChanged, DispatcherPriority.Background);
+    }
+
+    /// <summary>Turns the entire desktop widget subsystem on or off without discarding saved widget layouts.</summary>
+    private void SetWidgetsSystemEnabled(bool enabled)
+    {
+        _settings.WidgetsEnabled = enabled;
+        _settings.Save();
+        if (!enabled)
+        {
+            if (_widgetsEditing) EditWidgets(false);
+            _widgetEditor?.Close();
+            var all = _widgets.Values.ToList();
+            _widgets.Clear();
+            _widgetUpdaters.Clear();
+            _openWidgets.Clear();
+            foreach (var w in all) w.Close();
+            _widgetTimer.Stop();
+            _vizTimer.Stop();
+            _viz.Stop();
+            _lyricsTimer.Stop();
+            if (_wallpaper.Override == null) _wallpaper.Clear();
+            if (TabWidgets.IsChecked == true) TabHome.IsChecked = true;
+        }
+        else
+        {
+            WatchWidgetPause();
+            StartWidgetsRuntime();
+            UpdateWidgetPause();
+        }
+        ApplyWidgetsSystemUi();
+        Remeasure();
     }
 
     private void EditWidgets_Click(object sender, RoutedEventArgs e) => EditWidgets(true, gallery: true);
@@ -281,6 +338,7 @@ public partial class MainWindow
 
     private void EditWidgets(bool on, bool gallery = false)
     {
+        if (on && !_settings.WidgetsEnabled) return;
         if (on && _widgetsEditing) { if (gallery && _widgetBar == null) ShowWidgetGallery(true); return; }
         foreach (var id in _openWidgets.Keys.ToList()) CollapseWidget(id);
         if (on && _settings.WidgetsHidden) SetWidgetsHidden(false);

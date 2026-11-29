@@ -1,6 +1,28 @@
 # Changelog
 
-All notable changes to Atoll (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
+All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
+
+## 2.3.1 — 2026-11-29
+
+- **LeFleur Island branding:** renamed product display, installer (`LeFleur-Island-2.3.1-setup.exe`), updater user-agent, voice recordings folder (`Documents\LeFleur Island\Voice`, while continuing to list clips from `Documents\LeFleur Atoll\Voice`), and documentation to **LeFleur Island**.
+- **VK Music built-in source (from PR #22):** added `VK Музыка` (`https://vk.com/audio`) to the Music tab with a MediaSession shim (`Assets/music-extras/vk.js`), ad blocking (`WebResourceRequested` -> 403 + `vk.css`), NetEase synced lyrics fallback for Russian tracks, and plain-text karaoke pacing in the folded pill.
+- **Click-only island opening mode:** added an explicit **Open island: On hover / Click only** selector in Settings → Behavior and skipped unnecessary hover glass pre-captures when click-only mode is active.
+- **Open full player from music tiles:** clicking the Music tile on Home (`HomeMusic`) or the mini-player bar above an open site (`MusicBar`) hides the embedded site and opens the full player view (`MusicFull`) while keeping playback active.
+- **Invulnerability mode hotkey (default `Ctrl+Alt+G`):** configurable shortcut in Settings → Behavior (and tray menu toggle) that folds the island, lowers opacity to 80%, and makes it pass mouse hovers and clicks through (`WS_EX_TRANSPARENT`) so it stays visible without interfering.
+- **Performance & allocation optimizations:** cached frozen brushes in 250 ms/media loops, reused live-activity collections, moved `PrivacyMonitor.Read()` off the UI thread, and reduced idle 30 Hz gaze work in minimalist modes.
+- **Desktop widgets master toggle:** added **Desktop widgets system** in Settings → Behavior to enable or completely disable the widgets UI and runtime without losing saved layouts or breaking upstream sync.
+- **Music sources customization:** added drag-to-reorder and click-to-hide/restore support for Music tab sources in Settings → Interface (`MusicOrder`, `HiddenMusicSources`).
+- **Reliable mic & global sound mute hotkeys:** made the mic-mute shortcut configurable with automatic `Ctrl+Shift+M` fallback when `Ctrl+Alt+M` is taken; added global output audio mute across all speakers/headphones (`SoundMuteHotkey`, default `Ctrl+Alt+U` with `Ctrl+Shift+U` fallback, Control Center tile, clickable pill badge, tray & command bar); fixed Win32 `INPUT` union size (`40` bytes on x64) and held-modifier detection (`Ctrl+Alt+Y` / `VK_CONTROL` / `VK_MENU` extended flags) for selected-text translation.
+- **Popups invulnerability, swipe reliability & WebView2 safety:** extended 80% opacity and click-through to floating cards, key pills, side toasts, and Discord call pills; prevented stuck mouse capture and skipped `BlurEffect` reveal animations in Lite mode so buttons stay responsive after tab swipes; guarded WebView2 lifecycle calls against crashed browser processes; removed the Telegram button from the release notification card.
+
+- **Брендинг LeFleur Island:** название продукта, установщик (`LeFleur-Island-2.3.1-setup.exe`), папка диктофона (`Documents\LeFleur Island\Voice` с поддержкой старых записей из `Documents\LeFleur Atoll\Voice`) и документация обновлены на **LeFleur Island**.
+- **Встроенный источник VK Музыка (PR #22):** добавлена `VK Музыка` (`https://vk.com/audio`) во вкладку «Музыка» с шимом `navigator.mediaSession` (`Assets/music-extras/vk.js`), блокировкой рекламы (`WebResourceRequested` -> 403 и `vk.css`), поиском синхронных текстов в NetEase и построчным показом несинхронных текстов в свёрнутом острове.
+- **Режим открытия только по клику:** в Настройки → Поведение добавлен явный переключатель **«Открытие острова: При наведении / Только по клику»**, а в режиме клика отключён лишний прекапчур стекла при случайном наведении.
+- **Открытие проигрывателя с тайла музыки:** нажатие на музыкальный тайл на Главной (`HomeMusic`) или на мини-панель над сайтом (`MusicBar`) скрывает встроенный сайт и открывает полный проигрыватель с обложкой и словами (`MusicFull`), не прерывая воспроизведение.
+- **Режим «неуязвимости» по клавишам (`Ctrl+Alt+G` по умолчанию):** настраивается в Настройки → Поведение (и доступен из трея) — снижает непрозрачность острова и всех всплывающих окон до 80% и пропускает наведение и клики мыши сквозь них (`WS_EX_TRANSPARENT`).
+- **Оптимизация производительности:** убраны повторяющиеся аллокации кистей и списков в тиках `OnTick`/`UpdateLive`/`UpdateMediaUi`, чтение `PrivacyMonitor` перенесено в фоновый поток, отключён лишний `BlurEffect` в облегчённой графике, а 30 Гц-цикл `UpdateGaze` снижен в минималистичном покое и режиме неуязвимости.
+- **Переключатель системы виджетов и настройка источников музыки:** в Настройки → Поведение добавлена опция полного включения/выключения системы виджетов, а в Настройки → Интерфейс — перестановка порядка и скрытие/возврат источников музыки.
+- **Исправления горячих клавиш, свайпов и глобальный мут звука:** добавлены выбор и резервная клавиша `Ctrl+Shift+M` для микрофона, а также глобальное выключение/включение звука по всем динамикам и наушникам (`Ctrl+Alt+U` с резервным `Ctrl+Shift+U`, плитка в Пункте управления, значок в острове, трей и панель команд); исправлен размер структуры `INPUT` (40 байт на x64) и ожидание клавиш для `Ctrl+Alt+Y`, устранено залипание захвата мыши при переключении/свайпе вкладок (при сохранении клика по мини-бару `MusicBar`), защищён доступ к упавшему процессу WebView2 и убрана кнопка Telegram из уведомления о новой версии.
 
 ## 2.3.0 — 2026-11-27
 

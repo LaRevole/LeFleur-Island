@@ -169,6 +169,13 @@ public static class WebViewHelper
         catch { return 0; }
     }
 
+    public static CoreWebView2? TryCore(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl? web)
+    {
+        if (web == null) return null;
+        try { return web.CoreWebView2; }
+        catch { return null; }
+    }
+
     public static void WaitForExit(int? browserPid)
     {
         if (browserPid is not > 0) return;

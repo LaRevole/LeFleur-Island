@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -73,32 +73,34 @@ public partial class MainWindow
         TrackArtist.Text = HomeArtist.Text = BarArtist.Text = hasTrack ? m!.Artist : L.T("Включите музыку в любом плеере");
         TrackSource.Text = hasTrack ? m!.SourceApp : "";
 
-        if (m?.Art != null)
-        {
-            var brush = new ImageBrush(m.Art) { Stretch = Stretch.UniformToFill };
-            MiniArt.Background = HomeArt.Background = BarArt.Background = brush;
-            HomeArtPlaceholder.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            MiniArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
-            HomeArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
-            BarArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
-            HomeArtPlaceholder.Visibility = Visibility.Visible;
-        }
-        ArtRecord.SetCover(m?.Art);
-
-        // equaliser, glow and character accents take the cover's colour
+        // equaliser, glow, art brush and character accents update only when the cover bitmap changes
         if (!ReferenceEquals(m?.Art, _lastArt))
         {
             _lastArt = m?.Art;
+            if (_lastArt != null)
+            {
+                var brush = new ImageBrush(_lastArt) { Stretch = Stretch.UniformToFill };
+                brush.Freeze();
+                MiniArt.Background = HomeArt.Background = BarArt.Background = brush;
+                HomeArtPlaceholder.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                MiniArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
+                HomeArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
+                BarArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
+                HomeArtPlaceholder.Visibility = Visibility.Visible;
+            }
             _albumColor = _lastArt != null ? DominantColor(_lastArt) : null;
+            SolidColorBrush? eqBrush = null;
+            if (_albumColor is Color ac) { eqBrush = new SolidColorBrush(ac); eqBrush.Freeze(); }
             foreach (var bar in EqBars.Children.OfType<Rectangle>())
             {
-                if (_albumColor is Color ac) bar.Fill = new SolidColorBrush(ac);
+                if (eqBrush != null) bar.Fill = eqBrush;
                 else bar.SetResourceReference(Shape.FillProperty, "Accent");
             }
         }
+        ArtRecord.SetCover(m?.Art);
 
         ArtRecord.SetPlaying(playing);
         TrackTitle.Playing = playing;
@@ -192,7 +194,8 @@ public partial class MainWindow
 
     private void HomeMusic_Click(object sender, MouseButtonEventArgs e)
     {
-        if (!_justDragged) TabMusic.IsChecked = true;
+        if (_justDragged || IsInteractive(e.OriginalSource as DependencyObject)) return;
+        OpenMusicPlayerView();
     }
 
     // ------------------------------------------------------------------ volume
@@ -290,22 +293,34 @@ public partial class MainWindow
         var at = LyricsPosition();
         int index;
         if (lyrics.Synced) index = LyricsService.LineAt(lines, at + TimeSpan.FromMilliseconds(200));
-        else
+        else if (m.Duration > TimeSpan.Zero)
         {
-            double frac = m.Duration > TimeSpan.Zero ? at.TotalSeconds / m.Duration.TotalSeconds : 0;
+            double frac = at.TotalSeconds / m.Duration.TotalSeconds;
             index = Math.Clamp((int)(frac * lines.Count), 0, lines.Count - 1);
         }
+        else
+        {
+            index = Math.Clamp((int)(at.TotalSeconds / 4), 0, lines.Count - 1);   // no length: a line every 4 s
+        }
 
-        if (lyrics.Synced) Karaoke.Sync(at, m.IsPlaying);
+        // also for plain text: without this the line keeps sliding while the player is paused
+        Karaoke.Sync(at, m.IsPlaying);
         if (index == _lyricIndex) return;
         bool forward = index > _lyricIndex && _lyricIndex != int.MinValue;
         _lyricIndex = index;
 
         // the folded island: the new line springs in, and the island springs to its width at that very moment
-        if (lyrics.Synced && index >= 0 && lines[index].Text.Length > 0)
+        if (index >= 0 && lines[index].Text.Length > 0)
         {
-            var next = index + 1 < lines.Count ? lines[index + 1].Time : lines[index].Time + TimeSpan.FromSeconds(4);
-            Karaoke.SetLine(lines[index].Text, lines[index].Time, next);
+            // no timestamps (LRCLIB/NetEase returned plain text): spread the lines evenly over the
+            // track, so the folded island still shows words — approximate, but not empty
+            var total = m.Duration > TimeSpan.Zero ? m.Duration : TimeSpan.FromSeconds(lines.Count * 4.0);
+            var step = TimeSpan.FromTicks(Math.Max(1, total.Ticks / Math.Max(1, lines.Count)));
+            var start = lyrics.Synced ? lines[index].Time : TimeSpan.FromTicks(step.Ticks * index);
+            var next = lyrics.Synced
+                ? (index + 1 < lines.Count ? lines[index + 1].Time : lines[index].Time + TimeSpan.FromSeconds(4))
+                : TimeSpan.FromTicks(step.Ticks * (index + 1));
+            Karaoke.SetLine(lines[index].Text, start, next);
             if (Karaoke.IsVisible && _mode == Mode.Compact && !_hidden && !_editMode)
             {
                 CompactView.InvalidateMeasure();   // the line's new width counts now, not after the next layout pass

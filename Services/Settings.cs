@@ -93,6 +93,9 @@ public sealed class Settings
     /// <summary>The user's order of the page tabs (names), and the ones switched off.</summary>
     public List<string> TabOrder { get; set; } = [];
     public List<string> HiddenTabs { get; set; } = [];
+    /// <summary>The user's order of music sources (Ids) in the Music tab, and the ones switched off.</summary>
+    public List<string> MusicOrder { get; set; } = [];
+    public List<string> HiddenMusicSources { get; set; } = [];
     /// <summary>How round the corners are, 0 (nearly square) … 100 (a pill).</summary>
     public int Roundness { get; set; } = 100;
     /// <summary>How solid the folded island is while the cursor is away, 30 … 100 percent.</summary>
@@ -145,8 +148,16 @@ public sealed class Settings
     public string CommandHotkey { get; set; } = "Alt+Space";
     /// <summary>Shortcut for translating selected text in any window: "Ctrl+Shift+T", "Ctrl+Alt+Y" or "" (off).</summary>
     public string TranslateHotkey { get; set; } = "Ctrl+Shift+T";
+    /// <summary>Shortcut that toggles "invulnerability" mode (80% opacity + mouse click-through): "Ctrl+Alt+G", "Ctrl+Shift+G", "Ctrl+Alt+P", "Alt+Shift+I" or "" (off).</summary>
+    public string InvulnerableHotkey { get; set; } = "Ctrl+Alt+G";
+    /// <summary>Shortcut that mutes/unmutes all microphones: "Ctrl+Alt+M" (with Ctrl+Shift+M backup), "Ctrl+Shift+M", "Alt+Shift+M", "Ctrl+Alt+N" or "" (off).</summary>
+    public string MicMuteHotkey { get; set; } = "Ctrl+Alt+M";
     /// <summary>Show a permanent circular mic-off badge beside the island when the system microphone is muted.</summary>
     public bool ShowMicMuteDot { get; set; } = true;
+    /// <summary>Shortcut that mutes/unmutes all playback devices (speakers, headphones…): "Ctrl+Alt+U" (with Ctrl+Shift+U backup), "Ctrl+Shift+U", "Alt+Shift+U", "Ctrl+Alt+B" or "" (off).</summary>
+    public string SoundMuteHotkey { get; set; } = "Ctrl+Alt+U";
+    /// <summary>Show a permanent circular sound-off badge beside the island when all output audio devices are muted.</summary>
+    public bool ShowSoundMuteDot { get; set; } = true;
     /// <summary>After a screenshot: false = open the editor, true = save it and copy it, only a short notice.</summary>
     public bool ScreenshotQuick { get; set; }
     /// <summary>Show the saved picture in File Explorer.</summary>
@@ -203,6 +214,8 @@ public sealed class Settings
     public string ClockTab { get; set; } = "clock";
     /// <summary>The seconds hand sweeps smoothly (about 1% CPU per face) or jumps once a second (almost free).</summary>
     public bool ClockSweep { get; set; } = true;
+    /// <summary>Master switch for the desktop widgets system (off = disabled in UI and runtime).</summary>
+    public bool WidgetsEnabled { get; set; } = true;
     /// <summary>Widgets "on top of everything" instead of on the desktop (default: on the desktop).</summary>
     public bool WidgetsOnTop { get; set; }
     /// <summary>The tray's "pause": widgets stop animating and polling until resumed.</summary>

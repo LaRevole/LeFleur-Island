@@ -69,7 +69,7 @@ public partial class MainWindow
         if (_hidden || _fullscreenHidden || !IsLoaded) return;
         if (_keyLayer == null)
         {
-            _keyLayer = new Canvas { IsHitTestVisible = false };
+            _keyLayer = new Canvas { IsHitTestVisible = false, Opacity = _invulnerable ? 0.80 : 1.0 };
             Root.Children.Add(_keyLayer);
             _keyIcon = new TextBlock { FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             _keyBadge = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Child = _keyIcon, Margin = new Thickness(0, 0, 8, 0) };

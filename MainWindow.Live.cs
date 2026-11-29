@@ -25,10 +25,13 @@ public partial class MainWindow
     private int _unread;
     private int _slowCount;
     private bool _focusByPomodoro;
-    private bool _downloadsBusy, _callProbeBusy, _progressBusy;
+    private bool _downloadsBusy, _callProbeBusy, _progressBusy, _privacyBusy;
     private int _callMisses;
     private readonly AudioService _audioProbe = new();   // used on background threads only
     private bool _statsBusy;
+    private static readonly SolidColorBrush FocusRingBrush = CreateFrozenBrush(0x5E, 0x5C, 0xE6);
+    private static readonly SolidColorBrush DiscordRingBrush = CreateFrozenBrush(0x58, 0x65, 0xF2);
+    private readonly List<(string Id, string? Icon, string? Text, double Ring, Brush Brush)> _lives = new(6);
 
     private void InitExtras()
     {
@@ -95,7 +98,8 @@ public partial class MainWindow
 
         // everything that wants the pill right now, most important first; the mouse wheel over the
         // pill switches between them (a Discord call and the music, a timer and a download…)
-        var lives = new List<(string Id, string? Icon, string? Text, double Ring, Brush Brush)>();
+        var lives = _lives;
+        lives.Clear();
         if (!_recording.IsRecording && !_voiceRec.IsRecording)   // recording owns the pill (red dot + elapsed, see OnTick)
         {
             if (_gameMode && _stats.Last is { } gs)
@@ -113,12 +117,12 @@ public partial class MainWindow
             {
                 var left = FocusMode.Until!.Value - DateTime.Now;
                 lives.Add(("focus", "\uE708", L.F("Не беспокоить · {0}:{1:00}", (int)left.TotalMinutes, left.Seconds), -1,
-                           new SolidColorBrush(Color.FromRgb(0x5E, 0x5C, 0xE6))));
+                           FocusRingBrush));
             }
             if (_discordInCall && _settings.ShowDiscordCall && !DiscordBeside)
                 lives.Add(("discord", "\uE7F6",
                            _audio.MicMuted == true ? L.T("Discord · микрофон выкл") : _discordSpeaking ? L.T("Discord · говорят") : L.T("Discord · в канале"),
-                           _discordSpeaking ? 1 : 0, new SolidColorBrush(Color.FromRgb(0x58, 0x65, 0xF2))));
+                           _discordSpeaking ? 1 : 0, DiscordRingBrush));
             if (_downloads.Current is { } d)
                 lives.Add(("download", "\uE896",
                            L.F("{0} · {1}/с", Shorten(d.Name, 22), DownloadWatcher.FormatBytes(d.BytesPerSecond)) + (d.Count > 1 ? L.F(" · ещё {0}", d.Count - 1) : ""),
@@ -266,7 +270,18 @@ public partial class MainWindow
         WatchMonitor();
         if (_slowCount % 2 == 1) WatchMessengerTitles();
         if (_slowCount % 2 == 0 || _demoMedia != null)
-            _privacy = _demoMedia != null ? new([], []) : PrivacyMonitor.Read(); // demo shows nothing real
+        {
+            if (_demoMedia != null) _privacy = new([], []);
+            else if (!_privacyBusy)
+            {
+                _privacyBusy = true;
+                _ = Task.Run(PrivacyMonitor.Read).ContinueWith(t =>
+                {
+                    _privacyBusy = false;
+                    if (!t.IsFaulted) _privacy = t.Result;
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+            }
+        }
 
         // forgotten paused media disappears after a while
         if (_lastMedia != null && PausedTooLong) UpdateMediaUi();
@@ -485,12 +500,32 @@ public partial class MainWindow
         ShowKeyPill(
             muted ? "\uEC54" : "\uE720",
             muted ? L.T("Микрофон выключен") : L.T("Микрофон включён"),
-            "Ctrl+Alt+M",
+            ActiveMicMuteShortcut(),
             muted ? Color.FromRgb(0xFF, 0x45, 0x3A) : Color.FromRgb(0x30, 0xD1, 0x58),
             kind: "mic");
         UpdateDiscordPill();
         UpdateMicMuteBadge();
         _ = RefreshSystemAsync(false);
+    }
+
+    private void ToggleSoundMute()
+    {
+        if (_audio.SoundMuted is not bool current)
+        {
+            ShowKeyPill("\uE74F", L.T("Устройство вывода не найдено"), null, null, kind: "sound");
+            return;
+        }
+        bool muted = !current;
+        _audio.SoundMuted = muted;
+        ShowKeyPill(
+            muted ? "\uE74F" : "\uE767",
+            muted ? L.T("Звук выключен") : L.T("Звук включён"),
+            ActiveSoundMuteShortcut(),
+            muted ? Color.FromRgb(0xFF, 0x45, 0x3A) : Color.FromRgb(0x30, 0xD1, 0x58),
+            kind: "sound");
+        UpdateSoundMuteBadge();
+        _ = RefreshSystemAsync(false);
+        if (SystemPage.IsVisible) _ = RefreshControlsAsync();
     }
 
     private void DiscordMute_Click(object sender, RoutedEventArgs e)

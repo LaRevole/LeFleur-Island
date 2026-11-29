@@ -1,21 +1,21 @@
-; Atoll for Windows — installer (Inno Setup 6).
+; LeFleur Island for Windows — installer (Inno Setup 6).
 ;
 ;   dotnet publish DynamicIsland.csproj -c Release -r win-x64 --self-contained true -o publish/DynamicIsland
-;   iscc /DAppVer=1.2.1 installer\DynamicIsland.iss          -> dist\DynamicIsland-1.2.1-setup.exe
+;   iscc /DAppVer=2.3.1 installer\DynamicIsland.iss          -> dist\LeFleur-Island-2.3.1-setup.exe
 ;
 ; Per-user install (no admin rights), Start-menu entry, optional desktop icon and autostart,
 ; a proper entry in Windows "Installed apps", and an uninstaller that also removes the Claude Code
 ; hooks and autostart, and offers to delete settings, notes and chat logins.
 
 #ifndef AppVer
-  #define AppVer "1.3.0"
+  #define AppVer "2.3.1"
 #endif
 
 [Setup]
 AppId={{6D2A9B57-3C41-4E8E-9F0B-5A7C1E2D8B90}
-AppName=Atoll
+AppName=LeFleur Island
 AppVersion={#AppVer}
-AppVerName=Atoll {#AppVer}
+AppVerName=LeFleur Island {#AppVer}
 AppPublisher=LaRevole
 AppPublisherURL=https://github.com/LaRevole/dynamic-island-windows
 AppSupportURL=https://github.com/LaRevole/dynamic-island-windows/issues
@@ -29,10 +29,10 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=Atoll-{#AppVer}-setup
+OutputBaseFilename=LeFleur-Island-{#AppVer}-setup
 SetupIconFile=..\Assets\icon.ico
 UninstallDisplayIcon={app}\DynamicIsland.exe
-UninstallDisplayName=Atoll
+UninstallDisplayName=LeFleur Island
 WizardStyle=modern
 WizardImageFile=wizard.bmp
 WizardSmallImageFile=wizard-small.bmp
@@ -51,12 +51,12 @@ Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [CustomMessages]
-en.AutoStart=Start Atoll with Windows
-ru.AutoStart=Запускать Atoll вместе с Windows
-uk.AutoStart=Запускати Atoll разом із Windows
-es.AutoStart=Iniciar Atoll con Windows
-de.AutoStart=Atoll mit Windows starten
-pt.AutoStart=Iniciar o Atoll com o Windows
+en.AutoStart=Start LeFleur Island with Windows
+ru.AutoStart=Запускать LeFleur Island вместе с Windows
+uk.AutoStart=Запускати LeFleur Island разом із Windows
+es.AutoStart=Iniciar LeFleur Island con Windows
+de.AutoStart=LeFleur Island mit Windows starten
+pt.AutoStart=Iniciar o LeFleur Island com o Windows
 en.DeleteData=Also delete your settings, notes and chat logins?
 ru.DeleteData=Удалить также настройки, заметки и вход в чаты?
 uk.DeleteData=Видалити також налаштування, нотатки та вхід у чати?
@@ -78,8 +78,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\publish\DynamicIsland\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Atoll"; Filename: "{app}\DynamicIsland.exe"
-Name: "{autodesktop}\Atoll"; Filename: "{app}\DynamicIsland.exe"; Tasks: desktopicon
+Name: "{autoprograms}\LeFleur Island"; Filename: "{app}\DynamicIsland.exe"
+Name: "{autodesktop}\LeFleur Island"; Filename: "{app}\DynamicIsland.exe"; Tasks: desktopicon
 
 [Registry]
 ; same value the app's own "Start with Windows" switch uses, so both stay in sync
@@ -90,9 +90,11 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; shortcuts from before the rename
 Type: files; Name: "{autoprograms}\Dynamic Island.lnk"
 Type: files; Name: "{autodesktop}\Dynamic Island.lnk"
+Type: files; Name: "{autoprograms}\Atoll.lnk"
+Type: files; Name: "{autodesktop}\Atoll.lnk"
 
 [Run]
-Filename: "{app}\DynamicIsland.exe"; Description: "{cm:LaunchProgram,Atoll}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DynamicIsland.exe"; Description: "{cm:LaunchProgram,LeFleur Island}"; Flags: nowait postinstall skipifsilent
 ; auto-update (setup.exe /SILENT /RELAUNCH=1): start the new version straight away
 Filename: "{app}\DynamicIsland.exe"; Flags: nowait; Check: ShouldRelaunch
 

@@ -6,7 +6,7 @@ namespace DynamicIsland.Services;
 
 /// <summary>
 /// Built-in voice recorder using NAudio WinMM (48 kHz 16-bit mono PCM WAV).
-/// Saves recordings into Documents\LeFleur Atoll\Voice with pause/resume support and live peak level.
+/// Saves recordings into Documents\LeFleur Island\Voice with pause/resume support and live peak level.
 /// </summary>
 public sealed class VoiceRecorder : IDisposable
 {
@@ -25,6 +25,11 @@ public sealed class VoiceRecorder : IDisposable
     public event Action<string?, string?>? Finished;
 
     internal static string DefaultFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        "LeFleur Island",
+        "Voice");
+
+    internal static string LegacyFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         "LeFleur Atoll",
         "Voice");

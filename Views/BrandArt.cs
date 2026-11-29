@@ -4,8 +4,8 @@ using System.Windows.Media;
 namespace DynamicIsland.Views;
 
 /// <summary>
-/// The LeFleur Atoll mark, drawn in code so it stays sharp at every size: an obsidian-crimson
-/// squircle with a pearl-white atoll ring, subtle petal flare, and turquoise live dot in its lagoon.
+/// The LeFleur Island mark, drawn in code so it stays sharp at every size: an obsidian-crimson
+/// squircle with a pearl-white ring, subtle petal flare, and turquoise live dot in its center.
 /// </summary>
 public static class BrandArt
 {

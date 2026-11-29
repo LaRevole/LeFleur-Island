@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -21,7 +21,7 @@ public sealed partial class ProgressWatcher
 
     // browsers put page titles there ("50% off…"): never a job
     private static readonly string[] Skip =
-        ["chrome", "msedge", "firefox", "opera", "brave", "browser", "vivaldi", "iexplore", "telegram", "discord", "dynamicisland", "atoll"];
+        ["chrome", "msedge", "firefox", "opera", "brave", "browser", "vivaldi", "iexplore", "telegram", "discord", "dynamicisland", "atoll", "lefleur"];
 
     [GeneratedRegex(@"^\s*\D{0,24}?(\d{1,3})(?:[.,]\d+)?\s?%|(\d{1,3})(?:[.,]\d+)?\s?%\s*$")]
     private static partial Regex Percent();

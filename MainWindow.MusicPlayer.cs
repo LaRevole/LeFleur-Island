@@ -23,6 +23,7 @@ public partial class MainWindow
     private MusicPlayers.Player? _musicSite;                        // the site that is open
     private MusicPlayers.Player _musicSource = MusicPlayers.All[0]; // the chip that is chosen
     private bool _musicFullView;                                    // the player with lyrics instead of the open site
+    private bool _vkExtrasAttached;
     private string _musicSubfolder = "";
     private int _musicSearch;
     private DateTime _musicPlayedAt = DateTime.Now;
@@ -37,15 +38,42 @@ public partial class MainWindow
         _player.Failed += () => Dispatcher.BeginInvoke(MusicFailed);
         _media.OwnSeek = _player.Seek;
         _musicIdleTimer.Tick += (_, _) => ReleaseIdleMusic();
+        MusicWebHost.SizeChanged += (_, _) =>
+            MusicWebHost.Clip = new RectangleGeometry(new Rect(0, 0, MusicWebHost.ActualWidth, MusicWebHost.ActualHeight), 17, 17);
+        RebuildMusicChips();
+    }
+
+    internal IReadOnlyList<MusicPlayers.Player> OrderedMusicSources()
+    {
+        var all = MusicPlayers.All;
+        var order = _settings.MusicOrder.Where(id => all.Any(p => p.Id == id)).Distinct().ToList();
+        foreach (var p in all) if (!order.Contains(p.Id)) order.Add(p.Id);
+        return order.Select(MusicPlayers.ById).ToList();
+    }
+
+    internal IReadOnlyList<MusicPlayers.Player> VisibleMusicSources()
+    {
+        var ordered = OrderedMusicSources();
+        var visible = ordered.Where(p => !_settings.HiddenMusicSources.Contains(p.Id)).ToList();
+        return visible.Count > 0 ? visible : [ordered[0]];
+    }
+
+    private void RebuildMusicChips()
+    {
+        var visible = VisibleMusicSources();
+        if (!visible.Any(p => p.Id == _settings.MusicSource))
+        {
+            _settings.MusicSource = visible[0].Id;
+            _settings.Save();
+        }
         _musicSource = MusicPlayers.ById(_settings.MusicSource);
-        foreach (var p in MusicPlayers.All)
+        MusicChips.Children.Clear();
+        foreach (var p in visible)
         {
             var chip = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "MusicSource", Tag = p.Id, Content = p.ToString() };
             chip.Click += (_, _) => PickMusicSource(p.Id);
             MusicChips.Children.Add(chip);
         }
-        MusicWebHost.SizeChanged += (_, _) =>
-            MusicWebHost.Clip = new RectangleGeometry(new Rect(0, 0, MusicWebHost.ActualWidth, MusicWebHost.ActualHeight), 17, 17);
         ShowMusicPart();
     }
 
@@ -86,11 +114,11 @@ public partial class MainWindow
     {
         bool musicVisible = _mode == Mode.Expanded && TabMusic.IsChecked == true && MusicSiteShown;
         if (musicVisible) _musicPlayedAt = DateTime.Now;
-        WebViewHelper.SetActive(_musicWeb?.CoreWebView2, musicVisible);
+        WebViewHelper.SetActive(WebViewHelper.TryCore(_musicWeb), musicVisible);
 
         bool chatVisible = _mode == Mode.Expanded && TabChat.IsChecked == true;
         if (chatVisible) _chatSeenAt = DateTime.Now;
-        WebViewHelper.SetActive(_chat?.CoreWebView2, chatVisible);
+        WebViewHelper.SetActive(WebViewHelper.TryCore(_chat), chatVisible);
     }
 
     private void RefreshMusicButtons()
@@ -114,6 +142,24 @@ public partial class MainWindow
     }
 
     private void MusicView_Click(object sender, RoutedEventArgs e) { _musicFullView = !_musicFullView; ShowMusicPart(); }
+
+    private void MusicBar_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_justDragged || IsInteractive(e.OriginalSource as DependencyObject)) return;
+        OpenMusicPlayerView();
+    }
+
+    /// <summary>Opens the Music tab on the full player view, hiding any open service website (playback continues).</summary>
+    internal void OpenMusicPlayerView()
+    {
+        if (_musicWeb != null && _musicSource == _musicSite && !_musicFullView)
+        {
+            _musicFullView = true;
+            ShowMusicPart();
+        }
+        if (TabMusic.IsChecked != true) TabMusic.IsChecked = true;
+        else ShowMusicPart();
+    }
 
     private void MusicBack_Click(object sender, RoutedEventArgs e) { if (_musicWeb?.CoreWebView2 is { CanGoBack: true } c) c.GoBack(); }
 
@@ -285,7 +331,16 @@ public partial class MainWindow
         if (_musicWeb != null)
         {
             WebViewHelper.SetActive(_musicWeb.CoreWebView2, true);
-            _musicWeb.CoreWebView2?.Navigate(url);   // null: still starting, it goes to _musicStartUrl
+            if (_musicWeb.CoreWebView2 is { } existingCore)
+            {
+                if (site.Id == "vk" && !_vkExtrasAttached)
+                {
+                    _vkExtrasAttached = true;
+                    await MusicWebExtras.AttachAsync(existingCore, site.Id);
+                    if (_musicWeb == null) return;
+                }
+                existingCore.Navigate(url);
+            }
             ShowMusicPart();
             return;
         }
@@ -341,6 +396,10 @@ public partial class MainWindow
                 Log.Write("music: web: " + e.ProcessFailedKind);
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited && _musicWeb == web) Dispatcher.BeginInvoke(CloseMusicSite);
             };
+            // the site's shim and styles, strictly before the first navigation
+            if (site.Id == "vk") _vkExtrasAttached = true;
+            await MusicWebExtras.AttachAsync(core, site.Id);
+            if (_musicWeb != web) return;
             core.Navigate(_musicStartUrl);
         }
         catch (Exception ex)
@@ -358,6 +417,7 @@ public partial class MainWindow
         var web = _musicWeb;
         _musicWeb = null;
         _musicSite = null;
+        _vkExtrasAttached = false;
         MediaService.WebPlayerName = "";
         try
         {
@@ -371,8 +431,15 @@ public partial class MainWindow
     /// <summary>Trim/suspend silent hidden sites quickly, then close after idle to free memory.</summary>
     private void ReleaseIdleMusic()
     {
+        var core = WebViewHelper.TryCore(_musicWeb);
+        if (_musicWeb != null && core == null && MusicWebHost.Children.Contains(_musicWeb))
+        {
+            // Browser process crashed/exited before ProcessFailed ran
+            CloseMusicSite();
+            return;
+        }
         bool activeView = _mode == Mode.Expanded && TabMusic.IsChecked == true && MusicWebHost.IsVisible;
-        if (_player.Playing || _musicWeb?.CoreWebView2?.IsDocumentPlayingAudio == true || activeView)
+        if (_player.Playing || core?.IsDocumentPlayingAudio == true || activeView)
         {
             _musicPlayedAt = DateTime.Now;
             return;
@@ -380,7 +447,7 @@ public partial class MainWindow
         var idle = DateTime.Now - _musicPlayedAt;
         if (idle >= MusicSuspendAfter && idle < MusicIdle)
         {
-            _ = WebViewHelper.TrySuspendIfIdleAsync(_musicWeb?.CoreWebView2);
+            _ = WebViewHelper.TrySuspendIfIdleAsync(core);
             return;
         }
         if (idle < MusicIdle) return;
@@ -394,7 +461,7 @@ public partial class MainWindow
         _musicIdleTimer.Stop();
         _player.Close();
         int? browserPid = null;
-        try { if (_musicWeb?.CoreWebView2 is { } core) browserPid = (int)core.BrowserProcessId; }
+        try { if (WebViewHelper.TryCore(_musicWeb) is { } core) browserPid = (int)core.BrowserProcessId; }
         catch (Exception ex) { Log.Write("music: shutdown: " + ex.GetType().Name); }
         CloseMusicSite();
         if (_chat == null) WebViewHelper.WaitForExit(browserPid);   // let it write its cookies
