@@ -24,11 +24,13 @@ public static class WebViewHelper
         App.TestRun ? "WebView2Test" : "WebView2");
 
     private const string BrowserArgs =
-        "--disable-features=DeviceBoundSessions,EnableBoundSessionCredentials,DeviceBoundSessionsRefreshQuota,SpareRendererForSitePerProcess,Translate,OptimizationHints,MediaRouter " +
+        "--disable-features=DeviceBoundSessions,EnableBoundSessionCredentials,DeviceBoundSessionsRefreshQuota,SpareRendererForSitePerProcess,Translate,OptimizationHints,MediaRouter,BackForwardCache,Prerender2,HeavyAdIntervention,SpeculativeServiceWorkerStartup,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion " +
         "--process-per-site " +
         "--renderer-process-limit=2 " +
         "--disk-cache-size=33554432 " +
         "--media-cache-size=16777216 " +
+        "--autoplay-policy=no-user-gesture-required " +
+        "--disable-backgrounding-occluded-windows " +
         "--disable-background-networking " +
         "--disable-component-update " +
         "--disable-domain-reliability " +
@@ -130,7 +132,8 @@ public static class WebViewHelper
         try
         {
             if (active && core.IsSuspended) core.Resume();
-            core.MemoryUsageTargetLevel = active
+            bool keepNormal = active || core.IsDocumentPlayingAudio;
+            core.MemoryUsageTargetLevel = keepNormal
                 ? CoreWebView2MemoryUsageTargetLevel.Normal
                 : CoreWebView2MemoryUsageTargetLevel.Low;
             if (!core.IsSuspended)
@@ -167,6 +170,48 @@ public static class WebViewHelper
             }) / 1048576;
         }
         catch { return 0; }
+    }
+
+    private static DateTime _lastProcessTrim = DateTime.MinValue;
+
+    /// <summary>Trims inactive OS working-set pages from child WebView2 processes (Browser/GPU/Renderer) on a 15 s cooldown.</summary>
+    public static void TrimProcesses(CoreWebView2? core, bool force = false)
+    {
+        if (core == null) return;
+        var now = DateTime.Now;
+        if (!force && (now - _lastProcessTrim).TotalSeconds < 15) return;
+        _lastProcessTrim = now;
+        try
+        {
+            foreach (var info in core.Environment.GetProcessInfos())
+                Native.TrimProcessWorkingSet(info.ProcessId);
+        }
+        catch { /* environment already exited */ }
+    }
+
+    /// <summary>True when a WebView2 process failure can be recovered cleanly by disposing and re-creating the view.</summary>
+    public static bool IsRecoverableCrash(CoreWebView2ProcessFailedKind kind) => kind is
+        CoreWebView2ProcessFailedKind.BrowserProcessExited or
+        CoreWebView2ProcessFailedKind.RenderProcessExited or
+        CoreWebView2ProcessFailedKind.FrameRenderProcessExited or
+        CoreWebView2ProcessFailedKind.GpuProcessExited or
+        CoreWebView2ProcessFailedKind.RenderProcessUnresponsive;
+
+    /// <summary>Rate-limits automatic WebView2 recovery so a broken environment cannot spin in an endless restart loop.</summary>
+    public sealed class CrashTracker(int maxRecoveries = 2, int windowSeconds = 30)
+    {
+        private readonly Queue<DateTime> _crashes = new();
+
+        public bool TryAllowRecovery(DateTime now)
+        {
+            while (_crashes.Count > 0 && (now - _crashes.Peek()).TotalSeconds > windowSeconds)
+                _crashes.Dequeue();
+            if (_crashes.Count >= maxRecoveries) return false;
+            _crashes.Enqueue(now);
+            return true;
+        }
+
+        public void Reset() => _crashes.Clear();
     }
 
     public static CoreWebView2? TryCore(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl? web)

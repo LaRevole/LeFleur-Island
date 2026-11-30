@@ -27,7 +27,9 @@ public static class MusicWebExtras
     private static readonly string[] DefaultAdHosts =
     [
         "mradx.net", "ad.mail.ru", "ads.vk.com", "advert", "doubleclick.net",
-        "googlesyndication.com", "adservice.google", "an.yandex.ru", "adriver.ru",
+        "googlesyndication.com", "adservice.google", "an.yandex.ru", "adfox.yandex.ru", "adriver.ru",
+        "mc.yandex.ru", "tns-counter.ru", "top-fwz100.mail.ru", "counter.yadro.ru",
+        "google-analytics.com", "googletagmanager.com",
     ];
 
     private static int _blockedLogged;
@@ -68,20 +70,26 @@ public static class MusicWebExtras
     {
         try
         {
-            if (siteId == "vk")
-            {
+            if (siteId is "vk" or "yandex")
                 BlockAds(core);
 
+            core.Settings.IsWebMessageEnabled = true;
+            var bridge = Read("controls", ".js");
+            if (bridge.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+
+            if (siteId == "vk" && Debug)
+            {
                 // the shim's reports go into log.txt, and every one is a disk write: only for diagnostics
-                if (Debug)
+                core.WebMessageReceived += (_, e) =>
                 {
-                    core.Settings.IsWebMessageEnabled = true;
-                    core.WebMessageReceived += (_, e) =>
+                    try
                     {
-                        try { Log.Write($"{siteId} shim: " + e.TryGetWebMessageAsString()); }
-                        catch (Exception ex) { Log.Write($"{siteId} shim: " + ex.GetType().Name); }
-                    };
-                }
+                        var msg = e.TryGetWebMessageAsString();
+                        if (!msg.Contains("\"music-controls\"", StringComparison.Ordinal))
+                            Log.Write($"{siteId} shim: " + msg);
+                    }
+                    catch (Exception ex) { Log.Write($"{siteId} shim: " + ex.GetType().Name); }
+                };
             }
 
             var js = Read(siteId, ".js");

@@ -16,6 +16,7 @@ public sealed record AimpTrack(
     DateTimeOffset PositionUpdatedAt,
     bool IsPlaying,
     bool Repeat,
+    bool Shuffle,
     BitmapImage? Art);
 
 /// <summary>
@@ -40,6 +41,7 @@ public sealed class AimpRemote : IDisposable
     private const int AIMP_RA_PROPERTY_PLAYER_DURATION = 0x30;
     private const int AIMP_RA_PROPERTY_PLAYER_STATE = 0x40;
     private const int AIMP_RA_PROPERTY_TRACK_REPEAT = 0x70;
+    private const int AIMP_RA_PROPERTY_TRACK_SHUFFLE = 0x80;
 
     private const int AIMP_RA_CMD_REGISTER_NOTIFY = 11;
     private const int AIMP_RA_CMD_UNREGISTER_NOTIFY = 12;
@@ -207,7 +209,7 @@ public sealed class AimpRemote : IDisposable
     {
         if (msg == WM_AIMP_NOTIFY)
         {
-            int notify = wParam.ToInt32();
+            int notify = unchecked((int)wParam.ToInt64());
             if (notify is AIMP_RA_NOTIFY_TRACK_INFO or AIMP_RA_NOTIFY_TRACK_START)
             {
                 RefreshAll(requestArt: true);
@@ -215,9 +217,9 @@ public sealed class AimpRemote : IDisposable
             }
             if (notify == AIMP_RA_NOTIFY_PROPERTY)
             {
-                int prop = lParam.ToInt32();
+                int prop = unchecked((int)lParam.ToInt64());
                 if (prop is AIMP_RA_PROPERTY_PLAYER_STATE or AIMP_RA_PROPERTY_PLAYER_POSITION
-                    or AIMP_RA_PROPERTY_PLAYER_DURATION or AIMP_RA_PROPERTY_TRACK_REPEAT)
+                    or AIMP_RA_PROPERTY_PLAYER_DURATION or AIMP_RA_PROPERTY_TRACK_REPEAT or AIMP_RA_PROPERTY_TRACK_SHUFFLE)
                 {
                     RefreshPlayback(notifyOnlyOnDrift: false);
                 }
@@ -268,6 +270,7 @@ public sealed class AimpRemote : IDisposable
         int posMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_POSITION);
         int durMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_DURATION);
         bool repeat = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_REPEAT) != 0;
+        bool shuffle = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_SHUFFLE) != 0;
         bool playing = state == 2;
 
         if (info == null || !info.Active)
@@ -305,6 +308,7 @@ public sealed class AimpRemote : IDisposable
                 PositionUpdatedAt: DateTimeOffset.Now,
                 IsPlaying: playing,
                 Repeat: repeat,
+                Shuffle: shuffle,
                 Art: art);
         }
 
@@ -338,6 +342,7 @@ public sealed class AimpRemote : IDisposable
         int posMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_POSITION);
         int durMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_DURATION);
         bool repeat = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_REPEAT) != 0;
+        bool shuffle = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_SHUFFLE) != 0;
         bool playing = state == 2;
         var pos = TimeSpan.FromMilliseconds(Math.Max(0, posMs));
         var dur = TimeSpan.FromMilliseconds(Math.Max(0, durMs));
@@ -359,7 +364,7 @@ public sealed class AimpRemote : IDisposable
                     expected += now - _current.PositionUpdatedAt;
 
                 bool drifted = (pos - expected).Duration() > TimeSpan.FromMilliseconds(800);
-                bool stateChanged = _current.IsPlaying != playing || _current.Repeat != repeat ||
+                bool stateChanged = _current.IsPlaying != playing || _current.Repeat != repeat || _current.Shuffle != shuffle ||
                                     (dur > TimeSpan.Zero && (_current.Duration - dur).Duration() > TimeSpan.FromMilliseconds(500));
 
                 if (!notifyOnlyOnDrift || stateChanged || drifted)
@@ -371,6 +376,7 @@ public sealed class AimpRemote : IDisposable
                         PositionUpdatedAt = now,
                         IsPlaying = playing,
                         Repeat = repeat,
+                        Shuffle = shuffle,
                     };
                     notify = true;
                 }
@@ -437,21 +443,30 @@ public sealed class AimpRemote : IDisposable
         if (updated) Changed?.Invoke();
     }
 
-    public void CycleRepeat()
+    public void CycleRepeat() => ToggleBoolProp(AIMP_RA_PROPERTY_TRACK_REPEAT);
+
+    public void ToggleShuffle() => ToggleBoolProp(AIMP_RA_PROPERTY_TRACK_SHUFFLE);
+
+    private void ToggleBoolProp(int propId)
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
-        int next = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_REPEAT) == 0 ? 1 : 0;
-        SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_TRACK_REPEAT | AIMP_RA_PROPVALUE_SET), (IntPtr)next, SMTO_ABORTIFHUNG, 150, out _);
+        int cur = GetProp(aimp, propId);
+        int next = cur != 0 ? 0 : 1;
+        SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(propId | AIMP_RA_PROPVALUE_SET), (IntPtr)next, SMTO_ABORTIFHUNG, 150, out _);
         RefreshPlayback(notifyOnlyOnDrift: false);
     }
 
     private static int GetProp(IntPtr aimp, int propId)
     {
-        if (SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(propId | AIMP_RA_PROPVALUE_GET), IntPtr.Zero, SMTO_ABORTIFHUNG, 150, out var res) == IntPtr.Zero)
-            return 0;
-        return res.ToInt32();
+        try
+        {
+            if (SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(propId | AIMP_RA_PROPVALUE_GET), IntPtr.Zero, SMTO_ABORTIFHUNG, 150, out var res) == IntPtr.Zero)
+                return 0;
+            return unchecked((int)res.ToInt64());
+        }
+        catch { return 0; }
     }
 
     private static bool SendAimp(IntPtr aimp, int msg, int wParam, IntPtr lParam)

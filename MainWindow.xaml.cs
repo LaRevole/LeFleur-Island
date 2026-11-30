@@ -163,6 +163,11 @@ public partial class MainWindow : Window
         Safely("claude", InitClaude);
         Safely("recording", InitRecording);
         Safely("voice recorder", InitVoiceRecorder);
+        Safely("audio watch", () =>
+        {
+            _audio.MuteStateChanged += OnAudioMuteStateChanged;
+            _audio.StartMuteWatch();
+        });
         Safely("extras", InitExtras);
 
         OnTick();
@@ -3295,6 +3300,13 @@ public partial class MainWindow : Window
         await SafelyAsync("weather", InitWeatherAsync);
     }
 
+    private enum HotkeyStatus { Ok, Backup, Conflict, Off }
+    private sealed record HotkeyState(string Label, string Requested, HotkeyStatus Status, string? Active = null);
+    private readonly Dictionary<string, HotkeyState> _hotkeyStates = new(StringComparer.Ordinal);
+
+    private void RecordHotkey(string key, string label, string requested, HotkeyStatus status, string? active = null) =>
+        _hotkeyStates[key] = new HotkeyState(label, requested, status, active);
+
     private void OnSourceInitialized()
     {
         _hwnd = new WindowInteropHelper(this).Handle;
@@ -3310,17 +3322,28 @@ public partial class MainWindow : Window
         ApplyCaptureExclusion();
         Native.AddClipboardFormatListener(_hwnd);
         uint mods = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
-        foreach (var (id, vk, name) in new[] { (1, 0x49u, "I"), (2, 0x54u, "T"), (3, 0x53u, "S"), (4, 0x52u, "R") })
-            if (!Native.RegisterHotKey(_hwnd, id, mods, vk))
-                Log.Write($"Ctrl+Alt+{name} is taken by another program");
+        foreach (var (id, vk, name, label) in new[]
+        {
+            (1, 0x49u, "I", "Показать / спрятать"),
+            (2, 0x54u, "T", "Сменить тему"),
+            (3, 0x53u, "S", "Скриншот области"),
+            (4, 0x52u, "R", "Запись экрана"),
+        })
+        {
+            string combo = $"Ctrl+Alt+{name}";
+            bool ok = Native.RegisterHotKey(_hwnd, id, mods, vk);
+            if (!ok) Log.Write($"{combo} is taken by another program");
+            RecordHotkey($"fixed_{id}", label, combo, ok ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
+        }
         RegisterCommandHotkey();
         RegisterOpenHotkey();
         RegisterTranslateHotkey();
         RegisterInvulnerableHotkey();
         RegisterMicMuteHotkey();
         RegisterSoundMuteHotkey();
-        if (!Native.RegisterHotKey(_hwnd, 10, Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT, 0x52u))
-            Log.Write("Ctrl+Shift+R is taken by another program");
+        bool voiceOk = Native.RegisterHotKey(_hwnd, 10, Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT, 0x52u);
+        if (!voiceOk) Log.Write("Ctrl+Shift+R is taken by another program");
+        RecordHotkey("voice", "Диктофон", "Ctrl+Shift+R", voiceOk ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
     }
 
     // ---------------------------------------------------------------- the command bar's shortcut
@@ -3344,11 +3367,19 @@ public partial class MainWindow : Window
         Native.UnregisterHotKey(_hwnd, 5);
         Native.UnregisterHotKey(_hwnd, 6);
         var hk = CommandHotkeys.FirstOrDefault(h => h.Name == _settings.CommandHotkey);
-        if (hk.Name == null) return true;   // off
+        if (hk.Name == null)
+        {
+            _commandKeyBackupOnly = false;
+            RecordHotkey("command", "Командная строка", "", HotkeyStatus.Off);
+            return true;   // off
+        }
         bool ok = Native.RegisterHotKey(_hwnd, 5, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
         if (!ok) Log.Write($"{hk.Name} is taken by another program");
         bool backup = hk.Name == "Alt+Space" && Native.RegisterHotKey(_hwnd, 6, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, 0x20);
         _commandKeyBackupOnly = !ok && backup;   // the settings say so instead of a general hint
+        RecordHotkey("command", "Командная строка", hk.Name,
+            ok ? HotkeyStatus.Ok : backup ? HotkeyStatus.Backup : HotkeyStatus.Conflict,
+            backup ? "Ctrl+Alt+Space" : null);
         return ok || backup;
     }
 
@@ -3369,9 +3400,10 @@ public partial class MainWindow : Window
         if (_hwnd == IntPtr.Zero) return true;
         Native.UnregisterHotKey(_hwnd, 7);
         var hk = OpenHotkeys.FirstOrDefault(h => h.Name == _settings.OpenHotkey);
-        if (hk.Name == null) return true;   // off
+        if (hk.Name == null) { RecordHotkey("open", "Открыть остров", "", HotkeyStatus.Off); return true; }
         bool ok = Native.RegisterHotKey(_hwnd, 7, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
         if (!ok) Log.Write($"{hk.Name} is taken by another program");
+        RecordHotkey("open", "Открыть остров", hk.Name, ok ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
         return ok;
     }
 
@@ -3409,10 +3441,44 @@ public partial class MainWindow : Window
         if (_hwnd == IntPtr.Zero) return true;
         Native.UnregisterHotKey(_hwnd, 11);
         var hk = InvulnerableHotkeys.FirstOrDefault(h => h.Name == _settings.InvulnerableHotkey);
-        if (hk.Name == null) return true;   // off
+        if (hk.Name == null) { RecordHotkey("invulnerable", "Режим неуязвимости", "", HotkeyStatus.Off); return true; }
         bool ok = Native.RegisterHotKey(_hwnd, 11, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
         if (!ok) Log.Write($"{hk.Name} is taken by another program");
+        RecordHotkey("invulnerable", "Режим неуязвимости", hk.Name, ok ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
         return ok;
+    }
+
+    private bool RegisterBackedHotkey(
+        string key, string label, int mainId, int backupId,
+        (string Name, uint Mods, uint Vk)[] table, string setting,
+        string defaultName, string backupName, uint backupMods, uint backupVk, out bool backupOnly)
+    {
+        backupOnly = false;
+        if (_hwnd == IntPtr.Zero) return true;
+        Native.UnregisterHotKey(_hwnd, mainId);
+        Native.UnregisterHotKey(_hwnd, backupId);
+        var hk = table.FirstOrDefault(h => h.Name == setting);
+        if (hk.Name == null)
+        {
+            RecordHotkey(key, label, "", HotkeyStatus.Off);
+            return true;
+        }
+        bool ok = Native.RegisterHotKey(_hwnd, mainId, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
+        if (ok)
+        {
+            RecordHotkey(key, label, hk.Name, HotkeyStatus.Ok);
+            return true;
+        }
+        Log.Write($"{hk.Name} is taken by another program");
+        if (hk.Name == defaultName && Native.RegisterHotKey(_hwnd, backupId, backupMods | Native.MOD_NOREPEAT, backupVk))
+        {
+            backupOnly = true;
+            Log.Write($"{backupName} registered as backup hotkey for {label}");
+            RecordHotkey(key, label, hk.Name, HotkeyStatus.Backup, backupName);
+            return true;
+        }
+        RecordHotkey(key, label, hk.Name, HotkeyStatus.Conflict);
+        return false;
     }
 
     // ---------------------------------------------------------------- mic mute hotkey (backup when Ctrl+Alt+M is taken)
@@ -3427,29 +3493,9 @@ public partial class MainWindow : Window
 
     private bool _micMuteBackupOnly;
 
-    /// <summary>
-    /// Registers the mic-mute shortcut; when the default Ctrl+Alt+M is already taken by another app,
-    /// registers Ctrl+Shift+M (id 12) as a fallback so the user always gets a working hotkey.
-    /// </summary>
-    private bool RegisterMicMuteHotkey()
-    {
-        if (_hwnd == IntPtr.Zero) return true;
-        Native.UnregisterHotKey(_hwnd, 8);
-        Native.UnregisterHotKey(_hwnd, 12);
-        _micMuteBackupOnly = false;
-        var hk = MicMuteHotkeys.FirstOrDefault(h => h.Name == _settings.MicMuteHotkey);
-        if (hk.Name == null) return true;   // off
-        bool ok = Native.RegisterHotKey(_hwnd, 8, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
-        if (ok) return true;
-        Log.Write($"{hk.Name} is taken by another program");
-        if (hk.Name == "Ctrl+Alt+M" && Native.RegisterHotKey(_hwnd, 12, (Native.MOD_CONTROL | 0x4) | Native.MOD_NOREPEAT, 0x4D))
-        {
-            _micMuteBackupOnly = true;
-            Log.Write("Ctrl+Shift+M registered as backup mic mute hotkey");
-            return true;
-        }
-        return false;
-    }
+    private bool RegisterMicMuteHotkey() => RegisterBackedHotkey(
+        "mic", "Микрофон", 8, 12, MicMuteHotkeys, _settings.MicMuteHotkey,
+        "Ctrl+Alt+M", "Ctrl+Shift+M", Native.MOD_CONTROL | 0x4, 0x4Du, out _micMuteBackupOnly);
 
     private string? ActiveMicMuteShortcut() => string.IsNullOrEmpty(_settings.MicMuteHotkey)
         ? null
@@ -3467,29 +3513,9 @@ public partial class MainWindow : Window
 
     private bool _soundMuteBackupOnly;
 
-    /// <summary>
-    /// Registers the global output-mute shortcut; when the default Ctrl+Alt+U is already taken by another app,
-    /// registers Ctrl+Shift+U (id 14) as a fallback so the user always gets a working hotkey.
-    /// </summary>
-    private bool RegisterSoundMuteHotkey()
-    {
-        if (_hwnd == IntPtr.Zero) return true;
-        Native.UnregisterHotKey(_hwnd, 13);
-        Native.UnregisterHotKey(_hwnd, 14);
-        _soundMuteBackupOnly = false;
-        var hk = SoundMuteHotkeys.FirstOrDefault(h => h.Name == _settings.SoundMuteHotkey);
-        if (hk.Name == null) return true;   // off
-        bool ok = Native.RegisterHotKey(_hwnd, 13, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
-        if (ok) return true;
-        Log.Write($"{hk.Name} is taken by another program");
-        if (hk.Name == "Ctrl+Alt+U" && Native.RegisterHotKey(_hwnd, 14, (Native.MOD_CONTROL | 0x4) | Native.MOD_NOREPEAT, 0x55))
-        {
-            _soundMuteBackupOnly = true;
-            Log.Write("Ctrl+Shift+U registered as backup sound mute hotkey");
-            return true;
-        }
-        return false;
-    }
+    private bool RegisterSoundMuteHotkey() => RegisterBackedHotkey(
+        "sound", "Глобальный звук", 13, 14, SoundMuteHotkeys, _settings.SoundMuteHotkey,
+        "Ctrl+Alt+U", "Ctrl+Shift+U", Native.MOD_CONTROL | 0x4, 0x55u, out _soundMuteBackupOnly);
 
     private string? ActiveSoundMuteShortcut() => string.IsNullOrEmpty(_settings.SoundMuteHotkey)
         ? null
@@ -3596,6 +3622,7 @@ public partial class MainWindow : Window
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();
         _media.Dispose();
+        _audio.Dispose();
         ShutdownChat();
         ShutdownMusicPlayer();
         _settings.Save();

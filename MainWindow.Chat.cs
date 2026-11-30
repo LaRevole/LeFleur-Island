@@ -23,10 +23,12 @@ public partial class MainWindow
     }
     private bool _chatStarting;
     private bool _chatHostHooked;
+    private string _chatLastUrl = "";
     private DateTime _chatSeenAt = DateTime.Now;
-    private readonly System.Windows.Threading.DispatcherTimer _chatIdleTimer = new() { Interval = TimeSpan.FromSeconds(20) };
-    private static readonly TimeSpan ChatSuspendAfter = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan ChatIdle = TimeSpan.FromSeconds(90);
+    private readonly System.Windows.Threading.DispatcherTimer _chatIdleTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly Services.WebViewHelper.CrashTracker _chatCrashes = new();
+    internal static readonly TimeSpan ChatSuspendAfter = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan ChatIdle = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// The embedded browser takes several hundred MB. Hidden away from the chat it is trimmed/suspended
@@ -41,18 +43,27 @@ public partial class MainWindow
         if (core != null && idle >= ChatSuspendAfter && idle < ChatIdle)
         {
             _ = Services.WebViewHelper.TrySuspendIfIdleAsync(core);
+            Services.WebViewHelper.TrimProcesses(core);
             return;
         }
         if (core != null && idle < ChatIdle) return;
+        DisposeChatControl();
+    }
+
+    private void DisposeChatControl()
+    {
         var chat = _chat;
         _chat = null;
-        try
+        if (chat != null)
         {
-            ChatHost.Children.Remove(chat);
-            chat.Dispose();
+            try
+            {
+                ChatHost.Children.Remove(chat);
+                chat.Dispose();
+            }
+            catch (Exception ex) { Services.Log.Write("chat: dispose: " + ex.GetType().Name + ": " + ex.Message); }
+            Services.Native.TrimWorkingSet(collectGc: true);
         }
-        catch (Exception ex) { Services.Log.Write("chat: dispose: " + ex.GetType().Name + ": " + ex.Message); }
-        Services.Native.TrimWorkingSet(collectGc: true);
         ChatPlaceholder.Visibility = Visibility.Visible;
         _chatIdleTimer.Stop();
     }
@@ -123,7 +134,9 @@ public partial class MainWindow
         menu.IsOpen = true;
     }
 
-    private async Task EnsureChatAsync()
+    private Task EnsureChatAsync() => EnsureChatAsync(null);
+
+    private async Task EnsureChatAsync(string? overrideUrl)
     {
         _chatSeenAt = DateTime.Now;
         if (_chat != null || _chatStarting) return;
@@ -207,14 +220,38 @@ public partial class MainWindow
                     catch (Exception ex) { Services.Log.Write("cookie debug: " + ex.Message); }
                 }
                 ChatPlaceholder.Visibility = Visibility.Collapsed;
-                if (_chat.Visibility != Visibility.Visible)
+                var src = core.Source;
+                if (!string.IsNullOrWhiteSpace(src) && src.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    _chatLastUrl = src;
+                if (_chat != null && _chat.Visibility != Visibility.Visible)
                 {
                     _chat.Visibility = Visibility.Visible;
                     Reveal(_chat, 0.97, 0);
                 }
                 Services.WebViewHelper.SetActive(core, _mode == Mode.Expanded && TabChat.IsChecked == true);
             };
-            core.Navigate(ChatUrl(_settings.ChatProvider));
+            core.ProcessFailed += (_, e) =>
+            {
+                Services.Log.Write("chat: web crash: " + e.ProcessFailedKind);
+                if (!Services.WebViewHelper.IsRecoverableCrash(e.ProcessFailedKind)) return;
+                var recoverUrl = !string.IsNullOrEmpty(_chatLastUrl) ? _chatLastUrl : ChatUrl(_settings.ChatProvider);
+                Dispatcher.BeginInvoke(async () =>
+                {
+                    if (_chat == null) return;
+                    DisposeChatControl();
+                    if (!_chatCrashes.TryAllowRecovery(DateTime.Now))
+                    {
+                        ChatPlaceholder.Text = L.T("Чат остановился после сбоя. Откройте вкладку снова.");
+                        return;
+                    }
+                    await Task.Delay(400);
+                    if (_shutDown || _chat != null || _chatStarting) return;
+                    await EnsureChatAsync(recoverUrl);
+                });
+            };
+            var startUrl = !string.IsNullOrEmpty(overrideUrl) ? overrideUrl : ChatUrl(_settings.ChatProvider);
+            _chatLastUrl = startUrl;
+            core.Navigate(startUrl);
         }
         catch (Exception ex)
         {
@@ -269,7 +306,8 @@ public partial class MainWindow
         if (chat == null) return;
         try
         {
-            var browserPid = (int)chat.CoreWebView2.BrowserProcessId;
+            int? browserPid = null;
+            if (Services.WebViewHelper.TryCore(chat) is { } c) browserPid = (int)c.BrowserProcessId;
             ChatHost.Children.Remove(chat);
             chat.Dispose();
             // Wait only if Music WebView2 isn't still holding the shared browser process open.

@@ -170,6 +170,32 @@ public partial class MainWindow
                 ? new(L.T("Календарь"), CheckState.Ok, L.T("Подключён: за 10 минут до события остров напомнит, а по клику откроет ссылку на звонок."))
                 : new(L.T("Календарь"), CheckState.Bad, L.T("Не получается загрузить календарь: проверьте ссылку и интернет."), L.T("Открыть"), () => OpenTab(TabCalendar)));
 
+        // global hotkeys
+        var conflicts = _hotkeyStates.Values.Where(s => s.Status == HotkeyStatus.Conflict).ToList();
+        var backups = _hotkeyStates.Values.Where(s => s.Status == HotkeyStatus.Backup).ToList();
+        if (conflicts.Count > 0)
+            rows.Add(new(L.T("Горячие клавиши"), CheckState.Warn,
+                L.F("Заняты другими программами: {0}", string.Join(", ", conflicts.Select(c => $"{c.Requested} ({L.T(c.Label)})"))),
+                L.T("Настройки"), () => OpenTab(TabSettings)));
+        else if (backups.Count > 0)
+            rows.Add(new(L.T("Горячие клавиши"), CheckState.Warn,
+                L.F("Работают через резервные: {0}", string.Join(", ", backups.Select(b => $"{b.Requested} → {b.Active}"))),
+                L.T("Настройки"), () => OpenTab(TabSettings)));
+        else if (_hotkeyStates.Values.Any(s => s.Status == HotkeyStatus.Ok))
+            rows.Add(new(L.T("Горячие клавиши"), CheckState.Ok, L.T("Все активные сочетания свободны и работают.")));
+
+        // WebView2 runtime & memory
+        string? wvVer = null;
+        try { wvVer = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
+        if (string.IsNullOrWhiteSpace(wvVer))
+            rows.Add(new("WebView2 Runtime", CheckState.Bad, L.T("Не найден Microsoft Edge WebView2 Runtime — встроенные музыка и чаты не откроются.")));
+        else
+        {
+            long wvMb = WebViewHelper.TotalWebViewMb(WebViewHelper.TryCore(_musicWeb) ?? WebViewHelper.TryCore(_chat));
+            rows.Add(new("WebView2 Runtime", CheckState.Ok,
+                wvMb > 0 ? L.F("Версия {0} · в памяти {1} МБ", wvVer, wvMb) : L.F("Версия {0} · в покое выгружен", wvVer)));
+        }
+
         return rows;
     }
 
@@ -186,6 +212,8 @@ public partial class MainWindow
         }
         if (Settings.Safe) sb.AppendLine("Safe mode (--safe)");
         sb.AppendLine($"Glass {(_settings.Glass ? "on" : "off")}, lite {(Lite ? "on" : "off")}, scale {_settings.IslandScale}%, theme {(_settings.ThemeId.Length > 0 ? _settings.ThemeId : "custom")}");
+        long wvReportMb = WebViewHelper.TotalWebViewMb(WebViewHelper.TryCore(_musicWeb) ?? WebViewHelper.TryCore(_chat));
+        if (wvReportMb > 0) sb.AppendLine($"WebView2 memory: {wvReportMb} MB");
         sb.AppendLine(TopCostsReport());
         return sb.ToString();
     }

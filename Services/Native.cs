@@ -318,9 +318,56 @@ internal static class Native
 
     // ------------------------------------------------------------------ where a process runs from
 
-    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, PROCESS_SET_QUOTA = 0x0100, TOKEN_QUERY = 0x0008;
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, out int tokenInformation, int tokenInformationLength, out int returnLength);
+
+    /// <summary>True when the process token has an elevated administrator integrity level.</summary>
+    public static bool IsProcessElevated(IntPtr processHandle)
+    {
+        if (!OpenProcessToken(processHandle, TOKEN_QUERY, out var token)) return false;
+        try
+        {
+            const int TokenElevation = 20;
+            return GetTokenInformation(token, TokenElevation, out int elevated, sizeof(int), out _) && elevated != 0;
+        }
+        finally { CloseHandle(token); }
+    }
+
+    /// <summary>
+    /// True when the active foreground window belongs to an elevated process while the island runs non-elevated,
+    /// meaning Windows UIPI blocks UI Automation and injected SendInput keystrokes into that window.
+    /// </summary>
+    public static bool IsForegroundWindowBlockedByUipi()
+    {
+        try
+        {
+            if (IsProcessElevated(GetCurrentProcess())) return false;
+            var fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(fg, out uint pid);
+            if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
+            var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (int)pid);
+            if (h == IntPtr.Zero) return Marshal.GetLastWin32Error() == 5;
+            try { return IsProcessElevated(h); }
+            finally { CloseHandle(h); }
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Gently trims inactive working-set pages from an external process (e.g. background msedgewebview2.exe).</summary>
+    public static bool TrimProcessWorkingSet(int pid)
+    {
+        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, pid);
+        if (h == IntPtr.Zero) return false;
+        try { return SetProcessWorkingSetSizeEx(h, new IntPtr(-1), new IntPtr(-1), 0); }
+        catch { return false; }
+        finally { CloseHandle(h); }
+    }
 
     /// <summary>The full path of a process's program, or "" (limited rights are enough, also for most elevated ones).</summary>
     public static string ProcessPath(uint pid)

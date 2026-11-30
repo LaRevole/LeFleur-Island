@@ -40,21 +40,24 @@ public partial class MainWindow
         MusicWave.Data = g;
     }
 
-    /// <summary>Repeat and heart follow the current track.</summary>
+    /// <summary>Repeat, shuffle, and heart follow the current track and active player.</summary>
     private void RefreshMusicExtras()
     {
         var m = _lastMedia;
         bool hasTrack = m != null && (m.Title.Length > 0 || m.Artist.Length > 0);
+        bool webActive = _demoMedia == null && EmbeddedMusicControlsActive;
 
-        // players that let Windows change repeat (most browsers, AIMP…) get it directly; for the rest
-        // (Spotify, Yandex Music…) Atoll repeats the track itself
-        bool native = _demoMedia == null && _media.CanRepeat;
+        bool canWebRepeat = webActive && _webRepeat != null;
+        bool nativeRepeat = _demoMedia == null && _media.CanRepeat;
         var repeat = _demoMedia != null ? Windows.Media.MediaPlaybackAutoRepeatMode.List
-                   : native ? _media.Repeat
+                   : canWebRepeat ? _webRepeat
+                   : nativeRepeat ? _media.Repeat
                    : _ownRepeatKey != null ? Windows.Media.MediaPlaybackAutoRepeatMode.Track : Windows.Media.MediaPlaybackAutoRepeatMode.None;
+        bool repeatOn = repeat is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track;
         RepeatButton.Visibility = hasTrack ? Visibility.Visible : Visibility.Hidden;
         RepeatButton.Content = repeat == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "" : "";
-        RepeatButton.Opacity = repeat is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track ? 1 : 0.45;
+        RepeatButton.Opacity = repeatOn ? 1 : 0.45;
+        RepeatButton.Foreground = repeatOn ? (Brush)FindResource("Accent") : (Brush)FindResource("Fg");
         RepeatButton.ToolTip = repeat switch
         {
             Windows.Media.MediaPlaybackAutoRepeatMode.List => L.T("Повтор: весь список"),
@@ -62,9 +65,23 @@ public partial class MainWindow
             _ => L.T("Повтор выключен"),
         };
 
+        bool canWebShuffle = webActive && _webShuffle != null;
+        bool canShuffle = _demoMedia != null || canWebShuffle || _media.CanShuffle;
+        bool shuffleOn = _demoMedia == null && (canWebShuffle ? _webShuffle == true : _media.Shuffle == true);
+        ShuffleButton.Visibility = hasTrack ? Visibility.Visible : Visibility.Hidden;
+        ShuffleButton.Opacity = shuffleOn ? 1 : canShuffle ? 0.50 : 0.24;
+        ShuffleButton.Foreground = shuffleOn ? (Brush)FindResource("Accent") : (Brush)FindResource("Fg");
+        ShuffleButton.ToolTip = shuffleOn
+            ? L.T("Случайный порядок включён")
+            : canShuffle
+                ? L.T("Случайный порядок выключен")
+                : L.T("Случайный порядок недоступен для этого внешнего плеера");
+
+        bool canWebLike = webActive && _webLiked != null;
+        bool liked = hasTrack && (webActive ? _webLiked == true : _settings.LikedTracks.Contains(LikeKey(m!)));
         LikeButton.Visibility = hasTrack ? Visibility.Visible : Visibility.Hidden;
-        bool liked = hasTrack && _settings.LikedTracks.Contains(LikeKey(m!));
         LikeButton.Content = liked ? "" : "";
+        LikeButton.Opacity = webActive && !canWebLike ? 0.24 : 1;
         LikeButton.Foreground = liked ? new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x8A)) : (Brush)FindResource("Fg");
         LikeButton.ToolTip = liked ? L.T("Убрать из избранного") : L.T("В избранное");
     }
@@ -76,12 +93,48 @@ public partial class MainWindow
     private string? _ownRepeatKey;           // the track being repeated, when the player can't do it itself
     private DateTime _ownRepeatActionAt;
 
-    private void Repeat_Click(object sender, RoutedEventArgs e)
+    private async void Shuffle_Click(object sender, RoutedEventArgs e)
     {
         Kick(1.5);
+        if (_demoMedia == null && EmbeddedMusicControlsActive)
+        {
+            if (await InvokeWebMusicActionAsync("toggleShuffle")) return;
+        }
+        if (_demoMedia == null && _media.CanShuffle)
+        {
+            await _media.ToggleShuffle();
+            return;
+        }
+        ShowKeyPill("\uE8B1", L.T("Случайный порядок недоступен"), _lastMedia?.SourceApp, null, kind: "music");
+    }
+
+    private bool SupportsOwnHardRepeat()
+    {
+        if (EmbeddedMusicControlsActive) return false;
+        var m = _lastMedia;
+        if (m == null) return false;
+        if (m.SourceApp.Contains("Яндекс Музыка", StringComparison.OrdinalIgnoreCase)
+            || m.SourceApp.Contains("Yandex Music", StringComparison.OrdinalIgnoreCase)) return false;
+        return MusicSources.Find(m.AppId, m.SourceApp)?.Name != "Яндекс Музыка";
+    }
+
+    private async void Repeat_Click(object sender, RoutedEventArgs e)
+    {
+        Kick(1.5);
+        if (_demoMedia == null && EmbeddedMusicControlsActive)
+        {
+            if (await InvokeWebMusicActionAsync("cycleRepeat")) return;
+            ShowKeyPill("\uE8EE", L.T("Повтор недоступен на этой странице"), _lastMedia?.SourceApp, null, kind: "music");
+            return;
+        }
         if (_demoMedia == null && _media.CanRepeat) { _ = _media.CycleRepeat(); return; }
         var m = _lastMedia;
         if (m == null) return;
+        if (!SupportsOwnHardRepeat())
+        {
+            ShowKeyPill("\uE8EE", L.T("Повтор недоступен на этой странице"), m.SourceApp, null, kind: "music");
+            return;
+        }
         _ownRepeatKey = _ownRepeatKey == null ? LikeKey(m) : null;
         ShowToast(_ownRepeatKey != null ? "" : "", _ownRepeatKey != null ? L.T("Повтор: этот трек") : L.T("Повтор выключен"), _ownRepeatKey);
         RefreshMusicExtras();
@@ -92,7 +145,11 @@ public partial class MainWindow
     {
         var key = _ownRepeatKey;
         var m = _lastMedia;
-        if (key == null || m == null || _demoMedia != null) return;
+        if (key == null || m == null || _demoMedia != null || !SupportsOwnHardRepeat())
+        {
+            if (_ownRepeatKey != null && !SupportsOwnHardRepeat()) _ownRepeatKey = null;
+            return;
+        }
         if (DateTime.Now - _ownRepeatActionAt < TimeSpan.FromSeconds(2.5)) return;
         if (LikeKey(m) == key)
         {
@@ -112,10 +169,20 @@ public partial class MainWindow
         else _ownRepeatKey = null;   // the user picked something else: repeat ends
     }
 
-    private void Like_Click(object sender, RoutedEventArgs e)
+    private async void Like_Click(object sender, RoutedEventArgs e)
     {
         var m = _lastMedia;
         if (m == null) return;
+        if (_demoMedia == null && EmbeddedMusicControlsActive)
+        {
+            if (await InvokeWebMusicActionAsync("toggleLike"))
+            {
+                if (_webLiked != true) Character.Emote(Views.Emotion.Love);
+                return;
+            }
+            ShowKeyPill("\uEB51", L.T("Лайк недоступен на этой странице"), _lastMedia?.SourceApp, null, kind: "music");
+            return;
+        }
         var key = LikeKey(m);
         if (_settings.LikedTracks.Remove(key))
         {
@@ -126,7 +193,8 @@ public partial class MainWindow
         {
             _settings.LikedTracks.Insert(0, key);
             // where it plays, to open it there again (a browser: the page title names the site)
-            var source = MusicSources.Find(m.AppId) ?? MusicSources.Named(m.SourceApp) ?? MusicSources.Find("", m.SourceApp) ?? (PlaybackClock.SourceLeadMs(m.AppId) > 0 ? MusicSources.Find("", MusicSources.BrowserTitleWith(m.Title)) : null);
+            var source = MusicSources.Find(m.AppId) ?? MusicSources.Named(m.SourceApp) ?? MusicSources.Find("", m.SourceApp)
+                         ?? (PlaybackClock.SourceLeadMs(m.AppId) > 0 ? MusicSources.Find("", MusicSources.BrowserTitleWith(m.Title)) : null);
             if (source != null) _settings.LikedFrom[key] = source.Name;
             if (_settings.LikedTracks.Count > 500) { _settings.LikedFrom.Remove(_settings.LikedTracks[^1]); _settings.LikedTracks.RemoveAt(_settings.LikedTracks.Count - 1); }
             ShowToast("", L.T("Добавлено в избранное"), key, null, new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x8A)));

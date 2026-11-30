@@ -341,6 +341,10 @@ public sealed class MediaService : IDisposable
             _title = _artist = _source = _appId = _album = "";
             _art = null;
             _playing = false;
+            _repeat = null;
+            _canRepeat = false;
+            _shuffle = null;
+            _canShuffle = false;
             _position = _duration = TimeSpan.Zero;
             _positionAt = default;
 
@@ -408,6 +412,13 @@ public sealed class MediaService : IDisposable
 
     private Windows.Media.MediaPlaybackAutoRepeatMode? _repeat;
     private bool _canRepeat;
+    private bool? _shuffle;
+    private bool _canShuffle;
+
+    public Func<Windows.Media.MediaPlaybackAutoRepeatMode>? OwnRepeatGet { get; set; }
+    public Action? OwnRepeatCycle { get; set; }
+    public Func<(bool CanShuffle, bool Shuffle)>? OwnShuffleGet { get; set; }
+    public Action? OwnShuffleToggle { get; set; }
 
     /// <summary>The player's repeat mode (null when it doesn't tell) and whether it lets us change it.</summary>
     public Windows.Media.MediaPlaybackAutoRepeatMode? Repeat
@@ -418,16 +429,52 @@ public sealed class MediaService : IDisposable
             {
                 if (_useAimp && _aimp.Current is { HasTrack: true } aimp)
                     return aimp.Repeat ? Windows.Media.MediaPlaybackAutoRepeatMode.Track : Windows.Media.MediaPlaybackAutoRepeatMode.None;
+                if (_session != null && IsOwn(_appId) && OwnRepeatGet != null)
+                    return OwnRepeatGet();
                 return _session != null ? _repeat : null;
             }
         }
     }
-    public bool CanRepeat { get { lock (_lock) return (_useAimp && _aimp.IsConnected) || (_session != null && _canRepeat); } }
+    public bool CanRepeat
+    {
+        get
+        {
+            lock (_lock)
+                return (_useAimp && _aimp.IsConnected)
+                    || (_session != null && IsOwn(_appId) && OwnRepeatCycle != null)
+                    || (_session != null && _canRepeat);
+        }
+    }
+
+    public bool? Shuffle
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_useAimp && _aimp.Current is { HasTrack: true } aimp) return aimp.Shuffle;
+                if (_session != null && IsOwn(_appId) && OwnShuffleGet != null) return OwnShuffleGet().Shuffle;
+                return _session != null ? _shuffle : null;
+            }
+        }
+    }
+
+    public bool CanShuffle
+    {
+        get
+        {
+            lock (_lock)
+                return (_useAimp && _aimp.IsConnected)
+                    || (_session != null && IsOwn(_appId) && OwnShuffleGet != null && OwnShuffleGet().CanShuffle)
+                    || (_session != null && _canShuffle);
+        }
+    }
 
     /// <summary>Off → whole list → this track → off. Players that don't support it simply ignore the request.</summary>
     public async Task CycleRepeat()
     {
         if (_useAimp && _aimp.IsConnected) { _aimp.CycleRepeat(); return; }
+        if (_session != null && IsOwn(_appId) && OwnRepeatCycle != null) { OwnRepeatCycle(); Changed?.Invoke(); return; }
         try
         {
             var s = _session;
@@ -443,6 +490,31 @@ public sealed class MediaService : IDisposable
         catch (Exception ex) { Log.Write("media: repeat: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
+    public async Task<bool> ToggleShuffle()
+    {
+        if (_useAimp && _aimp.IsConnected) { _aimp.ToggleShuffle(); return true; }
+        if (_session != null && IsOwn(_appId) && OwnShuffleToggle != null && OwnShuffleGet?.Invoke().CanShuffle == true)
+        {
+            OwnShuffleToggle();
+            Changed?.Invoke();
+            return true;
+        }
+        try
+        {
+            var s = _session;
+            if (s == null || !_canShuffle) return false;
+            bool next = !(_shuffle == true);
+            if (await s.TryChangeShuffleActiveAsync(next))
+            {
+                lock (_lock) _shuffle = next;
+                Changed?.Invoke();
+                return true;
+            }
+        }
+        catch (Exception ex) { Log.Write("media: shuffle: " + ex.GetType().Name + ": " + ex.Message); }
+        return false;
+    }
+
     private void ReadPlayback(GlobalSystemMediaTransportControlsSession s)
     {
         try
@@ -451,6 +523,8 @@ public sealed class MediaService : IDisposable
             var info = s.GetPlaybackInfo();
             _repeat = info.AutoRepeatMode;
             _canRepeat = info.Controls.IsRepeatEnabled;
+            _shuffle = info.IsShuffleActive;
+            _canShuffle = info.Controls.IsShuffleEnabled;
             _playing = info.PlaybackStatus ==
                        GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
@@ -611,6 +685,10 @@ public sealed class MediaService : IDisposable
         // the Yandex Music app ("ru.yandex.desktop.music") and its old Store version ("A025C540.Yandex.Music_…!App")
         if (aumid.Contains("yandex", StringComparison.OrdinalIgnoreCase) && aumid.Contains("music", StringComparison.OrdinalIgnoreCase))
             return L.T("Яндекс Музыка");
+        if (aumid.Contains("yandex.browser", StringComparison.OrdinalIgnoreCase)
+            || aumid.Equals("browser.exe", StringComparison.OrdinalIgnoreCase)
+            || aumid.Contains("yandexbrowser", StringComparison.OrdinalIgnoreCase))
+            return L.T("Яндекс Браузер");
         // installed web apps: "Chrome._crx_<id>", "MSEdge._crx_<id>"
         var crx = aumid.IndexOf("._crx_", StringComparison.OrdinalIgnoreCase);
         if (crx > 0) return (aumid[..crx].Equals("MSEdge", StringComparison.OrdinalIgnoreCase) ? "Edge" : aumid[..crx]) + L.T(" · веб-приложение");

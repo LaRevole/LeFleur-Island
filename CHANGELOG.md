@@ -2,6 +2,20 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.3.2 — 2026-11-30
+
+- **Event-driven mic & sound mute monitoring:** replaced 250 ms COM polling in `AudioService` with Windows WASAPI `OnVolumeNotification` + `IMMNotificationClient` device notifications, and updated pill mute badge tooltips dynamically with the active shortcut.
+- **WebView2 crash recovery & background playback stability:** added rate-limited `ProcessFailed` auto-recovery for embedded Music and Chat tabs preserving the last URL; added background working-set trimming (`TrimProcesses`) when idle/silent, disabled Chromium `BackForwardCache` / `Prerender2` / `IntensiveWakeUpThrottling` / `CalculateNativeWinOcclusion` with `--autoplay-policy=no-user-gesture-required` and `--disable-backgrounding-occluded-windows` so playlists never pause or unload mid-track, extended ad/telemetry filtering to Yandex Music, and set comfortable pause cooldowns (`5 min` suspend / `15 min` unload for Music; `90 s` / `5 min` for Chat).
+- **Hotkey diagnostics & WebView2 status in Self-Check:** added full shortcut registration tracking (`Ok` / `Backup` / `Conflict` / `Off`) and WebView2 Runtime version + live memory usage to Settings → Check.
+- **UIPI protection for selected-text translation:** detects elevated/administrator foreground windows via `OpenProcessToken` / `TokenElevation` and warns cleanly instead of failing silently when Windows blocks UIA/`SendInput`.
+- **Full player controls compatibility (Favorite, Repeat, Shuffle):** added Shuffle toggle (`ShuffleButton`) and 2-way **Favorite / Repeat / Shuffle** sync across AIMP (`AIMP_RA_PROPERTY_TRACK_SHUFFLE = 0x80`), local file playlists (`AtollPlayer`), SMTC players, Yandex Browser identification (`PrettyAppName` + `MusicSources`), and all 8 built-in web players via `Assets/music-extras/controls.js` (keeping built-in website likes independent from local favorites).
+
+- **Событийный мониторинг мута микрофона и звука:** опрос COM каждые 250 мс в `AudioService` заменён на подписки WASAPI (`OnVolumeNotification` и `IMMNotificationClient`), а подсказки значков в острове динамически показывают реально активную клавишу.
+- **Автовосстановление, стабильное фоновое воспроизведение и cooldown WebView2:** добавлено мягкое автовосстановление вкладок Музыки и Чата после сбоя процессов `msedgewebview2.exe` с сохранением последнего URL и защитой от цикла перезапусков; отключены `BackForwardCache`/`Prerender2`/`IntensiveWakeUpThrottling`/`CalculateNativeWinOcclusion` и включён `--autoplay-policy=no-user-gesture-required`, чтобы треки не ставились на паузу и не выгружались во время воспроизведения; добавлена фильтрация рекламы/трекеров в Яндекс Музыке и комфортный cooldown выгрузки на паузе (`5 мин` усыпление / `15 мин` выгрузка для Музыки, `90 с` / `5 мин` для Чата) с триммингом ОЗУ в простое.
+- **Диагностика горячих клавиш и WebView2 в самопроверке:** страница *Настройки → Проверка* теперь показывает статус всех горячих клавиш (свободные, резервные и занятые) и текущее потребление ОЗУ WebView2.
+- **Защита перевода от UIPI (окон администратора):** если активное окно запущено от администратора и Windows блокирует UIA/`Ctrl+C`, остров показывает понятную подсказку вместо ложного сообщения об отсутствии выделения.
+- **Совместимость кнопок «Избранное», «Повтор» и «Случайный порядок»:** добавлена кнопка случайного порядка (`ShuffleButton`) и двусторонняя синхронизация для AIMP (`0x80`), локальных файлов (`AtollPlayer`), SMTC-плееров, Яндекс Браузера (`PrettyAppName` + `MusicSources`) и всех 8 встроенных веб-сервисов через `Assets/music-extras/controls.js` (при этом «Избранное» проигрывателя остаётся только для локальных/внешних треков, а встроенные сайты управляют своими лайками напрямую).
+
 ## 2.3.1 — 2026-11-29
 
 - **LeFleur Island branding:** renamed product display, installer (`LeFleur-Island-2.3.1-setup.exe`), updater user-agent, voice recordings folder (`Documents\LeFleur Island\Voice`, while continuing to list clips from `Documents\LeFleur Atoll\Voice`), and documentation to **LeFleur Island**.

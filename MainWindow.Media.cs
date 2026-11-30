@@ -25,7 +25,7 @@ public partial class MainWindow
     private async Task InitMediaAsync()
     {
         _media.Changed += () => Dispatcher.BeginInvoke(UpdateMediaUi);
-        ArtRecord.Toggled += () => _ = _media.TogglePlayPause();
+        ArtRecord.Toggled += () => { ResumeEmbeddedMusicIfNeeded(); _ = _media.TogglePlayPause(); };
         SeekSlider.Format = v => _lastMedia is { } sm && sm.Duration > TimeSpan.Zero ? FormatTime(TimeSpan.FromSeconds(v * sm.Duration.TotalSeconds)) : "0:00";
         SeekSlider.Released += v =>
         {
@@ -133,6 +133,7 @@ public partial class MainWindow
             else if (hasTrack && _player.Radio && MediaService.IsOwn(m!.AppId)) ShowLyrics(false, L.T("Радио: слов нет"));
             else if (hasTrack) _ = LoadLyricsAsync(m!, key);
             if (_mode == Mode.Expanded && TabMusic.IsChecked == true) RefreshVolume();
+            if (hasTrack && EmbeddedMusicControlsActive) _ = SyncEmbeddedMusicControlsSoonAsync();
         }
 
         RefreshMusicExtras();
@@ -188,9 +189,9 @@ public partial class MainWindow
         }
     }
 
-    private void PlayPause_Click(object sender, RoutedEventArgs e) => _ = _media.TogglePlayPause();
-    private void Next_Click(object sender, RoutedEventArgs e) => _ = _media.Next();
-    private void Prev_Click(object sender, RoutedEventArgs e) => _ = _media.Previous();
+    private void PlayPause_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); _ = _media.TogglePlayPause(); }
+    private void Next_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); } _ = _media.Next(); }
+    private void Prev_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); } _ = _media.Previous(); }
 
     private void HomeMusic_Click(object sender, MouseButtonEventArgs e)
     {

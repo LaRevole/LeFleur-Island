@@ -36,9 +36,10 @@ public partial class MainWindow
         if (_hwnd == IntPtr.Zero) return true;
         Native.UnregisterHotKey(_hwnd, 9);
         var hk = TranslateHotkeys.FirstOrDefault(h => h.Name == _settings.TranslateHotkey);
-        if (hk.Name == null) return true;
+        if (hk.Name == null) { RecordHotkey("translate", "Перевод выделения", "", HotkeyStatus.Off); return true; }
         bool ok = Native.RegisterHotKey(_hwnd, 9, hk.Mods | Native.MOD_NOREPEAT, hk.Vk);
         if (!ok) Log.Write($"{hk.Name} is taken by another program");
+        RecordHotkey("translate", "Перевод выделения", hk.Name, ok ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
         return ok;
     }
 
@@ -73,8 +74,10 @@ public partial class MainWindow
         {
             string selected = await TryReadSelectionViaUiaAsync();
 
+            bool blockedByUipi = false;
             if (string.IsNullOrWhiteSpace(selected))
             {
+                blockedByUipi = Native.IsForegroundWindowBlockedByUipi();
                 // Wait up to ~900 ms for the user to let go of Shift/Ctrl/Alt/T/Y so Ctrl+C isn't turned into Ctrl+Alt+C / Ctrl+Shift+C.
                 for (int w = 0; w < 60 && (Native.KeyDown(0x10) || Native.KeyDown(0x11) || Native.KeyDown(0x12) || Native.KeyDown(0x54) || Native.KeyDown(0x59)); w++)
                     await Task.Delay(15);
@@ -93,8 +96,13 @@ public partial class MainWindow
 
                 uint seqBefore = Native.GetClipboardSequenceNumber();
                 _suppressClipboard = true;
-                if (!Native.SendCtrlC())
-                    Log.Write("translate hotkey: SendCtrlC failed (" + System.Runtime.InteropServices.Marshal.GetLastWin32Error() + ")");
+                bool sent = Native.SendCtrlC();
+                int sendErr = sent ? 0 : System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                if (!sent)
+                {
+                    Log.Write($"translate hotkey: SendCtrlC failed ({sendErr})");
+                    if (sendErr == 5) blockedByUipi = true;
+                }
 
                 bool changed = false;
                 for (int i = 0; i < 25; i++)
@@ -126,8 +134,12 @@ public partial class MainWindow
             var query = NormalizeSelectionForTranslation(selected);
             if (query.Length == 0)
             {
-                ShowKeyPill("\uE8C1", L.T("Выделите текст для перевода"),
-                    string.IsNullOrEmpty(_settings.TranslateHotkey) ? null : _settings.TranslateHotkey, null, kind: "translate");
+                if (blockedByUipi)
+                    ShowKeyPill("\uE72E", L.T("Окно от администратора"), L.T("Скопируйте текст вручную (Ctrl+C)"),
+                        Color.FromRgb(0xFF, 0x9F, 0x0A), kind: "translate");
+                else
+                    ShowKeyPill("\uE8C1", L.T("Выделите текст для перевода"),
+                        string.IsNullOrEmpty(_settings.TranslateHotkey) ? null : _settings.TranslateHotkey, null, kind: "translate");
                 return;
             }
 

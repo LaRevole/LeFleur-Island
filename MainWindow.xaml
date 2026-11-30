@@ -445,8 +445,12 @@
                         Stroke="{DynamicResource Accent}" StrokeLineJoin="Round" IsHitTestVisible="False" ClipToBounds="True"/>
 
                   <Grid Margin="0,4,0,0">
-                    <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Content="&#xE8EE;" HorizontalAlignment="Left"
-                            ToolTip="Повтор" Click="Repeat_Click" Opacity="0.55"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                      <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Content="&#xE8B1;" Margin="0,0,4,0"
+                              ToolTip="Случайный порядок" Click="Shuffle_Click" Opacity="0.45"/>
+                      <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Content="&#xE8EE;"
+                              ToolTip="Повтор" Click="Repeat_Click" Opacity="0.55"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                       <Button Style="{StaticResource IconButton}" Content="&#xE892;" Click="Prev_Click"/>
                       <Button x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" Content="&#xE768;"
@@ -546,8 +550,8 @@
                 <StackPanel x:Name="MusicResults"/>
               </ScrollViewer>
               <Border x:Name="MusicWebFrame" CornerRadius="18" Height="430" Margin="0,8,0,0" Background="{DynamicResource TileBg}"
-                      BorderBrush="{DynamicResource TileStroke}" BorderThickness="1" Visibility="Collapsed">
-                <Grid x:Name="MusicWebHost">
+                      BorderBrush="{DynamicResource TileStroke}" BorderThickness="1" ClipToBounds="True" Visibility="Collapsed">
+                <Grid x:Name="MusicWebHost" Width="758" Height="428" HorizontalAlignment="Left" VerticalAlignment="Top">
                   <TextBlock x:Name="MusicWebNote" Text="Открываю…" Style="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
               </Border>

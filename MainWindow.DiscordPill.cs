@@ -40,7 +40,7 @@ public partial class MainWindow
         EnsureCallPill();
         var len = DateTime.Now - _callSince;
         _callTime!.Text = len.TotalHours >= 1 ? len.ToString(@"h\:mm\:ss") : len.ToString(@"m\:ss");
-        bool muted = _audio.MicMuted == true;
+        bool muted = _audio.CachedMicMuted == true;
         _callMic!.Content = muted ? "" : "";
         _callMic.Foreground = muted ? new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A)) : (Brush)FindResource("Fg");
         _callMic.ToolTip = muted ? L.T("Включить микрофон") : L.T("Выключить микрофон");
@@ -63,8 +63,24 @@ public partial class MainWindow
     private void UpdateMicMuteBadge()
     {
         bool quiet = !_recording.IsRecording && !_voiceRec.IsRecording;
-        SetMuteBadge(MicMuteBadge, _settings.ShowMicMuteDot && _audio.MicMuted == true && quiet);
-        SetMuteBadge(SoundMuteBadge, _settings.ShowSoundMuteDot && _audio.SoundMuted == true && quiet);
+        bool mic = _settings.ShowMicMuteDot && _audio.CachedMicMuted == true && quiet;
+        bool snd = _settings.ShowSoundMuteDot && _audio.CachedSoundMuted == true && quiet;
+        if (mic)
+        {
+            var key = ActiveMicMuteShortcut();
+            MicMuteBadge.ToolTip = key != null
+                ? L.T("Микрофон выключен · нажмите, чтобы включить") + $" ({key})"
+                : L.T("Микрофон выключен · нажмите, чтобы включить");
+        }
+        if (snd)
+        {
+            var key = ActiveSoundMuteShortcut();
+            SoundMuteBadge.ToolTip = key != null
+                ? L.T("Звук выключен · нажмите, чтобы включить") + $" ({key})"
+                : L.T("Звук выключен · нажмите, чтобы включить");
+        }
+        SetMuteBadge(MicMuteBadge, mic);
+        SetMuteBadge(SoundMuteBadge, snd);
     }
 
     private void UpdateSoundMuteBadge() => UpdateMicMuteBadge();

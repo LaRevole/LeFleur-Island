@@ -113,6 +113,10 @@ public class V23FeaturesTests
             "Звук выключен",
             "Диктофон",
             "В заметку",
+            "Горячие клавиши",
+            "Окно от администратора",
+            "Случайный порядок",
+            "Яндекс Браузер",
         ];
         foreach (var file in Directory.EnumerateFiles(langDir, "*.json"))
         {
@@ -125,10 +129,58 @@ public class V23FeaturesTests
     [Fact]
     public void AudioService_MuteQueries_AreSafeEvenWithoutEndpoints()
     {
-        var audio = new AudioService();
+        using var audio = new AudioService();
         _ = audio.MicMuted;
         _ = audio.SoundMuted;
+        _ = audio.CachedMicMuted;
+        _ = audio.CachedSoundMuted;
         audio.MicMuted = null;
         audio.SoundMuted = null;
+    }
+
+    [Fact]
+    public void WebViewHelper_CrashTracker_LimitsRapidRecoveriesAndRecoversAfterWindow()
+    {
+        var tracker = new WebViewHelper.CrashTracker(maxRecoveries: 2, windowSeconds: 30);
+        var t0 = new DateTime(2026, 11, 29, 12, 0, 0);
+        Assert.True(tracker.TryAllowRecovery(t0));
+        Assert.True(tracker.TryAllowRecovery(t0.AddSeconds(5)));
+        Assert.False(tracker.TryAllowRecovery(t0.AddSeconds(10)));
+        Assert.True(tracker.TryAllowRecovery(t0.AddSeconds(31)));
+        Assert.True(WebViewHelper.IsRecoverableCrash(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.RenderProcessExited));
+        Assert.True(WebViewHelper.IsRecoverableCrash(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited));
+        Assert.True(MainWindow.MusicSuspendAfter >= TimeSpan.FromMinutes(5));
+        Assert.True(MainWindow.MusicIdle >= TimeSpan.FromMinutes(15));
+        Assert.True(MainWindow.ChatSuspendAfter >= TimeSpan.FromSeconds(60));
+        Assert.True(MainWindow.ChatIdle >= TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void Native_SecurityAndTrimHelpers_DoNotThrow()
+    {
+        _ = Native.IsForegroundWindowBlockedByUipi();
+        Assert.False(Native.TrimProcessWorkingSet(-1));
+    }
+
+    [Fact]
+    public void MediaPlayers_YandexBrowserAndControlsBridge_WorkCleanly()
+    {
+        Assert.Equal("Яндекс Браузер", MediaService.PrettyAppName("browser.exe"));
+        Assert.Equal("Яндекс Браузер", MediaService.PrettyAppName("Yandex.Browser_abc"));
+        Assert.NotNull(MusicSources.Find("", "Song — Яндекс Музыка"));
+        Assert.NotNull(MusicSources.Find("", "https://music.yandex.ru/album/1"));
+
+        var player = new AtollPlayer();
+        Assert.Equal(global::Windows.Media.MediaPlaybackAutoRepeatMode.None, player.Repeat);
+        Assert.False(player.Shuffle);
+        Assert.False(player.CanShuffle);
+
+        var controlsScript = MusicWebExtras.Read("controls", ".js");
+        Assert.Contains("__islandMusic", controlsScript);
+        Assert.Contains("cycleRepeat", controlsScript);
+        Assert.Contains("toggleShuffle", controlsScript);
+        Assert.Contains("toggleLike", controlsScript);
+        Assert.Contains("isDislikeElement", controlsScript);
+        Assert.Contains("LIKE_BUTTON", controlsScript);
     }
 }

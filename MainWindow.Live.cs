@@ -486,6 +486,17 @@ public partial class MainWindow
         }
     }
 
+    private void OnAudioMuteStateChanged()
+    {
+        UpdateMicMuteBadge();
+        UpdateDiscordPill();
+        if (SystemPage.IsVisible)
+        {
+            _ = RefreshSystemAsync(false);
+            _ = RefreshControlsAsync();
+        }
+    }
+
     private void MicMute_Click(object sender, RoutedEventArgs e) => ToggleMicMute();
 
     private void ToggleMicMute()

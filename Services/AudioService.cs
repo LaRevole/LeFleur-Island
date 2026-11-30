@@ -1,13 +1,15 @@
 using System.Diagnostics;
+using System.Windows.Threading;
 using NAudio.CoreAudioApi;
 
 namespace DynamicIsland.Services;
 
 /// <summary>
-/// System audio level (for the liquid wave) and per-app volume of the current player.
+/// System audio level (for the liquid wave), per-app volume of the current player,
+/// and event-driven global mute state tracking for capture and render endpoints.
 /// Must be used from the UI thread.
 /// </summary>
-public sealed class AudioService
+public sealed class AudioService : IDisposable
 {
     private readonly MMDeviceEnumerator _enumerator = new();
     private MMDevice? _device;
@@ -166,37 +168,127 @@ public sealed class AudioService
     {
         public readonly DataFlow Flow = flow;
         public readonly List<MMDevice> Devices = [];
+        public readonly List<(AudioEndpointVolume Vol, AudioEndpointVolumeNotificationDelegate Handler)> Subscriptions = [];
         public readonly HashSet<string> MutedByUs = new(StringComparer.OrdinalIgnoreCase);
         public DateTime RefreshedAt;
     }
 
     private readonly EndpointGroup _capture = new(DataFlow.Capture);
     private readonly EndpointGroup _render = new(DataFlow.Render);
+    private MMDeviceNotificationClient? _notify;
+    private Dispatcher? _ui;
+    private bool _watching, _disposed;
+    private int _refreshQueued, _endpointsDirty;
+    private bool? _cachedMicMuted, _cachedSoundMuted;
+
+    /// <summary>Fires on the UI thread when any capture/render endpoint mute state or device list changes.</summary>
+    public event Action? MuteStateChanged;
+
+    public bool? CachedMicMuted => _watching ? _cachedMicMuted : MicMuted;
+    public bool? CachedSoundMuted => _watching ? _cachedSoundMuted : SoundMuted;
+
+    /// <summary>Starts event-driven WASAPI monitoring so UI badges never need to poll COM every tick.</summary>
+    public void StartMuteWatch()
+    {
+        if (_disposed || _watching) return;
+        _watching = true;
+        _ui = Dispatcher.CurrentDispatcher;
+        try
+        {
+            _notify = _enumerator.CreateNotificationClient(useSynchronizationContext: false);
+            _notify.DeviceStateChanged += (_, _) => QueueMuteRefresh(endpointsChanged: true);
+            _notify.DeviceAdded += (_, _) => QueueMuteRefresh(endpointsChanged: true);
+            _notify.DeviceRemoved += (_, _) => QueueMuteRefresh(endpointsChanged: true);
+            _notify.DefaultDeviceChanged += (_, _) => QueueMuteRefresh(endpointsChanged: true);
+        }
+        catch (Exception ex) { Log.Write("audio: watch endpoints: " + ex.GetType().Name); }
+        RefreshMuteState(forceEndpoints: true, notify: false);
+    }
 
     private static void ForgetGroup(EndpointGroup g)
     {
+        foreach (var (vol, handler) in g.Subscriptions)
+            try { vol.OnVolumeNotification -= handler; } catch { }
+        g.Subscriptions.Clear();
         foreach (var d in g.Devices)
             try { d.Dispose(); } catch (Exception ex) { Log.Error("audio: release endpoint", ex); }
         g.Devices.Clear();
     }
 
     /// <summary>
-    /// All active capture or render endpoints (cached for 5 s, disposed on refresh like <see cref="Device"/>).
-    /// Windows and apps like Discord often split Default Multimedia vs Communications or use multiple speakers/headsets,
-    /// so muting all active devices ensures global mute actually mutes everything.
+    /// All active capture or render endpoints (cached for 5 s, or refreshed on Windows device notifications).
     /// </summary>
     private IReadOnlyList<MMDevice> Endpoints(EndpointGroup g, bool forceRefresh = false)
     {
-        if (!forceRefresh && g.Devices.Count > 0 && (DateTime.Now - g.RefreshedAt).TotalSeconds <= 5) return g.Devices;
+        if (!forceRefresh && g.Devices.Count > 0 && (_watching || (DateTime.Now - g.RefreshedAt).TotalSeconds <= 5))
+            return g.Devices;
         g.RefreshedAt = DateTime.Now;
         ForgetGroup(g);
         try
         {
             foreach (var d in _enumerator.EnumerateAudioEndPoints(g.Flow, DeviceState.Active))
+            {
                 g.Devices.Add(d);
+                if (_watching)
+                {
+                    try
+                    {
+                        var vol = d.AudioEndpointVolume;
+                        AudioEndpointVolumeNotificationDelegate handler = _ => QueueMuteRefresh(endpointsChanged: false);
+                        vol.OnVolumeNotification += handler;
+                        g.Subscriptions.Add((vol, handler));
+                    }
+                    catch { }
+                }
+            }
         }
         catch { ForgetGroup(g); }
         return g.Devices;
+    }
+
+    private void QueueMuteRefresh(bool endpointsChanged)
+    {
+        if (_disposed || !_watching) return;
+        if (endpointsChanged) Interlocked.Exchange(ref _endpointsDirty, 1);
+        if (Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
+        var ui = _ui;
+        if (ui == null || ui.HasShutdownStarted) return;
+        _ = ui.BeginInvoke(() =>
+        {
+            Interlocked.Exchange(ref _refreshQueued, 0);
+            bool force = Interlocked.Exchange(ref _endpointsDirty, 0) != 0;
+            RefreshMuteState(force, notify: true);
+        });
+    }
+
+    private void RefreshMuteState(bool forceEndpoints, bool notify)
+    {
+        if (_disposed) return;
+        if (forceEndpoints)
+        {
+            Endpoints(_capture, forceRefresh: true);
+            Endpoints(_render, forceRefresh: true);
+            Forget();
+        }
+        bool? mic = GetGroupMuted(_capture);
+        bool? sound = GetGroupMuted(_render);
+        bool changed = mic != _cachedMicMuted || sound != _cachedSoundMuted || forceEndpoints;
+        _cachedMicMuted = mic;
+        _cachedSoundMuted = sound;
+        if (notify && changed) MuteStateChanged?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _watching = false;
+        try { _notify?.Dispose(); } catch { }
+        _notify = null;
+        ForgetGroup(_capture);
+        ForgetGroup(_render);
+        Forget();
+        try { _enumerator.Dispose(); } catch { }
     }
 
     private bool? GetGroupMuted(EndpointGroup g)
@@ -246,6 +338,11 @@ public sealed class AudioService
                     catch { }
                 }
                 g.MutedByUs.Clear();
+            }
+            if (_watching)
+            {
+                if (ReferenceEquals(g, _capture)) _cachedMicMuted = GetGroupMuted(_capture);
+                else _cachedSoundMuted = GetGroupMuted(_render);
             }
         }
         catch (Exception ex) { Log.Write($"audio: {logTag}: " + ex.GetType().Name + ": " + ex.Message); }

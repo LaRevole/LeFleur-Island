@@ -142,13 +142,51 @@ public sealed class AtollPlayer
 {
     private MediaPlayer? _player;
     private MediaPlaybackList? _list;
+    private bool _shuffle;
+    private global::Windows.Media.MediaPlaybackAutoRepeatMode _repeat = global::Windows.Media.MediaPlaybackAutoRepeatMode.None;
 
     public event Action? Failed;
+    public event Action? ExtrasChanged;
 
     /// <summary>A radio station is on (its name is not a song: no lyrics).</summary>
     public bool Radio { get; private set; }
     public bool Open => _player != null;
     public bool Playing => _player?.PlaybackSession.PlaybackState is MediaPlaybackState.Playing or MediaPlaybackState.Buffering or MediaPlaybackState.Opening;
+    public bool CanShuffle => _list is { Items.Count: > 1 };
+    public bool Shuffle => _shuffle;
+    public global::Windows.Media.MediaPlaybackAutoRepeatMode Repeat => _repeat;
+
+    public void ToggleShuffle()
+    {
+        if (_list == null) return;
+        _shuffle = !_shuffle;
+        _list.ShuffleEnabled = _shuffle;
+        ExtrasChanged?.Invoke();
+    }
+
+    public void CycleRepeat()
+    {
+        if (_player == null) return;
+        _repeat = Radio || _list is not { Items.Count: > 1 }
+            ? (_repeat == global::Windows.Media.MediaPlaybackAutoRepeatMode.Track
+                ? global::Windows.Media.MediaPlaybackAutoRepeatMode.None
+                : global::Windows.Media.MediaPlaybackAutoRepeatMode.Track)
+            : _repeat switch
+            {
+                global::Windows.Media.MediaPlaybackAutoRepeatMode.List => global::Windows.Media.MediaPlaybackAutoRepeatMode.Track,
+                global::Windows.Media.MediaPlaybackAutoRepeatMode.Track => global::Windows.Media.MediaPlaybackAutoRepeatMode.None,
+                _ => global::Windows.Media.MediaPlaybackAutoRepeatMode.List,
+            };
+        ApplyRepeat();
+        ExtrasChanged?.Invoke();
+    }
+
+    private void ApplyRepeat()
+    {
+        if (_player == null) return;
+        if (_list != null) _list.AutoRepeatEnabled = _repeat == global::Windows.Media.MediaPlaybackAutoRepeatMode.List;
+        _player.IsLoopingEnabled = _repeat == global::Windows.Media.MediaPlaybackAutoRepeatMode.Track;
+    }
 
     public void PlayRadio(RadioDirectory.Station station)
     {
@@ -166,6 +204,7 @@ public sealed class AtollPlayer
         list.StartingItem = list.Items[index];
         list.CurrentItemChanged += (sender, e) => { if (e.NewItem is { } item && sender.Items.IndexOf(item) is >= 0 and var i) _ = TagAsync(item, files[i]); };
         list.ItemFailed += (_, e) => Fail(e.Error.ErrorCode.ToString());
+        list.ShuffleEnabled = _shuffle;
         _list = list;
         Start(list);
     }
@@ -210,6 +249,7 @@ public sealed class AtollPlayer
         var p = new MediaPlayer { AutoPlay = true, AudioCategory = MediaPlayerAudioCategory.Media };
         p.MediaFailed += (_, e) => Fail(e.Error.ToString());
         _player = p;
+        ApplyRepeat();
         p.Source = source;
     }
 
