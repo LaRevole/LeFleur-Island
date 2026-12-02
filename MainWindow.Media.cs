@@ -116,7 +116,7 @@ public partial class MainWindow
             if (_mode == Mode.Compact) MorphTo(TargetSize(Mode.Compact));
         }
 
-        var key = hasTrack ? $"{m!.Artist}\n{m.Title}" : "";
+        var key = hasTrack ? $"{m!.Artist}\n{m.Title}\n{m.FilePath}" : "";
         if (key != _lyricsKey)
         {
             if (_lyricsKey.Length > 0 && key.Length > 0)
@@ -229,8 +229,9 @@ public partial class MainWindow
         await Task.Delay(400); // duration often arrives a moment after the title
         if (key != _lyricsKey) return;
         var duration = _lastMedia?.Duration ?? track.Duration;
+        var filePath = !string.IsNullOrEmpty(_lastMedia?.FilePath) ? _lastMedia.FilePath : track.FilePath;
 
-        var lyrics = await _lyrics.GetAsync(track.Artist, track.Title, duration, _lastMedia?.Album ?? track.Album);
+        var lyrics = await _lyrics.GetAsync(track.Artist, track.Title, duration, _lastMedia?.Album ?? track.Album, filePath);
         if (key != _lyricsKey) return;
 
         _currentLyrics = lyrics;

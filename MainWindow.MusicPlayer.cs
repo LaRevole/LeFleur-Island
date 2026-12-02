@@ -51,6 +51,7 @@ public partial class MainWindow
         _player.Failed += () => Dispatcher.BeginInvoke(MusicFailed);
         _player.ExtrasChanged += () => Dispatcher.BeginInvoke(RefreshMusicExtras);
         _media.OwnSeek = _player.Seek;
+        _media.OwnFileGet = () => _player.CurrentFile;
         _media.OwnRepeatGet = () => _player.Repeat;
         _media.OwnRepeatCycle = _player.CycleRepeat;
         _media.OwnShuffleGet = () => (_player.CanShuffle, _player.Shuffle);
@@ -559,15 +560,37 @@ public partial class MainWindow
     private async Task<bool> InvokeWebMusicActionAsync(string method)
     {
         var core = WebViewHelper.TryCore(_musicWeb);
-        if (core == null) return false;
+        if (core == null)
+        {
+            Log.Write($"music web action ({_musicSite?.Id ?? "?"}): {method} -> no WebView2 core");
+            return false;
+        }
         try
         {
             _musicPlayedAt = DateTime.Now;
             if (core.IsSuspended) core.Resume();
-            var res = await core.ExecuteScriptAsync($"Boolean(window.__islandMusic && window.__islandMusic.{method}())");
-            return string.Equals(res?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+            var res = await core.ExecuteScriptAsync(
+                $"(function(){{var ok=Boolean(window.__islandMusic&&window.__islandMusic.{method}());" +
+                $"return JSON.stringify({{ok:ok,info:(window.__islandMusic&&window.__islandMusic.lastInfo)||''}});}})()");
+            using var outer = System.Text.Json.JsonDocument.Parse(res);
+            var jsonText = outer.RootElement.ValueKind == System.Text.Json.JsonValueKind.String
+                ? outer.RootElement.GetString()
+                : res;
+            if (!string.IsNullOrEmpty(jsonText))
+            {
+                using var payload = System.Text.Json.JsonDocument.Parse(jsonText);
+                bool ok = payload.RootElement.TryGetProperty("ok", out var okEl) && okEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                string info = payload.RootElement.TryGetProperty("info", out var infoEl) ? infoEl.GetString() ?? "" : "";
+                Log.Write($"music web action ({_musicSite?.Id ?? "?"}): {method} -> ok={ok} | {info}");
+                return ok;
+            }
+            return false;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            Log.Write($"music web action ({_musicSite?.Id ?? "?"}): {method} -> {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>Trim/suspend silent hidden sites quickly, then close after idle to free memory.</summary>

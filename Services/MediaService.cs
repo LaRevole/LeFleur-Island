@@ -19,6 +19,9 @@ public sealed record MediaSnapshot(
     /// <summary>The album, when the player tells it (lyrics are found more exactly with it).</summary>
     public string Album { get; init; } = "";
 
+    /// <summary>Full local file path, when known (AIMP or built-in local player).</summary>
+    public string FilePath { get; init; } = "";
+
     public TimeSpan CurrentPosition
     {
         get
@@ -124,7 +127,11 @@ public sealed class MediaService : IDisposable
                 if (_useAimp && _aimp.Current is { HasTrack: true } aimp)
                 {
                     return new MediaSnapshot(aimp.Title, aimp.Artist, "AIMP", AimpRemote.AppId, aimp.Art,
-                        aimp.IsPlaying, aimp.Position, aimp.PositionUpdatedAt, aimp.Duration) { Album = aimp.Album };
+                        aimp.IsPlaying, aimp.Position, aimp.PositionUpdatedAt, aimp.Duration)
+                    {
+                        Album = aimp.Album,
+                        FilePath = aimp.FileName,
+                    };
                 }
                 if (_session == null)
                 {
@@ -133,7 +140,11 @@ public sealed class MediaService : IDisposable
                         : new MediaSnapshot(l.Title, l.Artist, L.T(l.App), l.App, null, l.Playing,
                             TimeSpan.Zero, default, TimeSpan.Zero);
                 }
-                return new MediaSnapshot(_title, _artist, _source, _appId, _art, _playing, _position, _positionAt, _duration) { Album = _album };
+                return new MediaSnapshot(_title, _artist, _source, _appId, _art, _playing, _position, _positionAt, _duration)
+                {
+                    Album = _album,
+                    FilePath = IsOwn(_appId) ? OwnFileGet?.Invoke() ?? "" : "",
+                };
             }
         }
     }
@@ -415,6 +426,7 @@ public sealed class MediaService : IDisposable
     private bool? _shuffle;
     private bool _canShuffle;
 
+    public Func<string?>? OwnFileGet { get; set; }
     public Func<Windows.Media.MediaPlaybackAutoRepeatMode>? OwnRepeatGet { get; set; }
     public Action? OwnRepeatCycle { get; set; }
     public Func<(bool CanShuffle, bool Shuffle)>? OwnShuffleGet { get; set; }

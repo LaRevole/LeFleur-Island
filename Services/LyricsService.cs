@@ -24,11 +24,21 @@ public sealed record LyricsCandidate(double Duration, bool Synced, bool Plain, b
 /// </summary>
 public sealed partial class LyricsService
 {
-    private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient SharedHttp = CreateClient();
+    private readonly HttpClient _http;
+    private readonly string _folder;
     private readonly Dictionary<string, Lyrics?> _cache = new();
     private DateTime _pauseUntil;
 
-    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DynamicIsland", "lyrics");
+    private static readonly string DefaultFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DynamicIsland", "lyrics");
+
+    public LyricsService() : this(DefaultFolder, SharedHttp) { }
+
+    internal LyricsService(string cacheFolder, HttpClient? http = null)
+    {
+        _folder = cacheFolder;
+        _http = http ?? SharedHttp;
+    }
 
     private static HttpClient CreateClient()
     {
@@ -39,20 +49,54 @@ public sealed partial class LyricsService
         return http;
     }
 
-    public async Task<Lyrics?> GetAsync(string artist, string title, TimeSpan duration, string album = "")
+    public async Task<Lyrics?> GetAsync(string artist, string title, TimeSpan duration, string album = "", string filePath = "")
     {
         (artist, title) = Clean(artist, title);
-        if (title.Length == 0) return null;
+        bool hasMeta = title.Length > 0;
+        bool hasFile = !string.IsNullOrWhiteSpace(filePath);
+        if (!hasMeta && !hasFile) return null;
 
-        var cacheKey = $"v2|{artist}\n{title}\n{Math.Round(duration.TotalSeconds / 2)}".ToLowerInvariant();
+        var cacheKey = hasMeta ? $"v2|{artist}\n{title}\n{Math.Round(duration.TotalSeconds / 2)}".ToLowerInvariant() : "";
 
-        // a time-synced result is final, but plain text of an older lookup is worth another try:
-        // it may now be found synced by a source added later (only not-found entries expire on disk)
+        // 1) Cache first: a time-synced result is final; plain text or a negative entry still allows a local track check.
         Lyrics? cachedLyrics = null;
-        if (_cache.TryGetValue(cacheKey, out var inMemory)) cachedLyrics = inMemory;
-        else if (FromDisk(cacheKey) is { } disk) { cachedLyrics = disk.Lyrics; _cache[cacheKey] = cachedLyrics; }
-        if (cachedLyrics is { Synced: true }) return cachedLyrics;
+        bool cacheNegativeHit = false;
+        if (hasMeta)
+        {
+            if (_cache.TryGetValue(cacheKey, out var inMemory))
+            {
+                cachedLyrics = inMemory;
+                cacheNegativeHit = inMemory == null;
+            }
+            else if (FromDisk(cacheKey) is { } disk)
+            {
+                cachedLyrics = disk.Lyrics;
+                cacheNegativeHit = disk.Hit && disk.Lyrics == null;
+                _cache[cacheKey] = cachedLyrics;
+            }
+            if (cachedLyrics is { Synced: true }) return cachedLyrics;
+        }
+
+        // 2) Embedded tags or sidecar .lrc from the track itself (time-synced only; plain text is skipped).
+        if (hasFile)
+        {
+            var fromTrack = await Task.Run(() => TrackLyrics.ReadSynced(filePath));
+            if (fromTrack is { Synced: true })
+            {
+                if (hasMeta)
+                {
+                    _cache[cacheKey] = fromTrack;
+                    ToDisk(cacheKey, fromTrack);
+                }
+                if (MusicWebExtras.Debug)
+                    Log.Write($"lyrics: track file ({Path.GetFileName(filePath)}): {fromTrack.Lines.Count} time-synced lines");
+                return fromTrack;
+            }
+        }
+
+        if (!hasMeta) return null;
         if (DateTime.Now < _pauseUntil) return cachedLyrics;   // asked to slow down: not now, not cached
+        if (cacheNegativeHit) return null;
 
         try
         {
@@ -201,7 +245,7 @@ public sealed partial class LyricsService
 
     private async Task<JsonDocument?> TryGetJsonAsync(string url)
     {
-        using var response = await Http.GetAsync(url);
+        using var response = await _http.GetAsync(url);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(60);
@@ -309,10 +353,10 @@ public sealed partial class LyricsService
 
     private sealed record Stored(bool Found, bool Synced, bool Instrumental, List<double> Times, List<string> Texts, DateTime At);
 
-    private static string FileFor(string key) =>
-        Path.Combine(Folder, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(key)))[..20] + ".json");
+    private string FileFor(string key) =>
+        Path.Combine(_folder, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(key)))[..20] + ".json");
 
-    private static (Lyrics? Lyrics, bool Hit)? FromDisk(string key)
+    private (Lyrics? Lyrics, bool Hit)? FromDisk(string key)
     {
         try
         {
@@ -327,11 +371,11 @@ public sealed partial class LyricsService
         catch (Exception e) { Log.Write("lyrics cache read: " + e.Message); return null; }
     }
 
-    private static void ToDisk(string key, Lyrics? l)
+    private void ToDisk(string key, Lyrics? l)
     {
         try
         {
-            Directory.CreateDirectory(Folder);
+            Directory.CreateDirectory(_folder);
             var s = new Stored(l != null, l?.Synced ?? false, l?.Instrumental ?? false,
                                l?.Lines.Select(x => x.Time.TotalMilliseconds).ToList() ?? [], l?.Lines.Select(x => x.Text).ToList() ?? [], DateTime.Now);
             var path = FileFor(key);

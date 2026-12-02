@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
@@ -33,6 +34,7 @@ public static class MusicWebExtras
     ];
 
     private static int _blockedLogged;
+    private static readonly ConditionalWeakTable<CoreWebView2, HashSet<string>> AttachedPerWebView = new();
 
     /// <summary>
     /// Blocks the service's ads at the network level: the ad file is never fetched, so the player has
@@ -70,14 +72,19 @@ public static class MusicWebExtras
     {
         try
         {
-            if (siteId is "vk" or "yandex")
+            var attached = AttachedPerWebView.GetOrCreateValue(core);
+
+            if (siteId is "vk" or "yandex" && attached.Add("__ads"))
                 BlockAds(core);
 
             core.Settings.IsWebMessageEnabled = true;
-            var bridge = Read("controls", ".js");
-            if (bridge.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+            if (attached.Add("__controls"))
+            {
+                var bridge = Read("controls", ".js");
+                if (bridge.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+            }
 
-            if (siteId == "vk" && Debug)
+            if (siteId == "vk" && Debug && attached.Add("__vk_log"))
             {
                 // the shim's reports go into log.txt, and every one is a disk write: only for diagnostics
                 core.WebMessageReceived += (_, e) =>
@@ -92,11 +99,14 @@ public static class MusicWebExtras
                 };
             }
 
-            var js = Read(siteId, ".js");
-            if (js.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(js);
+            if (attached.Add(siteId))
+            {
+                var js = Read(siteId, ".js");
+                if (js.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(js);
 
-            var css = Read(siteId, ".css");
-            if (css.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(CssInjector(css));
+                var css = Read(siteId, ".css");
+                if (css.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(CssInjector(css));
+            }
         }
         catch (Exception ex) { Log.Write($"music extras: {siteId}: {ex.GetType().Name}: {ex.Message}"); }
     }

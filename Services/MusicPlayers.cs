@@ -150,6 +150,7 @@ public sealed class AtollPlayer
 
     /// <summary>A radio station is on (its name is not a song: no lyrics).</summary>
     public bool Radio { get; private set; }
+    public string? CurrentFile { get; private set; }
     public bool Open => _player != null;
     public bool Playing => _player?.PlaybackSession.PlaybackState is MediaPlaybackState.Playing or MediaPlaybackState.Buffering or MediaPlaybackState.Opening;
     public bool CanShuffle => _list is { Items.Count: > 1 };
@@ -199,10 +200,18 @@ public sealed class AtollPlayer
     public void PlayFiles(IReadOnlyList<string> files, int index)
     {
         Close();
+        CurrentFile = files[index];
         var list = new MediaPlaybackList();
         foreach (var f in files) list.Items.Add(Item(new Uri(f), Path.GetFileNameWithoutExtension(f)));
         list.StartingItem = list.Items[index];
-        list.CurrentItemChanged += (sender, e) => { if (e.NewItem is { } item && sender.Items.IndexOf(item) is >= 0 and var i) _ = TagAsync(item, files[i]); };
+        list.CurrentItemChanged += (sender, e) =>
+        {
+            if (e.NewItem is { } item && sender.Items.IndexOf(item) is >= 0 and var i)
+            {
+                CurrentFile = files[i];
+                _ = TagAsync(item, files[i]);
+            }
+        };
         list.ItemFailed += (_, e) => Fail(e.Error.ErrorCode.ToString());
         list.ShuffleEnabled = _shuffle;
         _list = list;
@@ -228,6 +237,7 @@ public sealed class AtollPlayer
         var items = _list?.Items.ToList() ?? (p?.Source is MediaPlaybackItem one ? [one] : []);
         _player = null; _list = null;
         Radio = false;
+        CurrentFile = null;
         if (p == null) return;
         p.Source = null;
         p.Dispose();

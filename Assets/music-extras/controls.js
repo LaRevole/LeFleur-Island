@@ -60,21 +60,46 @@
         vk: {
             like: [
                 '[data-testid="audio-player-like-button"]',
-                '[class*="AudioPlayerBlock"] button[aria-label*="Добавить" i]',
-                '[class*="AudioPlayerBlock"] button[aria-label*="Удалить" i]',
+                '[data-testid*="AudioPlayer" i] [data-testid*="like" i]',
+                '[data-testid*="AudioPlayer" i] [data-testid*="add" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Добавить" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Удалить" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Нравится" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Убрать" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Добавлено" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Add" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Remove" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Like" i]',
                 '.audio_page_player_add',
-                '.top_audio_player_btn_add'
+                '.top_audio_player_btn_add',
+                '.audio_page_player button[aria-label*="Добавить" i]',
+                '.audio_page_player button[aria-label*="Удалить" i]',
+                '.audio_page_player [role="button"][aria-label*="Добавить" i]',
+                '.audio_page_player [role="button"][aria-label*="Удалить" i]'
             ],
             repeat: [
                 '[data-testid="audio-player-repeat-button"]',
+                '[data-testid*="AudioPlayer" i] [data-testid*="repeat" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Повтор" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Repeat" i]',
                 '.audio_page_player_btn_repeat',
-                'button[aria-label*="Повтор" i]'
+                '.top_audio_player_btn_repeat',
+                '.audio_page_player button[aria-label*="Повтор" i]',
+                '.audio_page_player [role="button"][aria-label*="Повтор" i]',
+                '[class*="audio_page_player" i] [class*="repeat" i]'
             ],
             shuffle: [
                 '[data-testid="audio-player-shuffle-button"]',
+                '[data-testid*="AudioPlayer" i] [data-testid*="shuffle" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Перемеш" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Случайн" i]',
+                '[class*="AudioPlayer" i] button[aria-label*="Shuffle" i]',
                 '.audio_page_player_btn_shuffle',
-                'button[aria-label*="Перемеш" i]',
-                'button[aria-label*="Случайн" i]'
+                '.top_audio_player_btn_shuffle',
+                '.audio_page_player button[aria-label*="Перемеш" i]',
+                '.audio_page_player button[aria-label*="Случайн" i]',
+                '.audio_page_player [role="button"][aria-label*="Перемеш" i]',
+                '[class*="audio_page_player" i] [class*="shuffle" i]'
             ]
         },
         ytmusic: {
@@ -137,47 +162,207 @@
         return Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true');
     }
 
+    function asClickable(el) {
+        if (!el) return null;
+        var tag = (el.tagName || '').toUpperCase();
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || el.getAttribute('role') === 'button') return el;
+        try {
+            var inside = el.querySelector && el.querySelector('button, [role="button"], a');
+            if (inside) return inside;
+            var up = el.closest && el.closest('button, [role="button"], a');
+            if (up) return up;
+        } catch (e) {}
+        return el;
+    }
+
+    function isInTrackRow(el) {
+        try {
+            return Boolean(el && el.closest && el.closest('.audio_row, [data-audio], [class*="AudioRow" i], [class*="TrackRow" i]'));
+        } catch (e) { return false; }
+    }
+
+    function labelOf(el) {
+        if (!el) return '';
+        var parts = [
+            el.getAttribute('aria-label') || '',
+            el.getAttribute('title') || '',
+            el.getAttribute('data-tooltip-text') || ''
+        ];
+        try {
+            var hidden = el.querySelectorAll('.blind_label, .vkuiVisuallyHidden, [class*="VisuallyHidden" i]');
+            for (var i = 0; i < hidden.length; i++) parts.push(hidden[i].textContent || '');
+        } catch (e) {}
+        return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
     function isDislikeElement(el) {
         var tid = (el.getAttribute('data-test-id') || el.getAttribute('data-testid') || '').toLowerCase();
         var cls = (el.className || '').toString().toLowerCase();
-        var lbl = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).toLowerCase();
+        var lbl = labelOf(el);
         return tid.indexOf('dislike') >= 0 || cls.indexOf('dislike') >= 0 ||
             lbl.indexOf('dislike') >= 0 || lbl.indexOf('не нравится') >= 0 || lbl.indexOf('дизлайк') >= 0;
     }
 
-    function findButtonBySvgHint(site, kind) {
-        if (site !== 'yandex' || (kind !== 'shuffle' && kind !== 'repeat')) return null;
+    function vkButtonMatches(btn, kind) {
+        var tid = (btn.getAttribute('data-testid') || btn.getAttribute('data-test-id') || '').toLowerCase();
+        var cls = (typeof btn.className === 'string' ? btn.className : '').toLowerCase();
+        var lbl = labelOf(btn);
+
+        var iconText = '';
         try {
-            var scope = document.querySelector('[class*="PlayerBar" i]') || document;
-            var uses = scope.querySelectorAll('button use');
-            for (var i = 0; i < uses.length; i++) {
-                var href = (uses[i].getAttribute('xlink:href') || uses[i].getAttribute('href') || '').toLowerCase();
-                if (href.indexOf(kind) >= 0) {
-                    var b = uses[i].closest('button');
-                    if (b) return b;
+            var icons = btn.querySelectorAll('svg, use');
+            for (var k = 0; k < icons.length; k++) {
+                var ic = icons[k];
+                var icCls = (typeof ic.className === 'string' ? ic.className : (ic.className && ic.className.baseVal) || '').toLowerCase();
+                var icHref = (ic.getAttribute('xlink:href') || ic.getAttribute('href') || '').toLowerCase();
+                iconText += ' ' + icCls + ' ' + icHref;
+            }
+        } catch (e) {}
+
+        var meta = tid + ' ' + cls + ' ' + lbl + ' ' + iconText;
+        if (meta.indexOf('playlist') >= 0 || meta.indexOf('плейлист') >= 0 ||
+            meta.indexOf('queue') >= 0 || meta.indexOf('очеред') >= 0 ||
+            meta.indexOf('volume') >= 0 || meta.indexOf('mute') >= 0 ||
+            meta.indexOf('close') >= 0 || meta.indexOf('закрыт') >= 0 ||
+            meta.indexOf('share') >= 0 || meta.indexOf('поделит') >= 0 ||
+            meta.indexOf('more') >= 0 || meta.indexOf('menu') >= 0 ||
+            meta.indexOf('текст') >= 0 || meta.indexOf('lyrics') >= 0) return false;
+
+        if (kind === 'repeat') return meta.indexOf('repeat') >= 0 || lbl.indexOf('повтор') >= 0;
+        if (kind === 'shuffle') return meta.indexOf('shuffle') >= 0 || lbl.indexOf('перемеш') >= 0 || lbl.indexOf('случайн') >= 0;
+        if (kind === 'like') {
+            if (isDislikeElement(btn)) return false;
+            return tid.indexOf('like') >= 0 || tid.indexOf('favorite') >= 0 || tid.indexOf('add') >= 0 ||
+                cls.indexOf('player_add') >= 0 || cls.indexOf('btn_add') >= 0 ||
+                iconText.indexOf('like') >= 0 || iconText.indexOf('heart') >= 0 ||
+                iconText.indexOf('vkuiicon--add') >= 0 || iconText.indexOf('vkuiicon--done') >= 0 ||
+                iconText.indexOf('vkuiicon--check') >= 0 || iconText.indexOf('vkuiicon--favorite') >= 0 ||
+                lbl.indexOf('нравит') >= 0 || lbl.indexOf('добав') >= 0 || lbl.indexOf('удалит') >= 0 ||
+                lbl.indexOf('убрат') >= 0 || lbl.indexOf('мои аудио') >= 0 || lbl.indexOf('моей музык') >= 0 ||
+                lbl.indexOf('избранн') >= 0;
+        }
+        return false;
+    }
+
+    function findVkToolbarContainer() {
+        try {
+            var all = document.querySelectorAll('button, [role="button"]');
+            for (var i = 0; i < all.length; i++) {
+                var b = all[i];
+                if (!b || isInTrackRow(b)) continue;
+                var lbl = labelOf(b);
+                var iconHtml = '';
+                try { iconHtml = b.innerHTML.toLowerCase(); } catch (e) {}
+                var isNavCtrl = /(следующ|предыдущ|пауза|воспр|next|prev|skip_next|skip_prev|pause_)/i.test(lbl + ' ' + iconHtml);
+                if (!isNavCtrl) continue;
+                var cur = b.parentElement;
+                for (var depth = 0; depth < 5 && cur && cur !== document.body; depth++) {
+                    var cnt = cur.querySelectorAll('button, [role="button"]').length;
+                    if (cnt >= 4 && cnt <= 18 && !isInTrackRow(cur)) return cur;
+                    cur = cur.parentElement;
                 }
             }
         } catch (e) {}
         return null;
     }
 
+    function pickBestFromButtons(btns, kind, isVk) {
+        var enabledFallback = null;
+        for (var i = 0; i < btns.length; i++) {
+            var btn = asClickable(btns[i]);
+            if (!btn || (isVk && isInTrackRow(btn))) continue;
+            if (!vkButtonMatches(btn, kind)) continue;
+            var vis = btn.offsetParent !== null || btn.getClientRects().length > 0;
+            if (vis && !isDisabled(btn)) return btn;
+            if (!isDisabled(btn) && !enabledFallback) enabledFallback = btn;
+        }
+        return enabledFallback;
+    }
+
+    function findVkPlayerButton(kind) {
+        try {
+            var scopes = document.querySelectorAll(
+                '.audio_page_player, .top_audio_player, [data-testid*="AudioPlayer" i], [class*="AudioPlayer" i], [class*="StickyPlayer" i], [class*="Playback" i], [class*="PlayerBar" i]'
+            );
+            var enabledFallback = null;
+            for (var s = 0; s < scopes.length; s++) {
+                if (isInTrackRow(scopes[s])) continue;
+                var matched = pickBestFromButtons(scopes[s].querySelectorAll('button, [role="button"], .audio_page_player_ctrl'), kind, true);
+                if (matched) {
+                    var vis = matched.offsetParent !== null || matched.getClientRects().length > 0;
+                    if (vis && !isDisabled(matched)) return matched;
+                    if (!enabledFallback) enabledFallback = matched;
+                }
+            }
+            if (enabledFallback) return enabledFallback;
+
+            var toolbar = findVkToolbarContainer();
+            if (toolbar) {
+                var fromToolbar = pickBestFromButtons(toolbar.querySelectorAll('button, [role="button"]'), kind, true);
+                if (fromToolbar) return fromToolbar;
+            }
+
+            // Global fallback for hashed CSS module toolbars: strict VK player phrases only (skip track rows).
+            var allBtns = document.querySelectorAll('button, [role="button"]');
+            for (var i = 0; i < allBtns.length; i++) {
+                var btn = asClickable(allBtns[i]);
+                if (!btn || isInTrackRow(btn) || isDisabled(btn)) continue;
+                var lbl = labelOf(btn);
+                var html = '';
+                try { html = (btn.innerHTML || '').toLowerCase(); } catch (e) {}
+                var ok = false;
+                if (kind === 'repeat') ok = lbl.indexOf('повтор') >= 0 || lbl.indexOf('repeat') >= 0 || html.indexOf('repeat') >= 0;
+                else if (kind === 'shuffle') ok = lbl.indexOf('перемеш') >= 0 || lbl.indexOf('случайн') >= 0 || lbl.indexOf('shuffle') >= 0 || html.indexOf('shuffle') >= 0;
+                else if (kind === 'like' && !isDislikeElement(btn))
+                    ok = lbl.indexOf('нравится') >= 0 || lbl.indexOf('мои аудио') >= 0 || lbl.indexOf('моей музык') >= 0 || lbl.indexOf('избранн') >= 0;
+                if (ok) return btn;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function findButtonBySvgHint(site, kind) {
+        if (site === 'yandex' && (kind === 'shuffle' || kind === 'repeat')) {
+            try {
+                var scope = document.querySelector('[class*="PlayerBar" i]') || document;
+                var uses = scope.querySelectorAll('button use');
+                for (var i = 0; i < uses.length; i++) {
+                    var href = (uses[i].getAttribute('xlink:href') || uses[i].getAttribute('href') || '').toLowerCase();
+                    if (href.indexOf(kind) >= 0) {
+                        var b = uses[i].closest('button');
+                        if (b) return b;
+                    }
+                }
+            } catch (e) {}
+            return null;
+        }
+        if (site === 'vk') return findVkPlayerButton(kind);
+        return null;
+    }
+
     function findBtn(kind) {
         var site = detectSite();
         var list = (SELECTORS[site] && SELECTORS[site][kind]) || [];
-        var fallback = null;
+        var hiddenEnabled = null;
+        var visibleFallback = null;
+        var anyFallback = null;
         for (var i = 0; i < list.length; i++) {
             var els;
             try { els = document.querySelectorAll(list[i]); } catch (e) { continue; }
             for (var j = 0; j < els.length; j++) {
-                var el = els[j];
+                var el = asClickable(els[j]);
                 if (!el) continue;
+                if (site === 'vk' && isInTrackRow(el)) continue;
                 if (kind === 'like' && isDislikeElement(el)) continue;
                 var visible = el.offsetParent !== null || el.getClientRects().length > 0;
-                if (visible && !isDisabled(el)) return el;
-                if (!fallback) fallback = el;
+                var disabled = isDisabled(el);
+                if (visible && !disabled) return el;
+                if (!disabled && !hiddenEnabled) hiddenEnabled = el;
+                if (visible && !visibleFallback) visibleFallback = el;
+                if (!anyFallback) anyFallback = el;
             }
         }
-        return fallback || findButtonBySvgHint(site, kind);
+        return findButtonBySvgHint(site, kind) || hiddenEnabled || visibleFallback || anyFallback;
     }
 
     function hasFilledLikeVisual(el) {
@@ -187,8 +372,34 @@
                 var n = nodes[i];
                 var cls = (typeof n.className === 'string' ? n.className : (n.className && n.className.baseVal) || '').toLowerCase();
                 if (cls.indexOf('liked') >= 0 && cls.indexOf('unliked') < 0) return true;
+                if (cls.indexOf('vkuiicon--done') >= 0 || cls.indexOf('vkuiicon--check') >= 0) return true;
+                if ((cls.indexOf('vkuiicon--like_') >= 0 || cls.indexOf('vkuiicon--favorite_') >= 0) && cls.indexOf('outline') < 0) return true;
                 var href = (n.getAttribute('xlink:href') || n.getAttribute('href') || '').toLowerCase();
-                if (href.indexOf('liked') >= 0 || href.indexOf('heart_filled') >= 0 || href.indexOf('like_filled') >= 0) return true;
+                if (href.indexOf('liked') >= 0 || href.indexOf('heart_filled') >= 0 || href.indexOf('like_filled') >= 0 ||
+                    href.indexOf('done_') >= 0 || href.indexOf('check_') >= 0) return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function rgbChroma(colorStr) {
+        if (!colorStr) return 0;
+        var m = colorStr.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+        if (!m) return 0;
+        if (m[4] !== undefined && parseFloat(m[4]) < 0.1) return 0;
+        var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+        return Math.max(r, g, b) - Math.min(r, g, b);
+    }
+
+    function hasVkAccentVisual(el) {
+        try {
+            if (typeof getComputedStyle !== 'function') return false;
+            var targets = [el];
+            var svg = el.querySelector && el.querySelector('svg, path');
+            if (svg) targets.push(svg);
+            for (var i = 0; i < targets.length; i++) {
+                var st = getComputedStyle(targets[i]);
+                if (rgbChroma(st.color) >= 55 || rgbChroma(st.fill) >= 55) return true;
             }
         } catch (e) {}
         return false;
@@ -203,50 +414,79 @@
         if (checked === 'true' || checked === 'mixed') return true;
         if (checked === 'false') return false;
         var cls = (el.className || '').toString().toLowerCase();
-        var lbl = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).toLowerCase();
-        if (el.getAttribute('data-active') === 'true' || el.getAttribute('data-liked') === 'true') return true;
-        if (cls.indexOf('active') >= 0 || cls.indexOf('selected') >= 0 ||
+        var lbl = labelOf(el);
+        if (el.getAttribute('data-active') === 'true' || el.getAttribute('data-liked') === 'true' || el.getAttribute('data-selected') === 'true') return true;
+        if (cls.indexOf('active') >= 0 || cls.indexOf('selected') >= 0 || cls.indexOf('--pressed') >= 0 ||
             (cls.indexOf('liked') >= 0 && cls.indexOf('unliked') < 0) ||
+            /(?:^|[\s_-])added(?:$|[\s_-])/.test(cls) ||
             cls.indexOf('_on') >= 0 || cls.indexOf('m-shuffling') >= 0 || cls.indexOf('m-all') >= 0 || cls.indexOf('m-one') >= 0 ||
             cls.indexOf('audio_page_player_btn_enabled') >= 0 || cls.indexOf('d-like_on') >= 0) return true;
+        try {
+            if (el.querySelector('[class*="--active" i], [class*="_active" i], [class*="btn_enabled" i]')) return true;
+        } catch (e) {}
         if (lbl.indexOf('убрать') >= 0 || lbl.indexOf('удалить') >= 0 || lbl.indexOf('снять') >= 0 ||
-            lbl.indexOf('remove') >= 0 || lbl.indexOf('отключить') >= 0 || lbl.indexOf('disable') >= 0 ||
+            lbl.indexOf('добавлено') >= 0 || lbl.indexOf('не повторять') >= 0 || lbl.indexOf('не перемеш') >= 0 ||
+            lbl.indexOf('remove') >= 0 || lbl.indexOf('delete') >= 0 || lbl.indexOf('отключить') >= 0 || lbl.indexOf('disable') >= 0 ||
             lbl.indexOf('выключить') >= 0 || lbl.indexOf('unfavorite') >= 0 || lbl.indexOf('unlike') >= 0) return true;
         if (kind === 'like' && hasFilledLikeVisual(el)) return true;
+        if (detectSite() === 'vk' && hasVkAccentVisual(el)) return true;
         return false;
     }
 
     function readRepeat(el) {
         if (!el || isDisabled(el)) return null;
+        var site = detectSite();
         var cls = (el.className || '').toString().toLowerCase();
         var tid = (el.getAttribute('data-test-id') || el.getAttribute('data-testid') || '').toLowerCase();
-        var lbl = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).toLowerCase();
+        var lbl = labelOf(el);
         var checked = el.getAttribute('aria-checked');
         var pressed = el.getAttribute('aria-pressed');
-        var useEl = el.querySelector('use');
+        var useEl = el.querySelector('use, svg');
         var href = useEl ? (useEl.getAttribute('xlink:href') || useEl.getAttribute('href') || '').toLowerCase() : '';
+        var svgCls = useEl ? (typeof useEl.className === 'string' ? useEl.className : (useEl.className && useEl.className.baseVal) || '').toLowerCase() : '';
         if (tid === 'repeat_button_one' || checked === 'mixed' || cls.indexOf('m-one') >= 0 ||
             cls.indexOf('_one') >= 0 || cls.indexOf('--one') >= 0 || cls.indexOf('repeat-one') >= 0 ||
-            cls.indexOf('repeatone') >= 0 || href.indexOf('repeat_one') >= 0 || href.indexOf('repeatone') >= 0) return 'track';
+            cls.indexOf('repeatone') >= 0 || href.indexOf('repeat_one') >= 0 || href.indexOf('repeatone') >= 0 ||
+            svgCls.indexOf('repeat_1') >= 0 || svgCls.indexOf('repeat-one') >= 0) return 'track';
         if (cls.indexOf('active') >= 0 && (lbl.indexOf('один') >= 0 || lbl.indexOf('трек') >= 0 || lbl.indexOf('one') >= 0 || lbl.indexOf(' 1') >= 0)) return 'track';
         if ((pressed === 'true' || el.getAttribute('data-repeat') === 'one') &&
             (lbl.indexOf('один') >= 0 || lbl.indexOf('трек') >= 0 || lbl.indexOf('one') >= 0)) return 'track';
         var on = readActive(el, 'repeat');
-        return on ? 'list' : 'none';
+        if (!on) return 'none';
+        if (site === 'vk' && (cls.indexOf('audio_page_player_btn_repeat') >= 0 || cls.indexOf('top_audio_player_btn_repeat') >= 0 ||
+            lbl.indexOf('текущ') >= 0 || lbl.indexOf('композиц') >= 0 || lbl.indexOf('трек') >= 0 || lbl.indexOf('эту') >= 0)) return 'track';
+        return 'list';
     }
 
     var lastJson = '';
     function sync(force) {
         try {
+            var site = detectSite();
             var likeBtn = findBtn('like');
             var repeatBtn = findBtn('repeat');
             var shuffleBtn = findBtn('shuffle');
+            var liked = readActive(likeBtn, 'like');
+            var repeat = readRepeat(repeatBtn);
+            var shuffle = readActive(shuffleBtn, 'shuffle');
+
+            if (site === 'vk' && window.__islandVkBridge) {
+                var vk = window.__islandVkBridge;
+                var br = vk.getRepeat ? vk.getRepeat() : null;
+                if (br !== null && (repeat === null || (repeat === 'none' && br !== 'none'))) repeat = br;
+
+                var bs = vk.getShuffle ? vk.getShuffle() : null;
+                if (bs !== null && (shuffle === null || (shuffle === false && bs === true))) shuffle = bs;
+
+                var bl = vk.getLiked ? vk.getLiked() : null;
+                if (bl !== null && (liked === null || (liked === false && bl === true))) liked = bl;
+            }
+
             var payload = {
                 type: 'music-controls',
-                site: detectSite(),
-                liked: readActive(likeBtn, 'like'),
-                repeat: readRepeat(repeatBtn),
-                shuffle: readActive(shuffleBtn, 'shuffle')
+                site: site,
+                liked: liked,
+                repeat: repeat,
+                shuffle: shuffle
             };
             var json = JSON.stringify(payload);
             if (force || json !== lastJson) {
@@ -258,16 +498,61 @@
         } catch (e) { return null; }
     }
 
+    function describeEl(el) {
+        if (!el) return 'null';
+        var tag = el.tagName || '?';
+        var cls = (typeof el.className === 'string' ? el.className : '').trim().slice(0, 60);
+        var lbl = labelOf(el).slice(0, 40);
+        var tid = (el.getAttribute('data-testid') || el.getAttribute('data-test-id') || '').slice(0, 40);
+        return tag + (tid ? '[testid=' + tid + ']' : '') + (cls ? '.' + cls.replace(/\s+/g, '.') : '') + (lbl ? '(' + lbl + ')' : '');
+    }
+
+    function clickEl(el) {
+        var target = asClickable(el);
+        if (!target || isDisabled(target)) return false;
+        try {
+            var rect = target.getBoundingClientRect ? target.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+            var cx = rect.left + rect.width / 2;
+            var cy = rect.top + rect.height / 2;
+            var opts = { bubbles: true, cancelable: true, view: window, button: 0, buttons: 1, clientX: cx, clientY: cy };
+            if (typeof PointerEvent === 'function')
+                target.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'mouse' }, opts)));
+            target.dispatchEvent(new MouseEvent('mousedown', opts));
+            if (typeof PointerEvent === 'function')
+                target.dispatchEvent(new PointerEvent('pointerup', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'mouse' }, opts)));
+            target.dispatchEvent(new MouseEvent('mouseup', opts));
+        } catch (e) {}
+        if (typeof target.click === 'function') target.click();
+        else target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+        return true;
+    }
+
     function clickKind(kind) {
+        var site = detectSite();
         var btn = findBtn(kind);
-        if (!btn || isDisabled(btn)) return false;
-        btn.click();
+        var acted = false;
+        var via = 'none';
+        if (btn && !isDisabled(btn)) {
+            acted = clickEl(btn);
+            via = 'dom:' + describeEl(btn);
+        } else if (site === 'vk' && window.__islandVkBridge) {
+            var vk = window.__islandVkBridge;
+            if (kind === 'repeat' && vk.cycleRepeat) { acted = !!vk.cycleRepeat(); via = 'vkBridge:repeat'; }
+            else if (kind === 'shuffle' && vk.toggleShuffle) { acted = !!vk.toggleShuffle(); via = 'vkBridge:shuffle'; }
+        }
+        var extra = '';
+        if (site === 'vk' && window.__islandVkBridge && window.__islandVkBridge.inspect)
+            extra = ' | ' + window.__islandVkBridge.inspect();
+        window.__islandMusic.lastInfo = 'site=' + site + ', kind=' + kind + ', via=' + via + ', acted=' + acted + extra;
+        if (!acted) return false;
         setTimeout(function () { sync(true); }, 120);
         setTimeout(function () { sync(true); }, 450);
         return true;
     }
 
     window.__islandMusic = {
+        lastInfo: '',
+        findVkToolbar: findVkToolbarContainer,
         sync: sync,
         toggleLike: function () { return clickKind('like'); },
         cycleRepeat: function () { return clickKind('repeat'); },

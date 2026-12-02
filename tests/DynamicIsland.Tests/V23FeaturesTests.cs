@@ -182,5 +182,14 @@ public class V23FeaturesTests
         Assert.Contains("toggleLike", controlsScript);
         Assert.Contains("isDislikeElement", controlsScript);
         Assert.Contains("LIKE_BUTTON", controlsScript);
+        Assert.Contains("__islandVkBridge", controlsScript);
+        Assert.Contains("vkuiicon--done", controlsScript);
+        Assert.Contains("audio_page_player_btn_repeat", controlsScript);
+
+        var vkScript = MusicWebExtras.Read("vk", ".js");
+        Assert.Contains("__islandVkBridge", vkScript);
+        Assert.Contains("toggleRepeatCurrentAudio", vkScript);
+        Assert.Contains("toggleShuffle", vkScript);
+        Assert.Contains("syncControlsSoon", vkScript);
     }
 }

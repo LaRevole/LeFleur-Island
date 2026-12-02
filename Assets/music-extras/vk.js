@@ -144,13 +144,22 @@
     }
 
     // ---------------- catching the player instance ----------------
+    function syncControlsSoon() {
+        try {
+            setTimeout(function () { try { window.__islandMusic && window.__islandMusic.sync(true); } catch (e) {} }, 90);
+            setTimeout(function () { try { window.__islandMusic && window.__islandMusic.sync(true); } catch (e) {} }, 400);
+        } catch (e) {}
+    }
+
     function wrap(proto, name, refresh) {
         var orig = proto[name];
         if (typeof orig !== 'function' || orig.__vki) return 0;
         var wrapper = function () {
             player = this;
-            if (refresh) { try { update(); } catch (e) {} }
-            return orig.apply(this, arguments);
+            var out = orig.apply(this, arguments);
+            if (refresh === 'controls') syncControlsSoon();
+            else if (refresh) { try { update(); } catch (e) {} }
+            return out;
         };
         wrapper.__vki = true;
         proto[name] = wrapper;
@@ -163,6 +172,9 @@
         ['play', 'playAudio', 'playAudioItem', 'playList', 'playPlaylist', 'toggleAudio',
          'toggleCurrentAudioRow', 'resume', 'pause', 'playNext', 'playPrev', 'seek', 'seekToTime',
          'setCurrentAudio'].forEach(function (n) { wrap(proto, n, true); });
+        ['toggleRepeatCurrentAudio', 'setRepeatCurrentAudio', 'toggleRepeatAll', 'setRepeatAll',
+         'setRepeatState', 'setRepeat', 'toggleShuffle', 'setShuffle', 'addAudio', 'deleteAudio']
+            .forEach(function (n) { wrap(proto, n, 'controls'); });
         // getters: only catch `this`, otherwise update() recurses into itself
         ['getCurrentAudio', 'getCurrentAudioData', 'isPlaying', 'updateCurrentPlaying']
             .forEach(function (n) { wrap(proto, n, false); });
@@ -171,13 +183,143 @@
         return 1;
     }
 
+    window.__islandVkBridge = {
+        getRepeat: function () {
+            if (!player) return null;
+            try {
+                if (typeof player.isRepeatCurrentAudio === 'function' && player.isRepeatCurrentAudio())
+                    return 'track';
+                if (typeof player.isRepeatAll === 'function' && player.isRepeatAll())
+                    return 'list';
+                if (typeof player.isRepeat === 'function' && player.isRepeat())
+                    return 'track';
+                if (typeof player.isRepeatCurrentAudio === 'function' || typeof player.isRepeatAll === 'function')
+                    return 'none';
+            } catch (e) {}
+            return null;
+        },
+        cycleRepeat: function () {
+            if (!player) return false;
+            try {
+                if (typeof player.toggleRepeatCurrentAudio === 'function') { player.toggleRepeatCurrentAudio(); return true; }
+                if (typeof player.toggleRepeat === 'function') { player.toggleRepeat(); return true; }
+                if (typeof player.setRepeatCurrentAudio === 'function') {
+                    var cur = typeof player.isRepeatCurrentAudio === 'function' ? !!player.isRepeatCurrentAudio() : false;
+                    player.setRepeatCurrentAudio(!cur);
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        },
+        getShuffle: function () {
+            if (!player) return null;
+            try {
+                if (typeof player.isShuffle === 'function') return !!player.isShuffle();
+                if (typeof player.isShuffled === 'function') return !!player.isShuffled();
+                if (typeof player.getShuffle === 'function') return !!player.getShuffle();
+                var keys = Object.getOwnPropertyNames(player);
+                for (var i = 0; i < keys.length; i++) {
+                    if (/shuffle/i.test(keys[i]) && typeof player[keys[i]] === 'boolean')
+                        return player[keys[i]];
+                }
+            } catch (e) {}
+            return null;
+        },
+        toggleShuffle: function () {
+            if (!player) return false;
+            try {
+                if (typeof player.toggleShuffle === 'function') { player.toggleShuffle(); return true; }
+                if (typeof player.setShuffle === 'function') {
+                    var cur = typeof player.isShuffle === 'function' ? !!player.isShuffle() : false;
+                    player.setShuffle(!cur);
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        },
+        getLiked: function () {
+            try {
+                var t = track();
+                var a = t && t.raw;
+                if (a && !Array.isArray(a)) {
+                    if (typeof a.isAdded === 'boolean') return a.isAdded;
+                    if (typeof a.added === 'boolean') return a.added;
+                    if (typeof a.isLiked === 'boolean') return a.isLiked;
+                }
+                if (player && typeof player.getCurrentFaveStatus === 'function') {
+                    var f = player.getCurrentFaveStatus();
+                    if (typeof f === 'boolean') return f;
+                    if (f && typeof f.isAdded === 'boolean') return f.isAdded;
+                    if (f && typeof f.isFaved === 'boolean') return f.isFaved;
+                }
+            } catch (e) {}
+            return null;
+        },
+        inspect: function () {
+            if (!player) findPlayer();
+            var methods = [];
+            var props = [];
+            try {
+                if (player) {
+                    Object.getOwnPropertyNames(player).forEach(function (k) {
+                        if (/shuffle|repeat|fave|like|add/i.test(k) && typeof player[k] !== 'function')
+                            props.push(k + '=' + String(player[k]));
+                    });
+                    var seen = {};
+                    var cur = player;
+                    for (var depth = 0; cur && cur !== Object.prototype && depth < 3; depth++) {
+                        Object.getOwnPropertyNames(cur).forEach(function (k) {
+                            if (!seen[k] && /repeat|shuffle|loop|like|fav|addaudio|deleteaudio|mode|queue/i.test(k) && typeof player[k] === 'function') {
+                                seen[k] = true;
+                                methods.push(k);
+                            }
+                        });
+                        cur = Object.getPrototypeOf(cur);
+                    }
+                }
+            } catch (e) {}
+            var btns = [];
+            try {
+                var toolbar = window.__islandMusic && window.__islandMusic.findVkToolbar && window.__islandMusic.findVkToolbar();
+                var els = toolbar
+                    ? toolbar.querySelectorAll('button, [role="button"]')
+                    : document.querySelectorAll('.audio_page_player button, .audio_page_player [role="button"], .top_audio_player button, [class*="AudioPlayer" i] button, [data-testid*="AudioPlayer" i] button');
+                if (!els || els.length === 0)
+                    els = document.querySelectorAll('button[aria-label], button[title], [role="button"][aria-label], button svg.vkuiIcon');
+                for (var i = 0; i < els.length && btns.length < 15; i++) {
+                    var b = els[i].closest ? (els[i].closest('button, [role="button"]') || els[i]) : els[i];
+                    var lbl = (b.getAttribute('aria-label') || b.getAttribute('title') || b.getAttribute('data-testid') || '').trim();
+                    if (!lbl) {
+                        var h = b.querySelector && b.querySelector('.blind_label, .vkuiVisuallyHidden');
+                        if (h) lbl = (h.textContent || '').trim();
+                    }
+                    var cls = (typeof b.className === 'string' ? b.className : '').trim().split(/\s+/)[0] || '';
+                    var cs = '';
+                    try {
+                        var st = getComputedStyle(b);
+                        var svg = b.querySelector && b.querySelector('svg');
+                        var sst = svg ? getComputedStyle(svg) : null;
+                        cs = '{c:' + st.color + (sst ? ',sc:' + sst.color + ',sf:' + sst.fill : '') + '}';
+                    } catch (e) {}
+                    btns.push((lbl || cls || b.tagName) + cs);
+                }
+            } catch (e) {}
+            return 'url=' + location.pathname + ', player=' + (player ? 'yes' : 'no') +
+                ', rep=' + (this.getRepeat && this.getRepeat()) +
+                ', shuf=' + (this.getShuffle && this.getShuffle()) +
+                ', like=' + (this.getLiked && this.getLiked()) +
+                (props.length ? ', props=[' + props.join(',') + ']' : '') +
+                ', methods=[' + methods.slice(0, 15).join(',') + '], btns=[' + btns.join('; ') + ']';
+        }
+    };
+
     function findPlayer() {
-        if (window.AudioPlayer && window.AudioPlayer.prototype) { grab(window.AudioPlayer.prototype); return true; }
-        if (typeof window.getAudioPlayer === 'function') {
+        if (window.AudioPlayer && window.AudioPlayer.prototype) { grab(window.AudioPlayer.prototype); }
+        if (!player && typeof window.getAudioPlayer === 'function') {
             try { player = window.getAudioPlayer(); } catch (e) {}
             if (player) { log('legacy getAudioPlayer'); return true; }
         }
-        return false;
+        return hooked;
     }
 
     // ---------------- the track's metadata ----------------
@@ -492,6 +634,7 @@
                        ' | ads: ' + JSON.stringify((t.raw && t.raw.ads) || null) +
                        ' | dtoArtwork: ' + JSON.stringify(t.raw && t.raw.artwork || null));
             } catch (e) {}
+            syncControlsSoon();
         }
 
         navigator.mediaSession.playbackState = playing() ? 'playing' : 'paused';
