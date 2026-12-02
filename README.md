@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.3.1 update](#fork-additions-231)
+- [Fork additions & v2.3.3 update](#fork-additions-233)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,29 +45,33 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-231"></a>
-## Fork additions & v2.3.1 update
+<a id="fork-additions-233"></a>
+## Fork additions & v2.3.3 update
 
-Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (`v2.2.0` — edges, side/taskbar placement, tab wheel) and maintained at [LaRevole/dynamic-island-windows](https://github.com/LaRevole/dynamic-island-windows) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
+Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.3.0` — New Year mood, garland, snowfall, 6 widget sizes, Folder widget, per-widget look, live wallpaper glass, reliable alarms & 9-tab Settings) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.3.1 highlights:**
+- 🏝️ **LeFleur Island v2.3.3 highlights (v2.3.1 – v2.3.3):**
+  - **Upstream v2.3.0 Sync Fork:** integrated Atoll `v2.3.0` features while preserving all **LeFleur Island** themes, hotkeys, widgets toggle, and UI priority.
+  - **Local synced track lyrics ([Services/TrackLyrics.cs](Services/TrackLyrics.cs)):** reads time-synced lyrics from sidecar `.lrc` files and embedded MP3/ID3v2 (`USLT`, `TXXX`, `SYLT`), FLAC, OGG/Opus, and M4A/MP4 tags for AIMP and built-in local playback before falling back to online search.
+  - **Mouse wheel tab switching toggle:** added an explicit **Switch tabs with mouse wheel** switch in *Settings → Behavior* (keeping scrolling inside lists, sliders, WebView2, and equaliser controls intact).
+  - **Event-driven mute & full player controls (`v2.3.2`):** replaced 250 ms COM polling with WASAPI event notifications (`AudioService`), added `ShuffleButton` + 2-way **Favorite / Repeat / Shuffle** sync across AIMP, local playlists, SMTC, Yandex Browser, and all 8 built-in web players (`Assets/music-extras/controls.js`), plus UIPI administrator-window detection for selected-text translation and hotkey/WebView2 diagnostics in *Settings → Check*.
   - **VK Music built-in source (PR #22):** `https://vk.com/audio` in the Music tab with a MediaSession shim (`Assets/music-extras/vk.js`), ad blocking, NetEase synced lyrics fallback and plain-text karaoke pacing.
-  - **Click-only opening mode:** explicit **On hover / Click only** selector in Settings → Behavior.
+  - **Click-only opening mode:** explicit **On hover / Click only** selector in *Settings → Behavior*.
   - **Tile click → full player:** clicking the Home Music tile or mini-bar above a site hides the embedded website and opens the full player with cover art and lyrics while playback continues.
   - **Invulnerability mode (`Ctrl+Alt+G`, configurable):** drops opacity to 80% and makes the island and all floating popups click-through (`WS_EX_TRANSPARENT`) while remaining visible.
-  - **Performance & stability optimizations:** frozen brush caching, reused collections in 250 ms loops, background `PrivacyMonitor` polling, no Lite-mode blur reveal animations, safer tab-swipe capture handling and WebView2 crash guards.
-  - **Desktop widgets toggle & Music sources order:** enable/disable desktop widgets in Settings → Behavior, reorder or hide/restore music sources in Settings → Interface, configure mic-mute (`Ctrl+Alt+M` / `Ctrl+Shift+M` backup) and global all-output sound mute (`Ctrl+Alt+U` / `Ctrl+Shift+U` backup) shortcuts, and use fixed `Ctrl+Alt+Y` translation capture.
-- 🎧 **Native AIMP Remote API (`AIMP2_RemoteInfo`) support** ([Services/AimpRemote.cs](Services/AimpRemote.cs)): real-time track metadata (title, artist, album, cover art, duration), playback state, seek, repeat and controls without external AIMP plugins.
+  - **Performance & stability optimizations:** frozen brush caching, reused/cached live activity dots, ring progress geometry & unread badge updates in 250 ms loops, skipped cover brush/progress updates when the Music player is not visible, skipped audio peak polling when idle, background `PrivacyMonitor` polling, no Lite-mode blur reveal animations, per-WebView script tracking (`MusicWebExtras`), `ProcessFailed` WebView2 auto-recovery, and `WebView2CompositionControl` page-swap handling.
+  - **Desktop widgets toggle & Music sources order:** enable/disable desktop widgets in *Settings → General*, reorder or hide/restore music sources in *Settings → Island*, configure mic-mute (`Ctrl+Alt+M` / `Ctrl+Shift+M` backup) and global all-output sound mute (`Ctrl+Alt+U` / `Ctrl+Shift+U` backup) shortcuts, and use `Ctrl+Shift+T` / `Ctrl+Alt+Y` translation capture.
+- 🎧 **Native AIMP Remote API (`AIMP2_RemoteInfo`) support** ([Services/AimpRemote.cs](Services/AimpRemote.cs)): real-time track metadata (title, artist, album, cover art, duration, file path), playback state, seek, repeat, shuffle and controls without external AIMP plugins.
 - 🎵 **Built-in Yandex Music web player** (`https://music.yandex.ru/`): added to the Music tab with search, Collection (`/collection`), in-island Yandex ID sign-in pop-ups (`yandex.ru`, `yandex.com`, `ya.ru`), localized source attribution and stale SMTC session recovery.
-- 🌸 **LeFleur minimalist presets** ([MainWindow.Themes.cs](MainWindow.Themes.cs)): two clean presets in Settings → Appearance (disabling mascots, waves and glass capture for minimal distraction): **LeFleur · Светлая** (floral pink with iridescent bloom shimmer) and **LeFleur · LaRCorp** (deep dark-red + turquoise), toggled via `Ctrl+Alt+T`.
-- 🎙️ **Global mic mute (`Ctrl+Alt+M`) & permanent muted badge**: mutes all active Windows capture devices (so both `Default Multimedia` and `Default Communications`, e.g. Discord, mute together) and keeps a clickable circular mic-off badge inside the pill while muted.
+- 🌸 **LeFleur minimalist presets** ([MainWindow.Themes.cs](MainWindow.Themes.cs)): two clean presets in *Settings → Appearance* (disabling mascots, waves and glass capture for minimal distraction): **LeFleur · Светлая** (floral pink with iridescent bloom shimmer) and **LeFleur · LaRCorp** (deep dark-red + turquoise), toggled via `Ctrl+Alt+T`.
+- 🎙️ **Global mic & sound mute (`Ctrl+Alt+M` / `Ctrl+Alt+U`) & permanent muted badges**: mutes all active Windows capture/output devices (so both `Default Multimedia` and `Default Communications`, e.g. Discord, mute together) and keeps clickable circular muted badges inside the pill.
 - 🌐 **Selected-text translation (`Ctrl+Shift+T` / `Ctrl+Alt+Y`)** ([MainWindow.Translate.cs](MainWindow.Translate.cs)): reads selected text via UI Automation or scan-code `Ctrl+C` without polluting clipboard history, restores previous clipboard text, auto-translates and opens a compact card with **Copy** and **Save to Notes**.
 - 🗣️ **Voice Recorder tab (`TabVoice`, `Ctrl+Shift+R`)** ([Services/VoiceRecorder.cs](Services/VoiceRecorder.cs), [MainWindow.VoiceRecorder.cs](MainWindow.VoiceRecorder.cs)): 48 kHz WAV recording to `Documents\LeFleur Island\Voice` with live timer, mic level meter, muted-mic warning and saved-clips playback inside the island.
 - 🎨 **Custom LeFleur Island icon** ([Views/BrandArt.cs](Views/BrandArt.cs)): regenerated `Assets/icon.ico` and `docs/icon.png` in the obsidian-crimson, floral-rose & turquoise palette.
-- 🔄 **Independent fork self-updates** ([Services/Updater.cs](Services/Updater.cs)): built-in update checks and 1-click installer updates now track `LaRevole/dynamic-island-windows` releases instead of upstream.
+- 🔄 **Independent fork self-updates** ([Services/Updater.cs](Services/Updater.cs)): built-in update checks and 1-click installer updates track `LaRevole/LeFleur-Island` releases instead of upstream.
 - 🖱️ **Fixed WebView2 scrolling & visible vertical scrollbar** ([Services/WebViewHelper.cs](Services/WebViewHelper.cs)): mouse wheel scrolls inside embedded websites (Music and Chat) instead of switching island tabs, plus a visible vertical scrollbar for sites that hide it.
 - ⚡ **Memory & resource optimizations:**
-  - **Shared WebView2 environment** (`WebView2`) for Music and Chat (one Chromium process tree instead of two), bounded caches (`32 MB` disk / `16 MB` media), `--process-per-site`, `--renderer-process-limit=2`, `Low` memory target + paused decorative CSS animations while folded, `20 s` auto-suspend when silent and `90 s` idle unload.
+  - **Shared WebView2 environment** (`WebView2`) for Music and Chat (one Chromium process tree instead of two), bounded caches (`32 MB` disk / `16 MB` media), `--process-per-site`, `--renderer-process-limit=2`, `Low` memory target + paused decorative CSS animations while folded, comfortable pause cooldowns (`5 min` suspend / `15 min` unload for Music; `90 s` / `5 min` for Chat) and background working-set trimming.
   - **Lean host footprint:** compacting expanded glass buffers on fold (`CompactFrostBuffers`), `1/5` wallpaper downscale with lazy `WallpaperService` startup, lazy Microsoft Store scan in `AppIndex` with a 40-icon cap, Workstation GC memory conservation (`runtimeconfig.template.json`) and working-set trimming.
   - Measured (`--run musicplayer yandex kino`): `DynamicIsland.exe` drops from `457 MB` (open WebView2) to `68 MB` on fold and `61 MB` after idle WebView2 release.
 
@@ -204,7 +208,7 @@ drag the island anywhere or **flick it up** to hide it; it hides itself in games
 
 **Installer (recommended)**
 
-1. Open **[Releases](https://github.com/LaRevole/dynamic-island-windows/releases/latest)** and download **`LeFleur-Island-…-setup.exe`**.
+1. Open **[Releases](https://github.com/LaRevole/LeFleur-Island/releases/latest)** and download **`LeFleur-Island-…-setup.exe`**.
 2. Run it. It installs just for you (no admin rights), adds LeFleur Island to the Start menu and can start it with Windows.
 3. Windows may show a blue **"Windows protected your PC"** window because the app isn't signed with a paid certificate.
    Click **More info → Run anyway**. You only need to do this once.
@@ -223,7 +227,7 @@ drag the island anywhere or **flick it up** to hide it; it hides itself in games
 
 <a id="updates"></a>
 **Updates (automatic & manual):**
-- **Automatic check:** LeFleur Island checks **[LaRevole/dynamic-island-windows](https://github.com/LaRevole/dynamic-island-windows/releases)** once after startup and every 6 hours (can be toggled in **Settings → Behavior → Updates**).
+- **Automatic check:** LeFleur Island checks **[LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island/releases)** once after startup and every 6 hours (can be toggled in **Settings → General → Updates**).
 - **Installer copies:** clicking the update notification or **Update** downloads `LeFleur-Island-…-setup.exe` over HTTPS, verifies GitHub's SHA-256 digest and updates silently in place while keeping your settings and notes.
 - **Portable copies (`DynamicIsland-win-x64.zip`):** open the release page to download the new archive and extract it over your existing folder.
 - **Manual installer upgrade:** run the new setup over the old one — your settings are kept.
@@ -359,7 +363,7 @@ Nothing can be drawn over *exclusive* fullscreen games; switch the game to borde
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
-git clone https://github.com/LaRevole/dynamic-island-windows.git
+git clone https://github.com/LaRevole/LeFleur-Island.git
 cd dynamic-island-windows
 dotnet run -c Release
 ```
