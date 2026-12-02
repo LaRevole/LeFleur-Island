@@ -49,14 +49,19 @@ public partial class MainWindow
     }
 
     private System.Windows.Media.Imaging.BitmapImage? _lastArt;
+    private bool _artCoverSynced;
     private DateTime? _pausedSince;
     private static readonly TimeSpan PausedHideAfter = TimeSpan.FromMinutes(2);
 
     private bool PausedTooLong => _pausedSince is DateTime p && DateTime.Now - p > PausedHideAfter;
 
+    /// <summary>What plays or is paused, even long paused: the music widget is a player and keeps showing it (the island hides it after a while).</summary>
+    private MediaSnapshot? _playerMedia;
+
     private void UpdateMediaUi()
     {
         var m = _demoIdle ? null : _demoMedia ?? _media.Current;
+        _playerMedia = m;
         // a forgotten paused tab shouldn't sit on the island forever
         if (m != null && !m.IsPlaying)
         {
@@ -74,8 +79,9 @@ public partial class MainWindow
         TrackSource.Text = hasTrack ? m!.SourceApp : "";
 
         // equaliser, glow, art brush and character accents update only when the cover bitmap changes
-        if (!ReferenceEquals(m?.Art, _lastArt))
+        if (!ReferenceEquals(m?.Art, _lastArt) || !_artCoverSynced)
         {
+            _artCoverSynced = true;
             _lastArt = m?.Art;
             if (_lastArt != null)
             {
@@ -91,6 +97,7 @@ public partial class MainWindow
                 BarArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
                 HomeArtPlaceholder.Visibility = Visibility.Visible;
             }
+            ArtRecord.SetCover(_lastArt);
             _albumColor = _lastArt != null ? DominantColor(_lastArt) : null;
             SolidColorBrush? eqBrush = null;
             if (_albumColor is Color ac) { eqBrush = new SolidColorBrush(ac); eqBrush.Freeze(); }
@@ -100,9 +107,9 @@ public partial class MainWindow
                 else bar.SetResourceReference(Shape.FillProperty, "Accent");
             }
         }
-        ArtRecord.SetCover(m?.Art);
 
         ArtRecord.SetPlaying(playing);
+        TintShadow(playing ? _albumColor : null);   // the shadow glows in the cover's colour while it plays
         TrackTitle.Playing = playing;
         MusicBars.SetPlaying(playing);
         PlayPauseButton.Content = HomePlay.Content = BarPlay.Content = playing ? "" : "";
@@ -143,6 +150,7 @@ public partial class MainWindow
 
     private void UpdateProgress()
     {
+        if (_mode != Mode.Expanded || TabMusic.IsChecked != true || MusicSiteShown) return;
         var m = _lastMedia;
         if (m == null || m.Duration <= TimeSpan.Zero)
         {

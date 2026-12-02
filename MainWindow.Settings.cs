@@ -259,6 +259,7 @@ public partial class MainWindow
         HomeAppsChip.IsChecked = _settings.HomeApps;
         OpenHoverMode.IsChecked = _settings.ExpandOnHover;
         OpenClickMode.IsChecked = !_settings.ExpandOnHover;
+        WheelTabsSwitch.IsChecked = _settings.WheelSwitchesTabs;
         YieldSwitch.IsChecked = _settings.YieldToCursor;
         PlacePerAppSwitch.IsChecked = _settings.PlacePerApp;
         FullscreenSwitch.IsChecked = _settings.HideInFullscreen;
@@ -356,6 +357,7 @@ public partial class MainWindow
         if (sender == FullscreenSwitch && FullscreenSwitch.IsChecked == true) GameStatsSwitch.IsChecked = false;
         if (sender == GameStatsSwitch && GameStatsSwitch.IsChecked == true) FullscreenSwitch.IsChecked = false;
         _settings.ExpandOnHover = OpenHoverMode.IsChecked == true;
+        _settings.WheelSwitchesTabs = WheelTabsSwitch.IsChecked == true;
         _settings.YieldToCursor = YieldSwitch.IsChecked == true;
         if (_settings.PlacePerApp != (PlacePerAppSwitch.IsChecked == true))
         {
@@ -418,12 +420,10 @@ public partial class MainWindow
         NotifyHint.Visibility = hint == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>The Atoll channel on Telegram.</summary>
     private const string TelegramUrl = "https://t.me/atollisland";
     /// <summary>Where donations go; the button stays hidden while this is empty.</summary>
     private const string DonateUrl = "";
 
-    private void Telegram_Click(object sender, RoutedEventArgs e) => SafeShell.OpenUrl(TelegramUrl);
     private void Donate_Click(object sender, RoutedEventArgs e) { if (DonateUrl.Length > 0) SafeShell.OpenUrl(DonateUrl); }
 
     private void OpenHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

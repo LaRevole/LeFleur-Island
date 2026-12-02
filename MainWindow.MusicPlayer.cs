@@ -147,6 +147,7 @@ public partial class MainWindow
         MusicPage.Width = site ? 760 : 720;
         UpdateWebViewsMemoryState();
         RefreshMusicButtons();
+        if (!site) UpdateProgress();
         RemeasureMusic();
     }
 
@@ -206,7 +207,7 @@ public partial class MainWindow
         if (WebViewHelper.TryCore(_musicWeb) is { } core)
             _ = core.ExecuteScriptAsync("window.__islandMusic?.sync(true)");
         if (TabMusic.IsChecked != true) TabMusic.IsChecked = true;
-        else ShowMusicPart();
+        else { ShowMusicPart(); UpdateProgress(); }
     }
 
     private void MusicBack_Click(object sender, RoutedEventArgs e) { if (_musicWeb?.CoreWebView2 is { CanGoBack: true } c) c.GoBack(); }

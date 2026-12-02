@@ -1,14 +1,18 @@
 ; LeFleur Island for Windows — installer (Inno Setup 6).
 ;
 ;   dotnet publish DynamicIsland.csproj -c Release -r win-x64 --self-contained true -o publish/DynamicIsland
-;   iscc /DAppVer=2.3.1 installer\DynamicIsland.iss          -> dist\LeFleur-Island-2.3.1-setup.exe
+;   iscc /DAppVer=2.3.3 installer\DynamicIsland.iss          -> dist\LeFleur-Island-2.3.3-setup.exe
 ;
 ; Per-user install (no admin rights), Start-menu entry, optional desktop icon and autostart,
 ; a proper entry in Windows "Installed apps", and an uninstaller that also removes the Claude Code
 ; hooks and autostart, and offers to delete settings, notes and chat logins.
 
 #ifndef AppVer
-  #define AppVer "2.3.2"
+  #define AppVer "2.3.3"
+#endif
+; a beta ("2.3.0-beta.1"): /DAppNum=2.3.0 gives Windows the numbers it wants for the file version
+#ifndef AppNum
+  #define AppNum AppVer
 #endif
 
 [Setup]
@@ -17,10 +21,10 @@ AppName=LeFleur Island
 AppVersion={#AppVer}
 AppVerName=LeFleur Island {#AppVer}
 AppPublisher=LaRevole
-AppPublisherURL=https://github.com/LaRevole/dynamic-island-windows
-AppSupportURL=https://github.com/LaRevole/dynamic-island-windows/issues
-AppUpdatesURL=https://github.com/LaRevole/dynamic-island-windows/releases
-VersionInfoVersion={#AppVer}
+AppPublisherURL=https://github.com/LaRevole/LeFleur-Island
+AppSupportURL=https://github.com/LaRevole/LeFleur-Island/issues
+AppUpdatesURL=https://github.com/LaRevole/LeFleur-Island/releases
+VersionInfoVersion={#AppNum}
 DefaultDirName={localappdata}\Programs\DynamicIsland
 DisableProgramGroupPage=yes
 DisableDirPage=auto

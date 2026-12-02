@@ -69,7 +69,7 @@ public sealed class WeatherService
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
         // MET Norway and OpenStreetMap ask every app to say who it is
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("LeFleurIsland/2.3 (+https://github.com/LaRevole/dynamic-island-windows)");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("LeFleurIsland/2.3 (+https://github.com/LaRevole/LeFleur-Island)");
         return h;
     }
 
@@ -199,7 +199,7 @@ public sealed class WeatherService
         {
             var t = DateTime.Parse(times[i].GetString()!, Inv);
             if (t <= now) continue;
-            hours.Add(new HourForecast(t, temps[i].GetDouble(), codes[i].GetInt32(), days[i].GetInt32() == 1));
+            hours.Add(new HourForecast(t, Num(hourly, "temperature_2m", i), (int)Num(hourly, "weather_code", i), Num(hourly, "is_day", i) == 1));
         }
 
         var hourly7 = new List<WeatherHour>();

@@ -157,10 +157,10 @@ public partial class MainWindow
         if (!AppPackage.IsPackaged)
             rows.Add(_update == null
                 ? new(L.T("Обновления"), _settings.AutoUpdateCheck ? CheckState.Ok : CheckState.Warn,
-                      _settings.AutoUpdateCheck ? L.F("Установлена последняя версия · {0}", Updater.Current.ToString(3)) : L.T("Автопроверка выключена: новые версии сами не придут."),
+                      _settings.AutoUpdateCheck ? L.F("Установлена последняя версия · {0}", Updater.Display) : L.T("Автопроверка выключена: новые версии сами не придут."),
                       _settings.AutoUpdateCheck ? null : L.T("Включить"),
                       _settings.AutoUpdateCheck ? null : () => { _settings.AutoUpdateCheck = true; _settings.Save(); AutoUpdateSwitch.IsChecked = true; })
-                : new(L.T("Обновления"), CheckState.Warn, L.F("Доступна версия {0} (у вас {1})", _update.Version.ToString(3), Updater.Current.ToString(3)), L.T("Обновить"), () => _ = StartUpdate()));
+                : new(L.T("Обновления"), CheckState.Warn, L.F("Доступна версия {0} (у вас {1})", _update.Version.ToString(3), Updater.Display), L.T("Обновить"), () => _ = StartUpdate()));
 
         // calendar
         if (_settings.CalendarIcs.Trim().Length == 0)
@@ -203,7 +203,7 @@ public partial class MainWindow
     private string SelfCheckReport()
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"LeFleur Island {Updater.Current.ToString(3)} · Windows {Environment.OSVersion.Version.Build} · {(AppPackage.IsPackaged ? "Store" : Updater.CanSelfUpdate ? "installed" : "portable")} · {Loc.Lang}");
+        sb.AppendLine($"LeFleur Island {Updater.Display} · Windows {Environment.OSVersion.Version.Build} · {(AppPackage.IsPackaged ? "Store" : Updater.CanSelfUpdate ? "installed" : "portable")} · {Loc.Lang}");
         foreach (var r in _checkRows)
         {
             var mark = r.State switch { CheckState.Ok => "OK", CheckState.Warn => "!", CheckState.Bad => "X", _ => "-" };

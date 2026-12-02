@@ -153,7 +153,12 @@ public partial class MainWindow
         {
             LiveIcon.Text = icon;
             LiveRing.Stroke = ringBrush;
-            LiveRing.Data = ring > 0 ? RingGeometry(22, 2.5, ring) : null;
+            int ringStep = ring > 0 ? Math.Clamp((int)Math.Round(ring * 200), 1, 200) : 0;
+            if (ringStep != _lastRingStep)
+            {
+                _lastRingStep = ringStep;
+                LiveRing.Data = ringStep > 0 ? RingGeometry(22, 2.5, ringStep / 200.0) : null;
+            }
             Eyes.Visibility = MiniArt.Visibility = Visibility.Collapsed;
         }
         // karaoke has its own view (light running over the words, lines springing in); anything else is plain text
@@ -168,14 +173,22 @@ public partial class MainWindow
         else if (text != null)
         {
             CompactTime.Text = text;
-            CompactTime.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Fg");
+            if (_compactTimeCustomBrush)
+            {
+                CompactTime.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Fg");
+                _compactTimeCustomBrush = false;
+            }
         }
 
         // right side: privacy dots + unread badge
         MicDot.Visibility = _privacy.Mic.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         CamDot.Visibility = _privacy.Camera.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UnreadBadge.Visibility = _unread > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UnreadText.Text = _unread > 99 ? "99+" : _unread.ToString();
+        if (_unread != _lastUnread)
+        {
+            _lastUnread = _unread;
+            UnreadText.Text = _unread > 99 ? "99+" : _unread.ToString();
+        }
         if (text != null && text.Length > 18)   // keep the pill compact
         {
             CompactWeather.Visibility = Visibility.Collapsed;
@@ -197,6 +210,9 @@ public partial class MainWindow
 
     private string? _liveChoice;            // the activity the user switched to with the wheel
     private List<string> _liveIds = [];
+    private string _lastLiveDotsKey = "";
+    private int _lastRingStep = -1;
+    private int _lastUnread = -1;
 
     /// <summary>Wheel over the folded pill: next activity (or the previous one).</summary>
     private void SwitchLive(int step)
@@ -212,9 +228,13 @@ public partial class MainWindow
     /// <summary>Small dots under the pill's content: how many activities there are and which one is shown.</summary>
     private void UpdateLiveDots(string? current)
     {
+        bool show = _liveIds.Count > 1 && _mode == Mode.Compact && !Vertical;
+        LiveDots.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        string key = show ? string.Join("|", _liveIds) + "#" + (current ?? "") : "";
+        if (key == _lastLiveDotsKey) return;
+        _lastLiveDotsKey = key;
         LiveDots.Children.Clear();
-        LiveDots.Visibility = _liveIds.Count > 1 && _mode == Mode.Compact && !Vertical ? Visibility.Visible : Visibility.Collapsed;
-        if (_liveIds.Count < 2) return;
+        if (!show) return;
         foreach (var id in _liveIds)
         {
             var dot = new System.Windows.Shapes.Ellipse { Width = id == current ? 5 : 3.5, Height = id == current ? 5 : 3.5, Margin = new Thickness(1.5, 0, 1.5, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -244,6 +264,8 @@ public partial class MainWindow
 
     private async Task SlowTick()
     {
+        NewYearMinute();
+        if (_slowCount % 15 == 7) WatchMemory();
         CheckAlarms();
         UpdateWidgetPause();
         Measure("frost", CaptureFrost);   // the glass's grab loop picks up whatever changed (hidden, light graphics, a setting)
@@ -382,30 +404,64 @@ public partial class MainWindow
     {
         var now = DateTime.Now;
         var upcoming = _calendar.Upcoming(1).Where(e => !e.AllDay).ToList();
-        _soonEvent = upcoming.FirstOrDefault(e => e.Start - now <= TimeSpan.FromMinutes(15) && e.Start - now > TimeSpan.FromMinutes(-5));
+        // a call stays in reach (its "join") while it goes on; any other event for 5 minutes after it began
+        _soonEvent = upcoming.FirstOrDefault(e => !e.IsReminder && e.Start - now <= TimeSpan.FromMinutes(15)
+            && (e.Link != null && e.End is { } end && end > e.Start ? end > now : e.Start - now > TimeSpan.FromMinutes(-5)));
 
         foreach (var e in upcoming)
         {
+            if (e.IsReminder) continue;   // reminders: below, from the list itself
             var key = e.Title + e.Start.Ticks;
             var left = e.Start - now;
             // an event with a call link: one click on the notice joins the call
             string? link = e.Link;
             Action open = link != null ? () => SafeShell.OpenUrl(link) : () => OpenTab(TabCalendar);
             string sub = link != null ? e.Title + " · " + L.T("нажмите, чтобы войти") : e.Title;
-            if (!e.IsReminder && left <= TimeSpan.FromMinutes(10) && left > TimeSpan.Zero && _eventNotified.Add(key + "10"))
+            if (left <= TimeSpan.FromMinutes(10) && left > TimeSpan.Zero && _eventNotified.Add(key + "10"))
                 ShowToast(link != null ? "\uE714" : "", L.F("Через {0} мин", (int)Math.Ceiling(left.TotalMinutes)), sub, open, ms: link != null ? 9000 : 6000, keep: true);
             if (left <= TimeSpan.Zero && left > TimeSpan.FromMinutes(-2) && _eventNotified.Add(key + "0"))
             {
                 PlayChime();
-                ShowToast(e.IsReminder ? "" : link != null ? "\uE714" : "", e.IsReminder ? L.T("Напоминание") : L.T("Начинается"), sub,
+                ShowToast(link != null ? "\uE714" : "", L.T("Начинается"), sub,
                     open, (Brush)FindResource("Warm"), ms: link != null ? 12000 : 8000, keep: true);
             }
         }
+
+        CheckReminders(now);
 
         // old reminders clean themselves up
         int before = _settings.Reminders.Count;
         _settings.Reminders.RemoveAll(r => r.When < now.AddHours(-12));
         if (_settings.Reminders.Count != before) _settings.Save();
+    }
+
+    /// <summary>
+    /// Each reminder rings once: on time, or as "missed" when its time passed while the PC slept or Atoll was closed
+    /// (it used to be lost after two minutes).
+    /// </summary>
+    private void CheckReminders(DateTime now)
+    {
+        if (!_settings.RemindersRingOnce)
+        {
+            // the first start of this version: those whose time has passed were rung by the one before
+            foreach (var r in _settings.Reminders) if (r.When <= now) r.Notified = true;
+            _settings.RemindersRingOnce = true;
+            _settings.Save();
+        }
+        var due = _settings.Reminders.Where(r => !r.Notified && r.When <= now).OrderBy(r => r.When).ToList();
+        if (due.Count == 0) return;
+        foreach (var r in due) r.Notified = true;
+        _settings.Save();
+        var warm = (Brush)FindResource("Warm");
+        void Open() => OpenTab(TabCalendar);
+        var late = due.Where(r => now - r.When > TimeSpan.FromMinutes(2)).ToList();
+        PlayChime();
+        foreach (var r in due.Except(late))
+            ShowToast("", L.T("Напоминание"), r.Title, Open, warm, ms: 8000, keep: true);
+        if (late.Count == 1)
+            ShowToast("", L.F("Пропущено напоминание · {0}", late[0].When.ToString(late[0].When.Date == now.Date ? "HH:mm" : L.T("dd.MM в HH:mm"))), late[0].Title, Open, warm, ms: 10000, keep: true);
+        else if (late.Count > 1)
+            ShowToast("", L.F("Пропущено напоминаний: {0}", late.Count), string.Join(" · ", late.Select(r => r.Title)), Open, warm, ms: 10000, keep: true);
     }
 
     private static void PlayChime()
