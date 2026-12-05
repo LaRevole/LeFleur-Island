@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.3.3 update](#fork-additions-233)
+- [Fork additions & v2.3.4 update](#fork-additions-234)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,15 +45,17 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-233"></a>
-## Fork additions & v2.3.3 update
+<a id="fork-additions-234"></a>
+## Fork additions & v2.3.4 update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.3.0` — New Year mood, garland, snowfall, 6 widget sizes, Folder widget, per-widget look, live wallpaper glass, reliable alarms & 9-tab Settings) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.3.3 highlights (v2.3.1 – v2.3.3):**
-  - **Upstream v2.3.0 Sync Fork:** integrated Atoll `v2.3.0` features while preserving all **LeFleur Island** themes, hotkeys, widgets toggle, and UI priority.
-  - **Local synced track lyrics ([Services/TrackLyrics.cs](Services/TrackLyrics.cs)):** reads time-synced lyrics from sidecar `.lrc` files and embedded MP3/ID3v2 (`USLT`, `TXXX`, `SYLT`), FLAC, OGG/Opus, and M4A/MP4 tags for AIMP and built-in local playback before falling back to online search.
-  - **Mouse wheel tab switching toggle:** added an explicit **Switch tabs with mouse wheel** switch in *Settings → Behavior* (keeping scrolling inside lists, sliders, WebView2, and equaliser controls intact).
+- 🏝️ **LeFleur Island v2.3.4 highlights (v2.3.1 – v2.3.4):**
+  - **LFI Favorites, AIMP Launch & Internal Browser Routing (`v2.3.4`):** added a second turquoise LFI favorites heart (`LocalLikeButton`) alongside the site's own red like button (`LikeButton`); clicking a saved track opens web-service tracks inside LFI's built-in WebView2 player, launches AIMP/local favorites directly in AIMP (or built-in `AtollPlayer`, including lookup via AIMP playlists & music folders), and adds a slim custom vertical scrollbar (`ThinScrollViewer`) to the Favorites list.
+  - **Volume Slider Role Mode (`v2.3.4`):** switchable **Player / site**, **App mixer**, and **PC volume** mode in *Settings → Behavior* and by clicking the Music tab's volume label, controlling internal volume across all 8 web players (`controls.js` / `vk.js`), AIMP (`0x50`), and `AtollPlayer`.
+  - **Invulnerability Opacity Slider & Translation Card Lifecycle (`v2.3.4`):** customizable `20–100%` opacity slider for invulnerability mode; excluded the selected-text translation card from invulnerability so it stays interactive and closeable, with 10-second pointer-away auto-close and double-click anywhere outside to dismiss.
+  - **Track-Change Stall Fix & Native Absolute Player Paths (`v2.3.4`):** fixed SMTC track-change stalls from recreated sessions and async thumbnail-decode races (`MediaService`), added native absolute `.exe` path matching across `PrettyAppName`, `AudioMatch`, `AudioService`, `PlaybackClock`, and `MusicSources`, and eliminated per-frame karaoke allocations + compact-morph memory trimming stalls under heavy fullscreen games (CS2).
+  - **Upstream v2.3.0 Sync & Local Synced Lyrics (`v2.3.3`):** integrated Atoll `v2.3.0` features while preserving all **LeFleur Island** themes, hotkeys, and UI priority, added local `.lrc` and embedded tag lyrics (`Services/TrackLyrics.cs`), and added a **Switch tabs with mouse wheel** toggle.
   - **Event-driven mute & full player controls (`v2.3.2`):** replaced 250 ms COM polling with WASAPI event notifications (`AudioService`), added `ShuffleButton` + 2-way **Favorite / Repeat / Shuffle** sync across AIMP, local playlists, SMTC, Yandex Browser, and all 8 built-in web players (`Assets/music-extras/controls.js`), plus UIPI administrator-window detection for selected-text translation and hotkey/WebView2 diagnostics in *Settings → Check*.
   - **VK Music built-in source (PR #22):** `https://vk.com/audio` in the Music tab with a MediaSession shim (`Assets/music-extras/vk.js`), ad blocking, NetEase synced lyrics fallback and plain-text karaoke pacing.
   - **Click-only opening mode:** explicit **On hover / Click only** selector in *Settings → Behavior*.

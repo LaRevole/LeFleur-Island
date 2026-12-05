@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -78,12 +79,32 @@ public partial class MainWindow
                 : L.T("Случайный порядок недоступен для этого внешнего плеера");
 
         bool canWebLike = webActive && _webLiked != null;
-        bool liked = hasTrack && (webActive ? _webLiked == true : _settings.LikedTracks.Contains(LikeKey(m!)));
+        bool siteLiked = webActive && _webLiked == true;
+        bool localLiked = hasTrack && _settings.LikedTracks.Contains(LikeKey(m!));
+
+        if (webActive && hasTrack)
+        {
+            LocalLikeButton.Visibility = Visibility.Visible;
+            LocalLikeButton.Content = localLiked ? "" : "";
+            LocalLikeButton.Opacity = localLiked ? 1 : 0.85;
+            LocalLikeButton.Foreground = new SolidColorBrush(localLiked
+                ? Color.FromRgb(0x2D, 0xD4, 0xBF)
+                : Color.FromRgb(0x5E, 0xEA, 0xD4));
+            LocalLikeButton.ToolTip = localLiked ? L.T("Убрать из избранного LFI") : L.T("В избранное LFI");
+        }
+        else
+        {
+            LocalLikeButton.Visibility = Visibility.Collapsed;
+        }
+
+        bool liked = hasTrack && (webActive ? siteLiked : localLiked);
         LikeButton.Visibility = hasTrack ? Visibility.Visible : Visibility.Hidden;
         LikeButton.Content = liked ? "" : "";
         LikeButton.Opacity = webActive && !canWebLike ? 0.24 : 1;
         LikeButton.Foreground = liked ? new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x8A)) : (Brush)FindResource("Fg");
-        LikeButton.ToolTip = liked ? L.T("Убрать из избранного") : L.T("В избранное");
+        LikeButton.ToolTip = webActive
+            ? (liked ? L.T("Убрать лайк на сайте") : L.T("Нравится на сайте"))
+            : (liked ? L.T("Убрать из избранного") : L.T("В избранное"));
     }
 
     private static string LikeKey(MediaSnapshot m) => m.Artist.Length > 0 ? $"{m.Artist} — {m.Title}" : m.Title;
@@ -183,21 +204,50 @@ public partial class MainWindow
             ShowKeyPill("\uEB51", L.T("Лайк недоступен на этой странице"), _lastMedia?.SourceApp, null, kind: "music");
             return;
         }
+        ToggleLocalFavorite(m, explicitSourceName: null, Color.FromRgb(0xFF, 0x5C, 0x8A));
+    }
+
+    private void LocalLike_Click(object sender, RoutedEventArgs e)
+    {
+        var m = _lastMedia;
+        if (m == null) return;
+        ToggleLocalFavorite(m, explicitSourceName: _musicSite?.Name, Color.FromRgb(0x2D, 0xD4, 0xBF));
+    }
+
+    private void ToggleLocalFavorite(MediaSnapshot m, string? explicitSourceName, Color accentColor)
+    {
         var key = LikeKey(m);
         if (_settings.LikedTracks.Remove(key))
         {
             _settings.LikedFrom.Remove(key);
+            _settings.LikedPaths.Remove(key);
             ShowToast("", L.T("Убрано из избранного"), key);
         }
         else
         {
             _settings.LikedTracks.Insert(0, key);
-            // where it plays, to open it there again (a browser: the page title names the site)
-            var source = MusicSources.Find(m.AppId) ?? MusicSources.Named(m.SourceApp) ?? MusicSources.Find("", m.SourceApp)
-                         ?? (PlaybackClock.SourceLeadMs(m.AppId) > 0 ? MusicSources.Find("", MusicSources.BrowserTitleWith(m.Title)) : null);
-            if (source != null) _settings.LikedFrom[key] = source.Name;
-            if (_settings.LikedTracks.Count > 500) { _settings.LikedFrom.Remove(_settings.LikedTracks[^1]); _settings.LikedTracks.RemoveAt(_settings.LikedTracks.Count - 1); }
-            ShowToast("", L.T("Добавлено в избранное"), key, null, new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x8A)));
+            if (!string.IsNullOrWhiteSpace(m.FilePath))
+                _settings.LikedPaths[key] = m.FilePath;
+            // where it plays, to open it there again (embedded LFI site, AIMP/local file, app id, or browser tab title)
+            string? sourceName;
+            if (!string.IsNullOrWhiteSpace(explicitSourceName))
+                sourceName = explicitSourceName;
+            else if (m.AppId == AimpRemote.AppId || m.SourceApp.Equals("AIMP", StringComparison.OrdinalIgnoreCase))
+                sourceName = "AIMP";
+            else if (MediaService.IsOwn(m.AppId) && !_player.Radio && !string.IsNullOrWhiteSpace(m.FilePath))
+                sourceName = "Свои файлы";
+            else
+                sourceName = (MusicSources.Find(m.AppId) ?? MusicSources.Named(m.SourceApp) ?? MusicSources.Find("", m.SourceApp)
+                   ?? (PlaybackClock.SourceLeadMs(m.AppId) > 0 ? MusicSources.Find("", MusicSources.BrowserTitleWith(m.Title)) : null))?.Name;
+            if (!string.IsNullOrWhiteSpace(sourceName)) _settings.LikedFrom[key] = sourceName;
+            if (_settings.LikedTracks.Count > 500)
+            {
+                var last = _settings.LikedTracks[^1];
+                _settings.LikedFrom.Remove(last);
+                _settings.LikedPaths.Remove(last);
+                _settings.LikedTracks.RemoveAt(_settings.LikedTracks.Count - 1);
+            }
+            ShowToast("", L.T("Добавлено в избранное"), key, null, new SolidColorBrush(accentColor));
             Character.Emote(Views.Emotion.Love);
         }
         _settings.Save();
@@ -224,20 +274,91 @@ public partial class MainWindow
         }
         foreach (var t in _settings.LikedTracks.Take(100))
         {
-            var source = MusicSources.Named(_settings.LikedFrom.GetValueOrDefault(t));
+            var fromName = _settings.LikedFrom.GetValueOrDefault(t);
+            var savedPath = _settings.LikedPaths.GetValueOrDefault(t);
+            bool hasFile = !string.IsNullOrWhiteSpace(savedPath) && File.Exists(savedPath);
+            var source = MusicSources.Named(fromName);
+            var internalSite = MusicPlayers.ByName(fromName) ?? (source != null ? MusicPlayers.ByName(source.Name) : null);
+            bool openInLfi = internalSite is { IsSite: true };
             var b = new Button
             {
                 Style = (Style)FindResource("GhostPill"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 0, 4),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new TextBlock { Text = t, TextTrimming = TextTrimming.CharacterEllipsis }, ToolTip = source != null ? L.F("Открыть в {0}", L.T(source.Name)) : L.T("Скопировать название"),
+                Content = new TextBlock { Text = t, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = openInLfi
+                    ? L.F("Открыть в {0}", L.T(internalSite!.Name))
+                    : hasFile || fromName is "AIMP" or "Свои файлы"
+                        ? (fromName == "AIMP" ? L.T("Запустить в AIMP") : L.T("Воспроизвести файл"))
+                        : source != null ? L.F("Открыть в {0}", L.T(source.Name)) : L.T("Найти или скопировать трек"),
             };
             var text = t;
-            b.Click += (_, _) =>
+            b.Click += async (_, _) =>
             {
+                if (openInLfi)
+                {
+                    OpenFavoriteInInternalPlayer(internalSite!, text);
+                    return;
+                }
+                if (hasFile)
+                {
+                    PlayLocalFavorite(text, savedPath!, fromName);
+                    return;
+                }
                 if (source != null && MusicSources.Open(source, text)) { ShowToast("\uE8D6", L.F("Открываю в {0}", L.T(source.Name)), text); return; }
-                try { Clipboard.SetText(text); ShowToast("", L.T("Скопировано"), text); } catch (Exception ex) { Log.Write("lyrics: copy: " + ex.GetType().Name + ": " + ex.Message); }
+
+                await TryResolveAndPlayLocalFavoriteAsync(text, fromName);
             };
             LikedList.Children.Add(b);
         }
+    }
+
+    private void PlayLocalFavorite(string trackText, string filePath, string? fromName)
+    {
+        if (fromName != "Свои файлы" && MusicPlayers.LaunchInAimp(filePath))
+        {
+            ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
+            return;
+        }
+        PlayOwn(() => _player.PlayFiles([filePath], 0));
+        ShowToast("\uE8D6", L.T("Включаю в LeFleur Island"), trackText);
+    }
+
+    private async Task TryResolveAndPlayLocalFavoriteAsync(string trackText, string? fromName)
+    {
+        string? currentDir = !string.IsNullOrWhiteSpace(_lastMedia?.FilePath) ? Path.GetDirectoryName(_lastMedia.FilePath) : null;
+        string? musicFolder = _settings.MusicFolder;
+        string myMusic = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+
+        var found = await Task.Run(() => MusicPlayers.FindLocalTrackMatch(trackText, null, currentDir, musicFolder, myMusic));
+        if (!string.IsNullOrWhiteSpace(found) && File.Exists(found))
+        {
+            _settings.LikedPaths[trackText] = found;
+            if (string.IsNullOrWhiteSpace(fromName))
+                _settings.LikedFrom[trackText] = MusicPlayers.FindAimpExecutable() != null ? "AIMP" : "Свои файлы";
+            _settings.Save();
+            PlayLocalFavorite(trackText, found, _settings.LikedFrom.GetValueOrDefault(trackText));
+            if (LikedPanel.Visibility == Visibility.Visible) BuildLikedList();
+            return;
+        }
+
+        try { Clipboard.SetText(trackText); ShowToast("", L.T("Скопировано"), trackText); }
+        catch (Exception ex) { Log.Write("lyrics: copy: " + ex.GetType().Name + ": " + ex.Message); }
+    }
+
+    private void OpenFavoriteInInternalPlayer(MusicPlayers.Player site, string trackText)
+    {
+        LikedPanel.Visibility = Visibility.Collapsed;
+        LyricsPanel.Opacity = LyricsEmpty.Opacity = 1;
+        _musicSource = site;
+        _settings.MusicSource = site.Id;
+        _settings.Save();
+        _musicFullView = false;
+        _musicSubfolder = "";
+        ClearMusicResults();
+        var query = trackText.Replace(" — ", " ");
+        var url = MusicPlayers.AddressFor(site, query);
+        if (TabMusic.IsChecked != true) TabMusic.IsChecked = true;
+        _ = OpenMusicSiteAsync(site, url);
+        ShowToast("\uE8D6", L.F("Открываю в {0}", L.T(site.Name)), trackText);
     }
 }

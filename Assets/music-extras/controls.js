@@ -486,7 +486,8 @@
                 site: site,
                 liked: liked,
                 repeat: repeat,
-                shuffle: shuffle
+                shuffle: shuffle,
+                volume: readSiteVolume(site)
             };
             var json = JSON.stringify(payload);
             if (force || json !== lastJson) {
@@ -550,13 +551,193 @@
         return true;
     }
 
+    var VOLUME_SLIDERS = {
+        yandex: [
+            '[class*="Volume" i] [role="slider"]',
+            '[class*="Volume" i] input[type="range"]',
+            '[class*="ChangeVolume" i] [role="slider"]',
+            '[class*="ChangeVolume" i] input[type="range"]',
+            '[data-test-id*="VOLUME" i] [role="slider"]',
+            '[data-test-id*="VOLUME" i] input[type="range"]',
+            'input[type="range"][aria-label*="Громк" i]',
+            '[role="slider"][aria-label*="Громк" i]'
+        ],
+        vk: [
+            '[class*="AudioPlayer" i] [class*="volume" i] [role="slider"]',
+            '[class*="AudioPlayer" i] [class*="volume" i] input[type="range"]',
+            '.audio_page_player_volume_slider',
+            '.top_audio_player_volume_slider'
+        ],
+        ytmusic: [
+            'ytmusic-player-bar #volume-slider',
+            'ytmusic-player-bar tp-yt-paper-slider#volume-slider',
+            'ytmusic-player-bar [aria-label*="Volume" i][role="slider"]',
+            'ytmusic-player-bar [aria-label*="Громк" i][role="slider"]'
+        ],
+        youtube: [
+            '.ytp-volume-panel',
+            '.ytp-volume-slider'
+        ],
+        spotify: [
+            '[data-testid="volume-bar"] input[type="range"]',
+            '[data-testid="volume-bar"] [data-testid="progress-bar"]',
+            '[data-testid="volume-bar"]'
+        ],
+        soundcloud: [
+            '.volume__sliderWrapper',
+            '.volume__sliderBackground',
+            '.volume [role="slider"]'
+        ],
+        deezer: [
+            '[data-testid="volume-slider"] input[type="range"]',
+            '[data-testid="volume-slider"] [role="slider"]',
+            '#page_player [aria-label*="Volume" i]'
+        ],
+        apple: [
+            'input[type="range"][aria-label*="Volume" i]',
+            'input[type="range"][aria-label*="Громк" i]',
+            '[role="slider"][aria-label*="Volume" i]'
+        ]
+    };
+
+    function findMediaElement() {
+        try {
+            var els = document.querySelectorAll('audio, video');
+            var fallback = null;
+            for (var i = 0; i < els.length; i++) {
+                var el = els[i];
+                if (!el) continue;
+                if (!el.paused && el.readyState > 0) return el;
+                if (!fallback && (el.currentSrc || el.src || el.readyState > 0)) fallback = el;
+            }
+            return fallback;
+        } catch (e) {}
+        return null;
+    }
+
+    function readMediaVolume() {
+        var el = findMediaElement();
+        if (!el || !isFinite(el.volume)) return null;
+        return el.muted ? 0 : Math.max(0, Math.min(1, el.volume));
+    }
+
+    function findVolumeSlider(site) {
+        var list = VOLUME_SLIDERS[site] || [];
+        for (var i = 0; i < list.length; i++) {
+            try {
+                var els = document.querySelectorAll(list[i]);
+                for (var j = 0; j < els.length; j++) {
+                    var el = els[j];
+                    if (el && (el.offsetParent !== null || el.getClientRects().length > 0)) return el;
+                }
+            } catch (e) {}
+        }
+        return null;
+    }
+
+    function readSliderNumber(el) {
+        if (!el) return null;
+        try {
+            if (el.tagName === 'INPUT') {
+                var max = parseFloat(el.max || '1');
+                var min = parseFloat(el.min || '0');
+                var val = parseFloat(el.value);
+                if (isFinite(val) && isFinite(max) && max > min)
+                    return Math.max(0, Math.min(1, (val - min) / (max - min)));
+            }
+            var now = el.getAttribute('aria-valuenow');
+            if (now !== null && now !== '') {
+                var v = parseFloat(now);
+                var amax = parseFloat(el.getAttribute('aria-valuemax') || (v > 1 ? '100' : '1'));
+                var amin = parseFloat(el.getAttribute('aria-valuemin') || '0');
+                if (isFinite(v) && isFinite(amax) && amax > amin)
+                    return Math.max(0, Math.min(1, (v - amin) / (amax - amin)));
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function readSiteVolume(site) {
+        if (site === 'vk' && window.__islandVkBridge && window.__islandVkBridge.getVolume) {
+            var vv = window.__islandVkBridge.getVolume();
+            if (vv !== null) return Math.round(vv * 1000) / 1000;
+        }
+        var sv = readSliderNumber(findVolumeSlider(site));
+        if (sv !== null) return Math.round(sv * 1000) / 1000;
+        var mv = readMediaVolume();
+        return mv !== null ? Math.round(mv * 1000) / 1000 : null;
+    }
+
+    function setDomSliderVolume(el, v) {
+        if (!el) return false;
+        try {
+            if (el.tagName === 'INPUT') {
+                var max = parseFloat(el.max || '1');
+                var min = parseFloat(el.min || '0');
+                var targetVal = min + (max - min) * v;
+                var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+                if (desc && desc.set) desc.set.call(el, String(targetVal));
+                else el.value = String(targetVal);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+            }
+            var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+            if (rect && rect.width > 0 && rect.height > 0) {
+                var vertical = el.getAttribute('aria-orientation') === 'vertical' || rect.height > rect.width * 1.5;
+                var cx = vertical ? rect.left + rect.width / 2 : rect.left + Math.max(1, Math.min(rect.width - 1, rect.width * v));
+                var cy = vertical ? rect.bottom - Math.max(1, Math.min(rect.height - 1, rect.height * v)) : rect.top + rect.height / 2;
+                var opts = { bubbles: true, cancelable: true, view: window, button: 0, buttons: 1, clientX: cx, clientY: cy };
+                if (typeof PointerEvent === 'function')
+                    el.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'mouse' }, opts)));
+                el.dispatchEvent(new MouseEvent('mousedown', opts));
+                if (typeof PointerEvent === 'function')
+                    el.dispatchEvent(new PointerEvent('pointermove', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'mouse' }, opts)));
+                el.dispatchEvent(new MouseEvent('mousemove', opts));
+                if (typeof PointerEvent === 'function')
+                    el.dispatchEvent(new PointerEvent('pointerup', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'mouse' }, opts)));
+                el.dispatchEvent(new MouseEvent('mouseup', opts));
+                el.dispatchEvent(new MouseEvent('click', opts));
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function setSiteVolume(v) {
+        var val = Math.max(0, Math.min(1, Number(v)));
+        if (!isFinite(val)) return false;
+        var site = detectSite();
+        var acted = false;
+        if (site === 'vk' && window.__islandVkBridge && window.__islandVkBridge.setVolume) {
+            acted = !!window.__islandVkBridge.setVolume(val);
+        }
+        var slider = findVolumeSlider(site);
+        if (slider && setDomSliderVolume(slider, val)) acted = true;
+        try {
+            var els = document.querySelectorAll('audio, video');
+            for (var i = 0; i < els.length; i++) {
+                if (els[i].currentSrc || els[i].src || els[i].readyState > 0) {
+                    els[i].volume = val;
+                    els[i].muted = val <= 0.001;
+                    acted = true;
+                }
+            }
+        } catch (e) {}
+        window.__islandMusic.lastInfo = 'site=' + site + ', kind=volume, val=' + val.toFixed(2) + ', acted=' + acted;
+        if (acted) setTimeout(function () { sync(true); }, 100);
+        return acted;
+    }
+
     window.__islandMusic = {
         lastInfo: '',
         findVkToolbar: findVkToolbarContainer,
         sync: sync,
         toggleLike: function () { return clickKind('like'); },
         cycleRepeat: function () { return clickKind('repeat'); },
-        toggleShuffle: function () { return clickKind('shuffle'); }
+        toggleShuffle: function () { return clickKind('shuffle'); },
+        getVolume: function () { return readSiteVolume(detectSite()); },
+        setVolume: setSiteVolume
     };
 
     document.addEventListener('click', function () { setTimeout(sync, 160); }, true);

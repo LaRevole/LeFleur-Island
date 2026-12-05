@@ -43,6 +43,7 @@ public partial class MainWindow
             Elapsed.Text = FormatTime(at);
             Remaining.Text = "-" + FormatTime(sm.Duration - at);
         };
+        VolumeSlider.Released += v => CommitVolume((float)v, forceWeb: true);
         Safely("music player", InitMusicPlayer);
         try { await _media.InitAsync(); } catch { /* media API unavailable */ }
         UpdateMediaUi();
@@ -209,25 +210,107 @@ public partial class MainWindow
 
     // ------------------------------------------------------------------ volume
 
+    private string NormalizedVolumeMode => _settings.VolumeSliderMode switch
+    {
+        "app" or "master" or "player" => _settings.VolumeSliderMode,
+        _ => "player",
+    };
+
+    private (float Volume, string Label) ReadEffectiveVolume()
+    {
+        var mode = NormalizedVolumeMode;
+        var app = _lastMedia?.AppId ?? "";
+        if (mode == "master")
+            return (Math.Clamp(_audio.Master >= 0 ? _audio.Master : 0, 0f, 1f), L.T("ПК"));
+
+        if (mode == "player")
+        {
+            if (_demoMedia == null && EmbeddedMusicControlsActive && _webVolume is float wv)
+                return (wv, _musicSite?.Name ?? _lastMedia?.SourceApp ?? L.T("Сайт"));
+            if (_demoMedia == null && _media.GetPlayerVolume() is { Supported: true, Volume: var pv })
+                return (pv, _lastMedia?.SourceApp ?? L.T("Плеер"));
+        }
+
+        var (vol, perApp) = _audio.GetVolume(app);
+        return (Math.Clamp(vol, 0f, 1f), perApp && _lastMedia != null ? _lastMedia.SourceApp : L.T("Общая"));
+    }
+
+    private void CommitVolume(float value, bool forceWeb)
+    {
+        value = Math.Clamp(value, 0f, 1f);
+        var mode = NormalizedVolumeMode;
+        var app = _lastMedia?.AppId ?? "";
+
+        if (mode == "master")
+        {
+            _audio.Master = value;
+            VolumeLabel.Text = $"{L.T("ПК")} · {Math.Round(value * 100)}%";
+            return;
+        }
+
+        if (mode == "player")
+        {
+            if (_demoMedia == null && EmbeddedMusicControlsActive)
+            {
+                SetWebMusicVolume(value, forceWeb);
+                var name = _musicSite?.Name ?? _lastMedia?.SourceApp ?? L.T("Сайт");
+                VolumeLabel.Text = $"{name} · {Math.Round(value * 100)}%";
+                return;
+            }
+            if (_demoMedia == null && _media.SetPlayerVolume(value))
+            {
+                VolumeLabel.Text = $"{_lastMedia?.SourceApp ?? L.T("Плеер")} · {Math.Round(value * 100)}%";
+                return;
+            }
+        }
+
+        _audio.SetVolume(app, value);
+        var (_, perApp) = _audio.GetVolume(app);
+        VolumeLabel.Text = (perApp && _lastMedia != null ? _lastMedia.SourceApp : L.T("Общая")) + $" · {Math.Round(value * 100)}%";
+    }
+
     private void RefreshVolume()
     {
-        var app = _lastMedia?.AppId ?? "";
-        var (vol, perApp) = _audio.GetVolume(app);
+        var (vol, label) = ReadEffectiveVolume();
         _volumeUpdating = true;
         VolumeSlider.Value = vol;
         _volumeUpdating = false;
-        VolumeLabel.Text = perApp && _lastMedia != null
-            ? $"{_lastMedia.SourceApp} · {Math.Round(vol * 100)}%"
-            : L.F("Общая · {0}%", Math.Round(vol * 100));
+        VolumeLabel.Text = $"{label} · {Math.Round(vol * 100)}%";
+        VolumeLabel.ToolTip = NormalizedVolumeMode switch
+        {
+            "master" => L.T("Режим: громкость ПК (нажмите, чтобы переключить)"),
+            "app" => L.T("Режим: микшер Windows (нажмите, чтобы переключить)"),
+            _ => L.T("Режим: слайдер плеера / сайта (нажмите, чтобы переключить)"),
+        };
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_volumeUpdating || !IsLoaded) return;
-        var app = _lastMedia?.AppId ?? "";
-        _audio.SetVolume(app, (float)e.NewValue);
-        var (_, perApp) = _audio.GetVolume(app);
-        VolumeLabel.Text = (perApp && _lastMedia != null ? _lastMedia.SourceApp : L.T("Общая")) + $" · {Math.Round(e.NewValue * 100)}%";
+        CommitVolume((float)e.NewValue, forceWeb: false);
+    }
+
+    private void VolumeMode_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        _settings.VolumeSliderMode = NormalizedVolumeMode switch
+        {
+            "player" => "app",
+            "app" => "master",
+            _ => "player",
+        };
+        _settings.Save();
+        SyncVolumeModeChoices();
+        RefreshVolume();
+    }
+
+    private void SyncVolumeModeChoices()
+    {
+        foreach (var dp in VolumeModeHost.Children.OfType<System.Windows.Controls.DockPanel>())
+            foreach (var wp in dp.Children.OfType<System.Windows.Controls.WrapPanel>())
+                foreach (var rb in wp.Children.OfType<System.Windows.Controls.RadioButton>())
+                {
+                    if (rb.Tag is string id) rb.IsChecked = id == _settings.VolumeSliderMode;
+                }
     }
 
     // ------------------------------------------------------------------ lyrics
@@ -334,9 +417,19 @@ public partial class MainWindow
             if (Karaoke.IsVisible && _mode == Mode.Compact && !_hidden && !_editMode)
             {
                 CompactView.InvalidateMeasure();   // the line's new width counts now, not after the next layout pass
-                MorphTo(PillSize(CompactWidth));
-                _w.Stiffness = 230; _w.Damping = 19;   // livelier than usual: a little past the size and back
-                Kick(0.7);
+                var wantSize = PillSize(CompactWidth);
+                if (!_gameFront && !_gameMode)
+                {
+                    MorphTo(wantSize);
+                    _w.Stiffness = 230; _w.Damping = 19;   // livelier than usual: a little past the size and back
+                    Kick(0.7);
+                }
+                else if (Math.Abs(wantSize.Width - _w.Target) > 4 || Math.Abs(wantSize.Height - _h.Target) > 2)
+                {
+                    // In heavy games, avoid tiny micro-morphs and liquid wave kicks that churn DWM layered-window uploads
+                    MorphTo(wantSize);
+                    _w.Stiffness = 340; _w.Damping = 34;
+                }
             }
         }
 

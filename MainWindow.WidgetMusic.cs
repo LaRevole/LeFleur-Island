@@ -312,8 +312,8 @@ public partial class MainWindow
     private float _demoPlayerVolume = 0.7f;
     /// <summary>The large music widget's card (the equaliser slides over it).</summary>
     private Grid? _musicCard;
-    private float PlayerVolume() => Settings.ReadOnly ? _demoPlayerVolume : Math.Clamp(_audio.GetVolume(_playerMedia?.AppId ?? "").Volume, 0, 1);
-    private void SetPlayerVolume(float v) { if (Settings.ReadOnly) _demoPlayerVolume = v; else _audio.SetVolume(_playerMedia?.AppId ?? "", v); }
+    private float PlayerVolume() => Settings.ReadOnly ? _demoPlayerVolume : ReadEffectiveVolume().Volume;
+    private void SetPlayerVolume(float v) { if (Settings.ReadOnly) _demoPlayerVolume = v; else CommitVolume(v, forceWeb: true); }
 
     /// <summary>A new cover fades in over the old one (the old one goes once it is covered).</summary>
     private static void CoverSwap(Grid host, BitmapSource? art)

@@ -108,7 +108,7 @@ public sealed class AudioService : IDisposable
                 string name;
                 try { using var p = Process.GetProcessById(pid); name = p.ProcessName; }
                 catch { continue; }
-                int score = AudioMatch.Score(appId, name, Native.PackageFamilyOf(pid));
+                int score = AudioMatch.Score(appId, name, Native.PackageFamilyOf(pid), Native.ProcessPath((uint)pid));
                 if (score == 0 || score < bestScore) continue;
                 float peak = 0;
                 try { peak = s.AudioMeterInformation.MasterPeakValue; } catch { /* the session went away */ }

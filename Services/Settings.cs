@@ -173,8 +173,12 @@ public sealed class Settings
     public string CommandHotkey { get; set; } = "Alt+Space";
     /// <summary>Shortcut for translating selected text in any window: "Ctrl+Shift+T", "Ctrl+Alt+Y" or "" (off).</summary>
     public string TranslateHotkey { get; set; } = "Ctrl+Shift+T";
-    /// <summary>Shortcut that toggles "invulnerability" mode (80% opacity + mouse click-through): "Ctrl+Alt+G", "Ctrl+Shift+G", "Ctrl+Alt+P", "Alt+Shift+I" or "" (off).</summary>
+    /// <summary>Shortcut that toggles "invulnerability" mode (customizable opacity + mouse click-through): "Ctrl+Alt+G", "Ctrl+Shift+G", "Ctrl+Alt+P", "Alt+Shift+I" or "" (off).</summary>
     public string InvulnerableHotkey { get; set; } = "Ctrl+Alt+G";
+    /// <summary>Island &amp; popup opacity while invulnerability mode is active, 20…100 percent.</summary>
+    public int InvulnerableOpacity { get; set; } = 80;
+    /// <summary>What the music page volume slider controls: "player" (site/player slider with app fallback), "app" (Windows app mixer), or "master" (PC volume).</summary>
+    public string VolumeSliderMode { get; set; } = "player";
     /// <summary>Shortcut that mutes/unmutes all microphones: "Ctrl+Alt+M" (with Ctrl+Shift+M backup), "Ctrl+Shift+M", "Alt+Shift+M", "Ctrl+Alt+N" or "" (off).</summary>
     public string MicMuteHotkey { get; set; } = "Ctrl+Alt+M";
     /// <summary>Show a permanent circular mic-off badge beside the island when the system microphone is muted.</summary>
@@ -193,6 +197,8 @@ public sealed class Settings
     public List<string> LikedTracks { get; set; } = [];
     /// <summary>Where each liked track was playing (a service's name, see MusicSources): a click opens it there.</summary>
     public Dictionary<string, string> LikedFrom { get; set; } = [];
+    /// <summary>Full local file path for liked tracks played via AIMP or built-in local files.</summary>
+    public Dictionary<string, string> LikedPaths { get; set; } = [];
     /// <summary>Light graphics for weak PCs: no frosted glass, glow, colour split or bulge. Null = decide by the hardware.</summary>
     public bool? LiteGraphics { get; set; }
     /// <summary>Tint strength over the frosted glass, 20…100 %.</summary>

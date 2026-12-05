@@ -16,6 +16,7 @@ namespace DynamicIsland;
 public partial class MainWindow
 {
     private Window? _card;
+    private bool _cardAllowInvulnerable = true;
 
     private void InitWelcome()
     {
@@ -46,9 +47,10 @@ public partial class MainWindow
     // ------------------------------------------------------------------ the card under the island
 
     /// <summary>A small rounded window under the island: a title, a body, a row of buttons.</summary>
-    private (Window Win, StackPanel Body, StackPanel Buttons, TextBlock Title) OpenCard(double width)
+    private (Window Win, StackPanel Body, StackPanel Buttons, TextBlock Title) OpenCard(double width, bool allowInvulnerable = true)
     {
         _card?.Close();
+        _cardAllowInvulnerable = allowInvulnerable;
         var title = new TextBlock { FontSize = 19, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 28, 12) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
         var body = new StackPanel();
@@ -76,9 +78,9 @@ public partial class MainWindow
         panel.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) try { win.DragMove(); } catch { /* the button was already up */ } };
         close.Click += (_, _) => win.Close();
         win.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) win.Close(); };
-        win.SourceInitialized += (_, _) => ApplyWindowInvulnerable(win, _invulnerable);
+        win.SourceInitialized += (_, _) => ApplyWindowInvulnerable(win, _invulnerable && allowInvulnerable, InvulnerableAlpha);
         win.Closed += (_, _) => { if (ReferenceEquals(_card, win)) _card = null; };
-        ApplyWindowInvulnerable(win, _invulnerable);
+        ApplyWindowInvulnerable(win, _invulnerable && allowInvulnerable, InvulnerableAlpha);
         _card = win;
         return (win, body, buttons, title);
     }

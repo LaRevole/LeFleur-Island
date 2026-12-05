@@ -457,8 +457,12 @@
                               Margin="18,0" Click="PlayPause_Click"/>
                       <Button Style="{StaticResource IconButton}" Content="&#xE893;" Click="Next_Click"/>
                     </StackPanel>
-                    <Button x:Name="LikeButton" Style="{StaticResource IconButton}" Content="&#xEB51;" HorizontalAlignment="Right"
-                            ToolTip="В избранное" Click="Like_Click"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                      <Button x:Name="LocalLikeButton" Style="{StaticResource IconButton}" Content="&#xEB51;" Margin="0,0,4,0"
+                              Visibility="Collapsed" ToolTip="В избранное LFI" Click="LocalLike_Click"/>
+                      <Button x:Name="LikeButton" Style="{StaticResource IconButton}" Content="&#xEB51;"
+                              ToolTip="В избранное" Click="Like_Click"/>
+                    </StackPanel>
                   </Grid>
 
                   <Grid Margin="0,12,0,0">
@@ -472,7 +476,9 @@
                     <v:JellySlider x:Name="VolumeSlider" Grid.Column="1" ShowScale="True"
                             ValueChanged="VolumeSlider_ValueChanged"/>
                     <TextBlock x:Name="VolumeLabel" Grid.Column="2" Style="{StaticResource Muted}" FontSize="11"
-                               Margin="10,0,0,0" VerticalAlignment="Center" MinWidth="70"/>
+                               Margin="10,0,0,0" VerticalAlignment="Center" MinWidth="70"
+                               Background="Transparent" Cursor="Hand" MouseLeftButtonUp="VolumeMode_Click"
+                               ToolTip="Нажмите, чтобы переключить роль слайдера: плеер / микшер / ПК"/>
                   </Grid>
                 </StackPanel>
               </Border>
@@ -492,8 +498,9 @@
                   <!-- liked tracks (the heart), shown instead of the lyrics -->
                   <DockPanel x:Name="LikedPanel" Visibility="Collapsed">
                     <TextBlock DockPanel.Dock="Top" Text="Избранное" Style="{StaticResource Muted}" Margin="0,0,0,6"/>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="150">
-                      <StackPanel x:Name="LikedList"/>
+                    <ScrollViewer x:Name="LikedScroll" Style="{StaticResource ThinScrollViewer}"
+                                  VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" MaxHeight="156">
+                      <StackPanel x:Name="LikedList" Margin="0,0,4,0"/>
                     </ScrollViewer>
                   </DockPanel>
                   <Button x:Name="LikedToggle" Style="{StaticResource IconButton}" Content="&#xE728;" FontSize="12" Width="26" Height="26"
@@ -1345,6 +1352,7 @@
                     <CheckBox x:Name="LevelsSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Показывать громкость и яркость рядом с островом"/>
                     <CheckBox x:Name="ProgressSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Копирование, распаковка и другие долгие задачи — на острове"/>
                     <CheckBox x:Name="KaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Слова песни прямо в острове (караоке)"/>
+                    <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
@@ -1427,6 +1435,7 @@
                         <TextBlock x:Name="InvulnerableHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                     </DockPanel>
+                    <StackPanel x:Name="InvulnerableOpacityHost" Margin="0,0,0,6"/>
                     <DockPanel Margin="0,0,0,10">
                       <ComboBox x:Name="MicMuteHotkeyBox" DockPanel.Dock="Right" Style="{StaticResource SoftCombo}" Width="200"
                                 SelectionChanged="MicMuteHotkey_Changed"/>

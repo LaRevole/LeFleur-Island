@@ -300,6 +300,7 @@ public partial class MainWindow
     // ================================================================ Settings: the tiles made in code
 
     private bool _layoutBuilt;
+    private bool _newYearVisibilityHooked;
 
     private Border SettingsTile(string caption, params UIElement[] rows)
     {
@@ -322,7 +323,7 @@ public partial class MainWindow
         var chips = new WrapPanel();
         foreach (var (id, text) in options)
         {
-            var chip = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = group, Content = text, IsChecked = get() == id, Margin = new Thickness(0, 0, 4, 4) };
+            var chip = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = group, Tag = id, Content = text, IsChecked = get() == id, Margin = new Thickness(0, 0, 4, 4) };
             chip.Checked += (_, _) => { set(id); _settings.Save(); OnTick(); UpdatePillRight(); };
             chips.Children.Add(chip);
         }
@@ -364,7 +365,11 @@ public partial class MainWindow
             SettingsChoice(L.T("Шрифт"), "IslandFont", fonts, () => _settings.Font, v => { _settings.Font = v; ApplyLook(); })));
         BuildNewYearTile();
         // made again each time the page is opened: the frost's line follows the weather, the switches what was set elsewhere
-        NewYearHost.IsVisibleChanged += (_, _) => { if (NewYearHost.IsVisible) BuildNewYearTile(); };
+        if (!_newYearVisibilityHooked)
+        {
+            _newYearVisibilityHooked = true;
+            NewYearHost.IsVisibleChanged += (_, _) => { if (NewYearHost.IsVisible) BuildNewYearTile(); };
+        }
 
         // Island: the pill and its clock
         var size = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Изменить размер прямо на острове"), Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0) };
@@ -437,7 +442,20 @@ public partial class MainWindow
             })));
 
         // Behaviour: how soon it opens under the cursor
+        HoverDelayHost.Children.Clear();
+        VolumeModeHost.Children.Clear();
+        InvulnerableOpacityHost.Children.Clear();
         HoverDelayHost.Children.Add(SettingsSlider(L.T("Задержка раскрытия при наведении"), 0, 800, 50, () => _settings.HoverDelay, v => _settings.HoverDelay = v, v => L.F("{0} мс", v)));
+        VolumeModeHost.Children.Add(SettingsChoice(
+            L.T("Слайдер громкости"), "VolumeSliderMode",
+            [("player", L.T("Плеер / сайт")), ("app", L.T("Микшер")), ("master", L.T("Громкость ПК"))],
+            () => _settings.VolumeSliderMode,
+            v => { _settings.VolumeSliderMode = v; RefreshVolume(); }));
+        InvulnerableOpacityHost.Children.Add(SettingsSlider(
+            L.T("Непрозрачность в неуязвимости"), 20, 100, 5,
+            () => _settings.InvulnerableOpacity,
+            v => { _settings.InvulnerableOpacity = v; OnInvulnerableOpacityChanged(); },
+            v => v + "%"));
 
         // Notifications: the sound
         SoundHost.Children.Add(SettingsTile(L.T("ЗВУК"),
@@ -473,7 +491,7 @@ public partial class MainWindow
     /// <summary>
     /// Every 250 ms: the folded island turns a little see-through while the cursor is away from it (if the
     /// user chose so), and comes back solid as the cursor comes near, or when anything happens on it.
-    /// In invulnerability mode, opacity stays at 80% (or lower if idle opacity is set lower).
+    /// In invulnerability mode, opacity stays at InvulnerableOpacity (or lower if idle opacity is set lower).
     /// </summary>
     private void UpdateIdleDim()
     {
@@ -481,7 +499,7 @@ public partial class MainWindow
         bool dim = _settings.IdleOpacity < 100 && _mode == Mode.Compact && !Island.IsMouseOver && !_editMode && !_dragging
                    && _reach.Target < 0.02 && !_recording.IsRecording && !_voiceRec.IsRecording && _demoMedia == null;
         double target = dim ? Math.Clamp(_settings.IdleOpacity, 30, 100) / 100.0 : 1.0;
-        if (_invulnerable) target = Math.Min(0.80, target);
+        if (_invulnerable) target = Math.Min(InvulnerableAlpha, target);
         if (_idleTargetOpacity is double prev && Math.Abs(prev - target) < 0.001) return;
         _idleTargetOpacity = target;
         bool delay = !_invulnerable && dim;

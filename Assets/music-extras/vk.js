@@ -255,6 +255,41 @@
             } catch (e) {}
             return null;
         },
+        getVolume: function () {
+            try {
+                if (player && typeof player.getVolume === 'function') {
+                    var v = Number(player.getVolume());
+                    if (isFinite(v) && v >= 0) return v > 1 ? Math.min(1, v / 100) : v;
+                }
+                var el = audioEl();
+                if (el && isFinite(el.volume)) return el.muted ? 0 : el.volume;
+            } catch (e) {}
+            return null;
+        },
+        setVolume: function (v) {
+            var val = Math.max(0, Math.min(1, Number(v)));
+            if (!isFinite(val)) return false;
+            try {
+                if (adDom) {
+                    volumeBeforeAd = val;
+                    return true;
+                }
+                var acted = false;
+                if (player && typeof player.setVolume === 'function') {
+                    player.setVolume(val);
+                    acted = true;
+                }
+                var el = audioEl();
+                if (el) {
+                    el.volume = val;
+                    el.muted = val <= 0.001;
+                    acted = true;
+                }
+                if (acted) syncControlsSoon();
+                return acted;
+            } catch (e) {}
+            return false;
+        },
         inspect: function () {
             if (!player) findPlayer();
             var methods = [];

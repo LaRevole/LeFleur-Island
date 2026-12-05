@@ -41,6 +41,7 @@ public partial class MainWindow
         if (on == _gameFront) return;
         _gameFront = on;
         _gameText = null;
+        Karaoke.LowOverhead = on || _gameMode;
         Log.Write("game in front: " + (on ? "glass and music effects rest" : "back to normal"));
         CaptureFrost();
         SetEqualizer(!on && _lastMedia?.IsPlaying == true);
@@ -49,6 +50,7 @@ public partial class MainWindow
 
     private void OnGameModeChanged(bool game)
     {
+        Karaoke.LowOverhead = game || _gameFront;
         if (game && !IsToolRun) _fps.Start();
         else _fps.Stop();
         UpdateAuraVisibility();

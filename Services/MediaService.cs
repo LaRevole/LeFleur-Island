@@ -54,6 +54,7 @@ public sealed class MediaService : IDisposable
     private TimeSpan _position, _duration;
     private DateTimeOffset _positionAt;
     private bool _useAimp;
+    private int _propGen;
 
     public event Action? Changed;
 
@@ -378,6 +379,7 @@ public sealed class MediaService : IDisposable
     {
         lock (_lock)
         {
+            Interlocked.Increment(ref _propGen);
             _useAimp = false;
             if (_session != null)
             {
@@ -416,16 +418,18 @@ public sealed class MediaService : IDisposable
         else Changed?.Invoke();
     }
 
-    /// <summary>Reads the shown session again (state, position, its song): missed events, a dead session.</summary>
+    /// <summary>Reads the shown session again (state, timeline, its song): missed events, a dead or replaced session.</summary>
     private void Refresh()
     {
         if (_useAimp) return;
         var s = _session;
         if (s == null || _manager == null) return;
-        bool alive;
-        try { alive = _manager.GetSessions().Any(x => x.SourceAppUserModelId == s.SourceAppUserModelId); }
-        catch { alive = false; }
-        if (!alive)
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions;
+        try { sessions = _manager.GetSessions(); }
+        catch { sessions = []; }
+
+        var sameApp = sessions.Where(x => x.SourceAppUserModelId == s.SourceAppUserModelId).ToList();
+        if (sameApp.Count == 0)
         {
             Log.Write("media: the shown player's session is gone, taking Windows' current one");
             _chosen = "";
@@ -438,16 +442,36 @@ public sealed class MediaService : IDisposable
             catch (Exception e) { Log.Write("media: reattach: " + e.Message); }
             return;
         }
+
         bool was, now;
+        TimeSpan durBefore;
         lock (_lock)
         {
             if (s != _session) return;
             was = _playing;
+            durBefore = _duration;
             ReadPlayback(s);
+            ReadTimeline(s);
             now = _playing;
         }
-        if (was != now && !_useAimp) Changed?.Invoke();
-        _ = ReadPropertiesAsync(s);   // every 2 s: the song may have changed unheard (Yandex Music never says); an unchanged cover isn't decoded again
+
+        // If the same app has multiple SMTC sessions (e.g. player/tab recreated its session), prefer the actively playing one.
+        if (!now && sameApp.Count > 1)
+        {
+            var activeSame = sameApp.FirstOrDefault(x =>
+            {
+                try { return x.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+                catch { return false; }
+            });
+            if (activeSame != null)
+            {
+                Attach(activeSame);
+                return;
+            }
+        }
+
+        if ((was != now || durBefore != _duration) && !_useAimp) Changed?.Invoke();
+        _ = ReadPropertiesAsync(s);   // every 2 s: the song may have changed unheard; an unchanged cover isn't decoded again
     }
 
     private void OnPropertiesChanged(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e)
@@ -502,10 +526,41 @@ public sealed class MediaService : IDisposable
     private bool _canShuffle;
 
     public Func<string?>? OwnFileGet { get; set; }
+    public Func<double>? OwnVolumeGet { get; set; }
+    public Action<double>? OwnVolumeSet { get; set; }
     public Func<Windows.Media.MediaPlaybackAutoRepeatMode>? OwnRepeatGet { get; set; }
     public Action? OwnRepeatCycle { get; set; }
     public Func<(bool CanShuffle, bool Shuffle)>? OwnShuffleGet { get; set; }
     public Action? OwnShuffleToggle { get; set; }
+
+    /// <summary>Gets the player's own internal volume (AIMP / built-in player) when supported.</summary>
+    public (float Volume, bool Supported) GetPlayerVolume()
+    {
+        lock (_lock)
+        {
+            if (_useAimp && _aimp.IsConnected && _aimp.Current is { Volume: >= 0 } aimp)
+                return (aimp.Volume / 100f, true);
+            if (_session != null && IsOwn(_appId) && OwnVolumeGet != null)
+                return ((float)Math.Clamp(OwnVolumeGet(), 0, 1), true);
+            return (0, false);
+        }
+    }
+
+    /// <summary>Sets the player's own internal volume (AIMP / built-in player); false when unsupported.</summary>
+    public bool SetPlayerVolume(float volume)
+    {
+        if (_useAimp && _aimp.IsConnected)
+        {
+            _aimp.SetVolume(volume);
+            return true;
+        }
+        if (_session != null && IsOwn(_appId) && OwnVolumeSet != null)
+        {
+            OwnVolumeSet(Math.Clamp(volume, 0f, 1f));
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>The player's repeat mode (null when it doesn't tell) and whether it lets us change it.</summary>
     public Windows.Media.MediaPlaybackAutoRepeatMode? Repeat
@@ -644,39 +699,56 @@ public sealed class MediaService : IDisposable
 
     private async Task ReadPropertiesAsync(GlobalSystemMediaTransportControlsSession s)
     {
+        int gen = Interlocked.Increment(ref _propGen);
         try
         {
             var props = await s.TryGetMediaPropertiesAsync();
-            if (props == null) return;
-            // the cover is known by its bytes: read again unchanged it is not decoded again (no flicker, no new cover
-            // colour); changed — some players send the new cover a moment after the new title — it is taken
-            var bytes = props.Thumbnail != null ? await ReadArtAsync(props.Thumbnail) : null;
-            string artKey = bytes == null ? "" : ArtKey(bytes);
-            bool songChanged, artChanged;
+            if (props == null || gen != Volatile.Read(ref _propGen)) return;
+
+            string newTitle = props.Title ?? "";
+            string newArtist = props.Artist ?? "";
+            string newAlbum = props.AlbumTitle ?? "";
+            var thumbRef = props.Thumbnail;
+            bool songChanged;
+            bool notifyMeta;
             lock (_lock)
             {
-                if (s != _session) return;
-                songChanged = _title != (props.Title ?? "") || _artist != (props.Artist ?? "") || _album != (props.AlbumTitle ?? "");
+                if (s != _session || gen != Volatile.Read(ref _propGen)) return;
+                songChanged = _title != newTitle || _artist != newArtist || _album != newAlbum;
+                _title = newTitle;
+                _artist = newArtist;
+                _album = newAlbum;
+                if (thumbRef == null && _art != null) { _art = null; _artKey = ""; }
+                notifyMeta = !_useAimp && songChanged;
+            }
+            if (notifyMeta) Changed?.Invoke();
+
+            // the cover is known by its bytes: read again unchanged it is not decoded again (no flicker, no new cover
+            // colour); read after metadata so a slow or failing thumbnail stream never blocks a track title change
+            var bytes = thumbRef != null ? await ReadArtAsync(thumbRef) : null;
+            if (gen != Volatile.Read(ref _propGen)) return;
+            string artKey = bytes == null ? "" : ArtKey(bytes);
+            bool artChanged;
+            lock (_lock)
+            {
+                if (s != _session || gen != Volatile.Read(ref _propGen)) return;
                 artChanged = artKey != _artKey;
-                _title = props.Title ?? "";
-                _artist = props.Artist ?? "";
-                _album = props.AlbumTitle ?? "";
             }
             var art = artChanged && bytes != null ? DecodeArt(bytes) : null;
-            bool notify;
+            bool notifyArt;
             lock (_lock)
             {
-                if (s != _session) return;
+                if (s != _session || gen != Volatile.Read(ref _propGen)) return;
                 if (artChanged) { _art = art; _artKey = artKey; }
-                notify = !_useAimp && (songChanged || artChanged);
+                notifyArt = !_useAimp && artChanged;
             }
-            if (notify) Changed?.Invoke();
+            if (notifyArt) Changed?.Invoke();
             // a new song with the old song's cover still: the player sends its cover late — look again shortly
             if (songChanged && !artChanged && artKey.Length > 0) LookAgain(s, 1200, 3500);
         }
         catch
         {
-            if (s == _session && !_useAimp) Changed?.Invoke();   // the session it attached to: show what is known (never a stale song)
+            if (s == _session && !_useAimp && gen == Volatile.Read(ref _propGen)) Changed?.Invoke();   // the session it attached to: show what is known (never a stale song)
         }
     }
 
@@ -817,25 +889,34 @@ public sealed class MediaService : IDisposable
 
     public static string PrettyAppName(string aumid)
     {
-        if (string.IsNullOrEmpty(aumid)) return "";
-        if (aumid.StartsWith("msedgewebview2", StringComparison.OrdinalIgnoreCase) && WebPlayerName.Length > 0) return L.T(WebPlayerName);
-        if (IsOwn(aumid)) return "LeFleur Island";
-        // the Yandex Music app ("ru.yandex.desktop.music") and its old Store version ("A025C540.Yandex.Music_…!App")
-        if (aumid.Contains("yandex", StringComparison.OrdinalIgnoreCase) && aumid.Contains("music", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(aumid)) return "";
+        var clean = aumid.Trim().Trim('"');
+        if (clean.StartsWith("msedgewebview2", StringComparison.OrdinalIgnoreCase) && WebPlayerName.Length > 0) return L.T(WebPlayerName);
+        if (IsOwn(clean)) return "LeFleur Island";
+        // the Yandex Music app ("ru.yandex.desktop.music", Store version, or full path "C:\...\Яндекс Музыка.exe")
+        if ((clean.Contains("yandex", StringComparison.OrdinalIgnoreCase) && clean.Contains("music", StringComparison.OrdinalIgnoreCase))
+            || (clean.Contains("яндекс", StringComparison.OrdinalIgnoreCase) && clean.Contains("музык", StringComparison.OrdinalIgnoreCase)))
             return L.T("Яндекс Музыка");
-        if (aumid.Contains("yandex.browser", StringComparison.OrdinalIgnoreCase)
-            || aumid.Equals("browser.exe", StringComparison.OrdinalIgnoreCase)
-            || aumid.Contains("yandexbrowser", StringComparison.OrdinalIgnoreCase))
+        if (clean.Contains("yandex.browser", StringComparison.OrdinalIgnoreCase)
+            || clean.Equals("browser.exe", StringComparison.OrdinalIgnoreCase)
+            || clean.Contains("yandexbrowser", StringComparison.OrdinalIgnoreCase)
+            || clean.EndsWith("\\browser.exe", StringComparison.OrdinalIgnoreCase)
+            || clean.EndsWith("/browser.exe", StringComparison.OrdinalIgnoreCase))
             return L.T("Яндекс Браузер");
         // installed web apps: "Chrome._crx_<id>", "MSEdge._crx_<id>"
-        var crx = aumid.IndexOf("._crx_", StringComparison.OrdinalIgnoreCase);
-        if (crx > 0) return (aumid[..crx].Equals("MSEdge", StringComparison.OrdinalIgnoreCase) ? "Edge" : aumid[..crx]) + L.T(" · веб-приложение");
-        var name = aumid;
+        var crx = clean.IndexOf("._crx_", StringComparison.OrdinalIgnoreCase);
+        if (crx > 0) return (clean[..crx].Equals("MSEdge", StringComparison.OrdinalIgnoreCase) ? "Edge" : clean[..crx]) + L.T(" · веб-приложение");
+        var name = clean;
+        if (name.Contains('\\') || name.Contains('/')) name = Path.GetFileName(name);
         var bang = name.LastIndexOf('!');
         if (bang >= 0) name = name[(bang + 1)..];
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
         name = name.Replace("App", "", StringComparison.Ordinal).Trim();
         if (name.Length == 0) return "";
+        if (name.Equals("aimp", StringComparison.OrdinalIgnoreCase)) return "AIMP";
+        if (name.Equals("vlc", StringComparison.OrdinalIgnoreCase)) return "VLC";
+        if (name.Equals("chrome", StringComparison.OrdinalIgnoreCase)) return "Chrome";
+        if (name.Equals("msedge", StringComparison.OrdinalIgnoreCase)) return "Edge";
         // Firefox and some others report a hash instead of a name.
         if (name.Length >= 12 && name.All(Uri.IsHexDigit)) return L.T("Браузер");
         return char.ToUpper(name[0]) + name[1..];

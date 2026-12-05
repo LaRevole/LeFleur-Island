@@ -102,7 +102,7 @@ public partial class MainWindow
         if (_callPill != null) return;
         if (_sideLayer == null)
         {
-            _sideLayer = new Canvas { Opacity = _invulnerable ? 0.80 : 1.0 };
+            _sideLayer = new Canvas { Opacity = _invulnerable ? InvulnerableAlpha : 1.0 };
             Root.Children.Add(_sideLayer);
         }
 

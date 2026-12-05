@@ -41,7 +41,7 @@ public partial class MainWindow
     private void UpdateWidgetPause()
     {
         if (!_settings.WidgetsEnabled || _widgets.Count == 0) return;
-        bool fullscreen = !Settings.ReadOnly && _hwnd != IntPtr.Zero && Native.IsFullscreenAppActive(_hwnd);
+        bool fullscreen = _gameFront || (!Settings.ReadOnly && _hwnd != IntPtr.Zero && Native.IsFullscreenAppActive(_hwnd));
         bool all = WidgetPause.All(fullscreen, _displayOff, _sessionLocked, _settings.WidgetsPaused) && !_widgetsEditing;
         string reason = !all ? "" : _settings.WidgetsPaused ? "paused by the user" : fullscreen ? "full screen" : _displayOff ? "screen off" : "locked";
         if (reason != _pauseReason) { Log.Write("widgets: " + (reason.Length > 0 ? "paused (" + reason + ")" : "running")); _pauseReason = reason; }

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -58,27 +59,34 @@ public static class ColorTools
 public static class AudioMatch
 {
     /// <summary>
-    /// How well a process (its exe name, and its package family if it is a Store app) fits the player's media
-    /// id (AUMID). 0 = not this one. A Store app's AUMID starts with its package family ("Family!App"); a
-    /// desktop app's names the exe; browsers that report a hash instead are matched by their exe names.
+    /// How well a process (its exe name, package family if Store app, and optional full exe path) fits the player's
+    /// media id (AUMID). 0 = not this one. Supports full absolute .exe paths in either AUMID or processPath.
     /// </summary>
-    public static int Score(string aumid, string processName, string? packageFamily)
+    public static int Score(string aumid, string processName, string? packageFamily, string? processPath = null)
     {
         if (string.IsNullOrWhiteSpace(aumid) || string.IsNullOrWhiteSpace(processName)) return 0;
-        var id = aumid.ToLowerInvariant();
+        var id = aumid.Trim().Trim('"').ToLowerInvariant();
         var proc = processName.ToLowerInvariant();
         if (proc.EndsWith(".exe")) proc = proc[..^4];
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            var fullProc = processPath.Trim().Trim('"').ToLowerInvariant();
+            if (id == fullProc) return 100;
+        }
         int bang = id.IndexOf('!');
         if (packageFamily is { Length: > 0 } fam && bang > 0 && id[..bang] == fam.ToLowerInvariant()) return 100;
-        var exe = id.Replace(".exe", "");
-        if (exe == proc || exe.EndsWith("\\" + proc) || exe.EndsWith("/" + proc)) return 90;
+        var exeName = (id.Contains('\\') || id.Contains('/'))
+            ? Path.GetFileNameWithoutExtension(id)
+            : id.Replace(".exe", "");
+        if (exeName == proc || id.Replace(".exe", "") == proc) return 90;
         // a hash (Firefox and its forks name their media sessions after their install path's hash)
-        if (exe.Length >= 12 && exe.All(Uri.IsHexDigit)) return proc is "firefox" or "librewolf" or "waterfox" or "zen" or "floorp" ? 40 : 0;
+        if (exeName.Length >= 12 && exeName.All(Uri.IsHexDigit)) return proc is "firefox" or "librewolf" or "waterfox" or "zen" or "floorp" ? 40 : 0;
         // the Yandex Music app reports "ru.yandex.desktop.music" from "Яндекс Музыка.exe"
-        if (id.Contains("yandex") && id.Contains("music") && (proc.Contains("яндекс") || proc.Replace(" ", "").Contains("yandexmusic"))) return 80;
+        if ((id.Contains("yandex") && id.Contains("music") || id.Contains("яндекс") && id.Contains("музык"))
+            && (proc.Contains("яндекс") || proc.Replace(" ", "").Contains("yandexmusic"))) return 80;
         // words any player could have would match the wrong app ("desktop" GitHub Desktop, "music" YouTube Music Desktop)
-        var tokens = exe.Split(['.', '_', '!', ' ', '-', '\\', '/'], StringSplitOptions.RemoveEmptyEntries)
-                        .Where(t => t.Length >= 4 && t is not ("microsoft" or "app" or "desktop" or "music" or "player" or "media") && !t.All(Uri.IsHexDigit));
+        var tokens = exeName.Split(['.', '_', '!', ' ', '-', '\\', '/'], StringSplitOptions.RemoveEmptyEntries)
+                            .Where(t => t.Length >= 4 && t is not ("microsoft" or "app" or "desktop" or "music" or "player" or "media") && !t.All(Uri.IsHexDigit));
         return tokens.Any(t => proc.Contains(t) || t.Contains(proc)) ? 60 : 0;
     }
 }

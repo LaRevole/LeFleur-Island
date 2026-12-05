@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 
 namespace DynamicIsland.Services;
 
@@ -29,7 +30,10 @@ public static class MusicSources
     /// </summary>
     public static Source? Find(string appId, string? windowTitle = null)
     {
-        foreach (var text in new[] { appId, windowTitle })
+        var normalizedId = appId;
+        if (!string.IsNullOrEmpty(appId) && (appId.Contains('\\') || appId.Contains('/')))
+            normalizedId = Path.GetFileNameWithoutExtension(appId.Trim().Trim('"')) + " " + appId;
+        foreach (var text in new[] { normalizedId, windowTitle })
         {
             if (string.IsNullOrEmpty(text)) continue;
             var t = text.ToLowerInvariant();

@@ -1,8 +1,11 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using DynamicIsland.Services;
 
 namespace DynamicIsland;
@@ -161,7 +164,7 @@ public partial class MainWindow
 
     private void ShowTranslationCard(string original, string translated, string from, string to)
     {
-        var (win, body, buttons, title) = OpenCard(430);
+        var (win, body, buttons, title) = OpenCard(430, allowInvulnerable: false);
         title.Text = $"{from.ToUpperInvariant()} → {to.ToUpperInvariant()}";
 
         var preview = new TextBlock
@@ -207,7 +210,97 @@ public partial class MainWindow
         }));
         buttons.Children.Add(CardButton(L.T("Закрыть"), "GhostPill", () => win.Close()));
 
+        AttachTranslationAutoClose(win);
         win.Show();
         win.Activate();
+    }
+
+    private Native.LowLevelMouseProc? _translateMouseProc;
+
+    /// <summary>
+    /// Auto-closes the translation card after 10 s of inactivity when the pointer is outside it,
+    /// or immediately on a double-click anywhere on screen outside the card.
+    /// </summary>
+    private void AttachTranslationAutoClose(Window win)
+    {
+        DateTime lastActive = DateTime.UtcNow;
+        void KeepAlive() => lastActive = DateTime.UtcNow;
+
+        win.MouseEnter += (_, _) => KeepAlive();
+        win.MouseMove += (_, _) => KeepAlive();
+        win.PreviewMouseDown += (_, _) => KeepAlive();
+        win.PreviewMouseWheel += (_, _) => KeepAlive();
+        win.PreviewKeyDown += (_, _) => KeepAlive();
+
+        bool CursorInsideWindow()
+        {
+            if (win.IsMouseOver) return true;
+            var hwnd = new WindowInteropHelper(win).Handle;
+            if (hwnd == IntPtr.Zero || !Native.GetWindowRect(hwnd, out var r) || !Native.GetCursorPos(out var pt))
+                return false;
+            return pt.X >= r.Left && pt.X <= r.Right && pt.Y >= r.Top && pt.Y <= r.Bottom;
+        }
+
+        var idleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        idleTimer.Tick += (_, _) =>
+        {
+            if (!win.IsVisible) return;
+            if (CursorInsideWindow()) { KeepAlive(); return; }
+            if (DateTime.UtcNow - lastActive >= TimeSpan.FromSeconds(10))
+                win.Close();
+        };
+        idleTimer.Start();
+
+        IntPtr hook = IntPtr.Zero;
+        long lastClickAt = 0;
+        Native.POINT lastClickPt = default;
+
+        _translateMouseProc = (nCode, wParam, lParam) =>
+        {
+            if (nCode >= 0 && wParam.ToInt32() == Native.WM_LBUTTONDOWN && lParam != IntPtr.Zero)
+            {
+                var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+                var hwnd = new WindowInteropHelper(win).Handle;
+                bool inside = hwnd != IntPtr.Zero && Native.GetWindowRect(hwnd, out var r)
+                              && info.pt.X >= r.Left && info.pt.X <= r.Right && info.pt.Y >= r.Top && info.pt.Y <= r.Bottom;
+                if (inside)
+                {
+                    KeepAlive();
+                    lastClickAt = 0;
+                }
+                else
+                {
+                    long now = Environment.TickCount64;
+                    long dblMs = Math.Max(200, (long)Native.GetDoubleClickTime());
+                    int maxDx = Math.Max(4, Native.GetSystemMetrics(Native.SM_CXDOUBLECLK));
+                    int maxDy = Math.Max(4, Native.GetSystemMetrics(Native.SM_CYDOUBLECLK));
+                    if (lastClickAt > 0 && now - lastClickAt <= dblMs
+                        && Math.Abs(info.pt.X - lastClickPt.X) <= maxDx
+                        && Math.Abs(info.pt.Y - lastClickPt.Y) <= maxDy)
+                    {
+                        lastClickAt = 0;
+                        win.Dispatcher.BeginInvoke(() => { if (win.IsVisible) win.Close(); });
+                    }
+                    else
+                    {
+                        lastClickAt = now;
+                        lastClickPt = info.pt;
+                    }
+                }
+            }
+            return Native.CallNextHookEx(hook, nCode, wParam, lParam);
+        };
+        hook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, _translateMouseProc, IntPtr.Zero, 0);
+
+        win.Closed += (_, _) =>
+        {
+            idleTimer.Stop();
+            if (hook != IntPtr.Zero)
+            {
+                Native.UnhookWindowsHookEx(hook);
+                hook = IntPtr.Zero;
+            }
+            _translateMouseProc = null;
+        };
     }
 }

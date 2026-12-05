@@ -17,7 +17,8 @@ public sealed record AimpTrack(
     bool IsPlaying,
     bool Repeat,
     bool Shuffle,
-    BitmapImage? Art);
+    BitmapImage? Art,
+    int Volume = -1);
 
 /// <summary>
 /// Reads now-playing metadata, progress, repeat state and album art from AIMP's built-in
@@ -40,6 +41,7 @@ public sealed class AimpRemote : IDisposable
     private const int AIMP_RA_PROPERTY_PLAYER_POSITION = 0x20;
     private const int AIMP_RA_PROPERTY_PLAYER_DURATION = 0x30;
     private const int AIMP_RA_PROPERTY_PLAYER_STATE = 0x40;
+    private const int AIMP_RA_PROPERTY_VOLUME = 0x50;
     private const int AIMP_RA_PROPERTY_TRACK_REPEAT = 0x70;
     private const int AIMP_RA_PROPERTY_TRACK_SHUFFLE = 0x80;
 
@@ -219,7 +221,8 @@ public sealed class AimpRemote : IDisposable
             {
                 int prop = unchecked((int)lParam.ToInt64());
                 if (prop is AIMP_RA_PROPERTY_PLAYER_STATE or AIMP_RA_PROPERTY_PLAYER_POSITION
-                    or AIMP_RA_PROPERTY_PLAYER_DURATION or AIMP_RA_PROPERTY_TRACK_REPEAT or AIMP_RA_PROPERTY_TRACK_SHUFFLE)
+                    or AIMP_RA_PROPERTY_PLAYER_DURATION or AIMP_RA_PROPERTY_VOLUME
+                    or AIMP_RA_PROPERTY_TRACK_REPEAT or AIMP_RA_PROPERTY_TRACK_SHUFFLE)
                 {
                     RefreshPlayback(notifyOnlyOnDrift: false);
                 }
@@ -269,6 +272,7 @@ public sealed class AimpRemote : IDisposable
         int state = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE);
         int posMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_POSITION);
         int durMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_DURATION);
+        int vol = Math.Clamp(GetProp(aimp, AIMP_RA_PROPERTY_VOLUME), 0, 100);
         bool repeat = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_REPEAT) != 0;
         bool shuffle = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_SHUFFLE) != 0;
         bool playing = state == 2;
@@ -309,7 +313,8 @@ public sealed class AimpRemote : IDisposable
                 IsPlaying: playing,
                 Repeat: repeat,
                 Shuffle: shuffle,
-                Art: art);
+                Art: art,
+                Volume: vol);
         }
 
         Changed?.Invoke();
@@ -341,6 +346,7 @@ public sealed class AimpRemote : IDisposable
         int state = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE);
         int posMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_POSITION);
         int durMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_DURATION);
+        int vol = Math.Clamp(GetProp(aimp, AIMP_RA_PROPERTY_VOLUME), 0, 100);
         bool repeat = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_REPEAT) != 0;
         bool shuffle = GetProp(aimp, AIMP_RA_PROPERTY_TRACK_SHUFFLE) != 0;
         bool playing = state == 2;
@@ -365,6 +371,7 @@ public sealed class AimpRemote : IDisposable
 
                 bool drifted = (pos - expected).Duration() > TimeSpan.FromMilliseconds(800);
                 bool stateChanged = _current.IsPlaying != playing || _current.Repeat != repeat || _current.Shuffle != shuffle ||
+                                    _current.Volume != vol ||
                                     (dur > TimeSpan.Zero && (_current.Duration - dur).Duration() > TimeSpan.FromMilliseconds(500));
 
                 if (!notifyOnlyOnDrift || stateChanged || drifted)
@@ -377,6 +384,7 @@ public sealed class AimpRemote : IDisposable
                         IsPlaying = playing,
                         Repeat = repeat,
                         Shuffle = shuffle,
+                        Volume = vol,
                     };
                     notify = true;
                 }
@@ -446,6 +454,25 @@ public sealed class AimpRemote : IDisposable
     public void CycleRepeat() => ToggleBoolProp(AIMP_RA_PROPERTY_TRACK_REPEAT);
 
     public void ToggleShuffle() => ToggleBoolProp(AIMP_RA_PROPERTY_TRACK_SHUFFLE);
+
+    public void SetVolume(float volume)
+    {
+        IntPtr aimp;
+        lock (_lock) aimp = _aimpHwnd;
+        if (aimp == IntPtr.Zero) return;
+        int pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100);
+        SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_VOLUME | AIMP_RA_PROPVALUE_SET), (IntPtr)pct, SMTO_ABORTIFHUNG, 150, out _);
+        bool updated = false;
+        lock (_lock)
+        {
+            if (_current != null)
+            {
+                _current = _current with { Volume = pct };
+                updated = true;
+            }
+        }
+        if (updated) Changed?.Invoke();
+    }
 
     private void ToggleBoolProp(int propId)
     {

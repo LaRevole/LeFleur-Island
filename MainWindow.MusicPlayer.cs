@@ -25,6 +25,9 @@ public partial class MainWindow
     private bool _musicFullView;                                    // the player with lyrics instead of the open site
     private readonly HashSet<string> _extrasAttached = new(StringComparer.OrdinalIgnoreCase);
     private bool? _webLiked, _webShuffle;
+    private float? _webVolume;
+    private long _webVolumeSetAt;
+    private long _webVolumeSentAt;
     private Windows.Media.MediaPlaybackAutoRepeatMode? _webRepeat;
     private string _musicSubfolder = "";
     private int _musicSearch;
@@ -52,6 +55,8 @@ public partial class MainWindow
         _player.ExtrasChanged += () => Dispatcher.BeginInvoke(RefreshMusicExtras);
         _media.OwnSeek = _player.Seek;
         _media.OwnFileGet = () => _player.CurrentFile;
+        _media.OwnVolumeGet = () => _player.Volume;
+        _media.OwnVolumeSet = v => _player.Volume = v;
         _media.OwnRepeatGet = () => _player.Repeat;
         _media.OwnRepeatCycle = _player.CycleRepeat;
         _media.OwnShuffleGet = () => (_player.CanShuffle, _player.Shuffle);
@@ -110,7 +115,7 @@ public partial class MainWindow
         if (_musicSource.IsSite)
         {
             if (_musicSite == _musicSource) ShowMusicPart();
-            else { _musicLastUrl = ""; _webLiked = null; _webRepeat = null; _webShuffle = null; _ = OpenMusicSiteAsync(_musicSource, _musicSource.Home); }
+            else { _musicLastUrl = ""; _webLiked = null; _webRepeat = null; _webShuffle = null; _webVolume = null; _ = OpenMusicSiteAsync(_musicSource, _musicSource.Home); }
         }
         else _ = SearchMusicAsync();
     }
@@ -497,6 +502,7 @@ public partial class MainWindow
         _webLiked = null;
         _webRepeat = null;
         _webShuffle = null;
+        _webVolume = null;
         MediaService.WebPlayerName = "";
         try
         {
@@ -528,6 +534,11 @@ public partial class MainWindow
                     : null;
             _webLiked = ReadBool(root, "liked");
             _webShuffle = ReadBool(root, "shuffle");
+            if (root.TryGetProperty("volume", out var volEl) && volEl.ValueKind == System.Text.Json.JsonValueKind.Number
+                && volEl.TryGetDouble(out var wv) && Environment.TickCount64 - _webVolumeSetAt > 450)
+            {
+                _webVolume = (float)Math.Clamp(wv, 0, 1);
+            }
             _webRepeat = root.TryGetProperty("repeat", out var rep) && rep.ValueKind == System.Text.Json.JsonValueKind.String
                 ? rep.GetString() switch
                 {
@@ -537,7 +548,12 @@ public partial class MainWindow
                     _ => null,
                 }
                 : null;
-            Dispatcher.BeginInvoke(RefreshMusicExtras);
+            Dispatcher.BeginInvoke(() =>
+            {
+                RefreshMusicExtras();
+                if (_mode == Mode.Expanded && TabMusic.IsChecked == true && !VolumeSlider.IsMouseCaptureWithin)
+                    RefreshVolume();
+            });
         }
         catch { /* ignore malformed page messages */ }
     }
@@ -556,6 +572,24 @@ public partial class MainWindow
         await Task.Delay(350);
         if (WebViewHelper.TryCore(_musicWeb) is { } core && !core.IsSuspended)
             _ = core.ExecuteScriptAsync("window.__islandMusic?.sync(true)");
+    }
+
+    private void SetWebMusicVolume(float volume, bool force)
+    {
+        var core = WebViewHelper.TryCore(_musicWeb);
+        if (core == null) return;
+        long now = Environment.TickCount64;
+        _webVolume = Math.Clamp(volume, 0f, 1f);
+        _webVolumeSetAt = now;
+        if (!force && now - _webVolumeSentAt < 55) return;
+        _webVolumeSentAt = now;
+        try
+        {
+            if (core.IsSuspended) core.Resume();
+            var literal = _webVolume.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            _ = core.ExecuteScriptAsync($"window.__islandMusic?.setVolume({literal});");
+        }
+        catch (Exception ex) { Log.Write("music web volume: " + ex.GetType().Name); }
     }
 
     private async Task<bool> InvokeWebMusicActionAsync(string method)

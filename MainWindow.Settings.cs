@@ -228,7 +228,7 @@ public partial class MainWindow
             InvulnerableHotkeyBox.Items.Add(L.T("Выключено"));
         }
         InvulnerableHotkeyBox.SelectedIndex = Array.FindIndex(InvulnerableHotkeys, h => h.Name == _settings.InvulnerableHotkey) is int gi && gi >= 0 ? gi : InvulnerableHotkeys.Length;
-        InvulnerableHotkeyStatus.Text = L.T("Опускает непрозрачность до 80% и пропускает мышь сквозь остров.");
+        InvulnerableHotkeyStatus.Text = InvulnerableHotkeyHint();
         if (MicMuteHotkeyBox.Items.Count == 0)
         {
             foreach (var h in MicMuteHotkeys) MicMuteHotkeyBox.Items.Add(h.Name);
@@ -491,6 +491,9 @@ public partial class MainWindow
             : L.T("Это сочетание уже занято другой программой — выберите другое.");
     }
 
+    private string InvulnerableHotkeyHint() =>
+        L.F("Опускает непрозрачность до {0}% и пропускает мышь сквозь остров.", InvulnerablePercent);
+
     private void InvulnerableHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (_settingsLoading || InvulnerableHotkeyBox.SelectedIndex < 0) return;
@@ -498,7 +501,7 @@ public partial class MainWindow
         _settings.InvulnerableHotkey = i < InvulnerableHotkeys.Length ? InvulnerableHotkeys[i].Name : "";
         _settings.Save();
         InvulnerableHotkeyStatus.Text = RegisterInvulnerableHotkey()
-            ? L.T("Опускает непрозрачность до 80% и пропускает мышь сквозь остров.")
+            ? InvulnerableHotkeyHint()
             : L.T("Это сочетание уже занято другой программой — выберите другое.");
     }
 

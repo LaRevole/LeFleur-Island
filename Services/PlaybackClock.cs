@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace DynamicIsland.Services;
 
 /// <summary>
@@ -64,9 +66,11 @@ public sealed class PlaybackClock
     /// </summary>
     public static int SourceLeadMs(string appId)
     {
-        var id = appId.ToLowerInvariant();
+        var id = appId.Trim().Trim('"').ToLowerInvariant();
+        if (id.Contains('\\') || id.Contains('/')) id = Path.GetFileNameWithoutExtension(id);
         bool browser = id.Contains("chrome") || id.Contains("msedge") || id.Contains("firefox") || id.Contains("yandex.browser")
-                       || id.Contains("opera") || id.Contains("brave") || id.Contains("vivaldi") || id.StartsWith("browser")
+                       || id.Contains("yandexbrowser") || id.Contains("opera") || id.Contains("brave") || id.Contains("vivaldi")
+                       || id.StartsWith("browser", StringComparison.Ordinal)
                        || id.Length >= 12 && id.All(Uri.IsHexDigit);   // Firefox shows up as a bare hash
         return browser ? 500 : 0;
     }

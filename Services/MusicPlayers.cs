@@ -47,6 +47,13 @@ public static class MusicPlayers
     /// <summary>The source with this id; the first one when it is unknown.</summary>
     public static Player ById(string id) => All.FirstOrDefault(p => p.Id == id) ?? All[0];
 
+    /// <summary>Finds an embedded site/player by its id or display name; null when unknown.</summary>
+    public static Player? ByName(string? nameOrId) =>
+        string.IsNullOrWhiteSpace(nameOrId)
+            ? null
+            : All.FirstOrDefault(p => p.Name.Equals(nameOrId, StringComparison.OrdinalIgnoreCase)
+                                   || p.Id.Equals(nameOrId, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>The folders inside the music folder that hold music: its playlists.</summary>
     public static List<string> FindFolders(string folder) =>
         FindFiles(folder, "", 5000).Select(f => Path.GetDirectoryName(f)!).Distinct().Where(d => d != folder.TrimEnd('\\', '/')).ToList();
@@ -65,6 +72,137 @@ public static class MusicPlayers
             .Where(f => Types.Contains(Path.GetExtension(f).ToLowerInvariant()))
             .Where(f => words.All(w => Path.GetRelativePath(folder, f).Contains(w, StringComparison.CurrentCultureIgnoreCase)))
             .Take(max).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Locates AIMP.exe from a running AIMP process or standard installation paths.</summary>
+    public static string? FindAimpExecutable()
+    {
+        try
+        {
+            var procs = System.Diagnostics.Process.GetProcessesByName("AIMP");
+            try
+            {
+                foreach (var p in procs)
+                {
+                    var path = Native.ProcessPath((uint)p.Id);
+                    if (!string.IsNullOrWhiteSpace(path) && File.Exists(path)) return path;
+                }
+            }
+            finally { foreach (var p in procs) p.Dispose(); }
+        }
+        catch { /* ignore */ }
+
+        string[] candidates =
+        [
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AIMP", "AIMP.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "AIMP", "AIMP.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AIMP", "AIMP.exe"),
+        ];
+        foreach (var c in candidates)
+            if (!string.IsNullOrWhiteSpace(c) && File.Exists(c)) return c;
+
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\AIMP.exe");
+            if (key?.GetValue(null) is string regPath && File.Exists(regPath.Trim('"')))
+                return regPath.Trim('"');
+        }
+        catch { /* ignore */ }
+
+        return null;
+    }
+
+    /// <summary>Opens a local audio file in AIMP (reusing the running single-instance player when open).</summary>
+    public static bool LaunchInAimp(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return false;
+        var exe = FindAimpExecutable();
+        if (exe == null) return false;
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, $"\"{filePath}\"")
+            {
+                UseShellExecute = false,
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("liked: launch AIMP: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Searches AIMP playlists (%APPDATA%\AIMP\PLS\*.aimppl4) and local music folders for a saved favorite
+    /// ("Artist — Title" or "Title") whose file path wasn't cached yet.
+    /// </summary>
+    public static string? FindLocalTrackMatch(string trackKey, string? aimpPlaylistsDir = null, params string?[] folders)
+    {
+        if (string.IsNullOrWhiteSpace(trackKey)) return null;
+        var sep = trackKey.IndexOf(" — ", StringComparison.Ordinal);
+        string artist = sep >= 0 ? trackKey[..sep].Trim() : "";
+        string title = sep >= 0 ? trackKey[(sep + 3)..].Trim() : trackKey.Trim();
+        string fullQuery = (artist + " " + title).Trim();
+        var fullTokens = TokenizeTrack(fullQuery);
+        var titleTokens = TokenizeTrack(title);
+        if (titleTokens.Count == 0 && fullTokens.Count == 0) return null;
+
+        var candidates = new List<string>();
+        var plsDir = aimpPlaylistsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AIMP", "PLS");
+        if (Directory.Exists(plsDir))
+        {
+            try
+            {
+                foreach (var pls in Directory.EnumerateFiles(plsDir, "*.aimppl4"))
+                {
+                    foreach (var rawLine in File.ReadLines(pls, System.Text.Encoding.Unicode))
+                    {
+                        if (rawLine.Length < 4 || rawLine[1] != ':' && !rawLine.StartsWith(@"\\", StringComparison.Ordinal)) continue;
+                        int bar = rawLine.IndexOf('|');
+                        var p = (bar > 0 ? rawLine[..bar] : rawLine).Trim();
+                        if (Types.Contains(Path.GetExtension(p).ToLowerInvariant()) && File.Exists(p))
+                            candidates.Add(p);
+                    }
+                }
+            }
+            catch { /* unreadable playlist */ }
+        }
+
+        string? best = PickBestTrackFile(candidates, fullTokens, titleTokens);
+        if (best != null) return best;
+
+        foreach (var folder in folders.Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var found = FindFiles(folder!, fullQuery, 40);
+            if (found.Count == 0 && title.Length > 0) found = FindFiles(folder!, title, 40);
+            best = PickBestTrackFile(found, fullTokens, titleTokens);
+            if (best != null) return best;
+        }
+        return null;
+    }
+
+    private static List<string> TokenizeTrack(string s) =>
+        s.Split([' ', '-', '—', '_', '.', ',', '(', ')', '[', ']'], StringSplitOptions.RemoveEmptyEntries)
+         .Where(t => t.Length >= 2)
+         .ToList();
+
+    private static string? PickBestTrackFile(IEnumerable<string> paths, List<string> fullTokens, List<string> titleTokens)
+    {
+        string? best = null;
+        int bestScore = 0;
+        foreach (var p in paths)
+        {
+            var name = Path.GetFileNameWithoutExtension(p);
+            if (fullTokens.Count > 0 && fullTokens.All(t => name.Contains(t, StringComparison.OrdinalIgnoreCase)))
+                return p;
+            if (titleTokens.Count > 0 && titleTokens.All(t => name.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                int score = fullTokens.Count(t => p.Contains(t, StringComparison.OrdinalIgnoreCase)) + 1;
+                if (score > bestScore) { bestScore = score; best = p; }
+            }
+        }
+        return best;
     }
 }
 
@@ -143,6 +281,7 @@ public sealed class AtollPlayer
     private MediaPlayer? _player;
     private MediaPlaybackList? _list;
     private bool _shuffle;
+    private double _volume = 1.0;
     private global::Windows.Media.MediaPlaybackAutoRepeatMode _repeat = global::Windows.Media.MediaPlaybackAutoRepeatMode.None;
 
     public event Action? Failed;
@@ -156,6 +295,16 @@ public sealed class AtollPlayer
     public bool CanShuffle => _list is { Items.Count: > 1 };
     public bool Shuffle => _shuffle;
     public global::Windows.Media.MediaPlaybackAutoRepeatMode Repeat => _repeat;
+
+    public double Volume
+    {
+        get => _player?.Volume ?? _volume;
+        set
+        {
+            _volume = Math.Clamp(value, 0, 1);
+            if (_player != null) _player.Volume = _volume;
+        }
+    }
 
     public void ToggleShuffle()
     {
@@ -256,7 +405,7 @@ public sealed class AtollPlayer
 
     private void Start(IMediaPlaybackSource source)
     {
-        var p = new MediaPlayer { AutoPlay = true, AudioCategory = MediaPlayerAudioCategory.Media };
+        var p = new MediaPlayer { AutoPlay = true, AudioCategory = MediaPlayerAudioCategory.Media, Volume = _volume };
         p.MediaFailed += (_, e) => Fail(e.Error.ToString());
         _player = p;
         ApplyRepeat();

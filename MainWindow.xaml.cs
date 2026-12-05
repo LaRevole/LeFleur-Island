@@ -3446,9 +3446,19 @@ public partial class MainWindow : Window
         Activate();
     }
 
-    // ---------------------------------------------------------------- invulnerable mode (80% opacity + click-through)
+    // ---------------------------------------------------------------- invulnerable mode (custom opacity + click-through)
 
     private bool _invulnerable;
+    private int InvulnerablePercent => Math.Clamp(_settings.InvulnerableOpacity, 20, 100);
+    private double InvulnerableAlpha => InvulnerablePercent / 100.0;
+
+    private void OnInvulnerableOpacityChanged()
+    {
+        _idleTargetOpacity = null;
+        UpdateIdleDim();
+        ApplyInvulnerableToPopups();
+        InvulnerableHotkeyStatus.Text = InvulnerableHotkeyHint();
+    }
 
     public static readonly (string Name, uint Mods, uint Vk)[] InvulnerableHotkeys =
     [
@@ -3568,7 +3578,7 @@ public partial class MainWindow : Window
             _idleTargetOpacity = null;
             UpdateIdleDim();
             ApplyInvulnerableToPopups();
-            ShowKeyPill("\uE8F4", L.T("Режим неуязвимости"), "80%", Color.FromRgb(0x5E, 0x5C, 0xE6));
+            ShowKeyPill("\uE8F4", L.T("Режим неуязвимости"), $"{InvulnerablePercent}%", Color.FromRgb(0x5E, 0x5C, 0xE6));
         }
         else
         {
@@ -3583,17 +3593,17 @@ public partial class MainWindow : Window
 
     private void ApplyInvulnerableToPopups()
     {
-        double op = _invulnerable ? 0.80 : 1.0;
+        double op = _invulnerable ? InvulnerableAlpha : 1.0;
         if (_keyLayer != null) _keyLayer.Opacity = op;
         if (_sideLayer != null) _sideLayer.Opacity = op;
-        _sideToast?.SetInvulnerable(_invulnerable);
-        ApplyWindowInvulnerable(_card, _invulnerable);
+        _sideToast?.SetInvulnerable(_invulnerable, InvulnerableAlpha);
+        ApplyWindowInvulnerable(_card, _invulnerable && _cardAllowInvulnerable, InvulnerableAlpha);
     }
 
-    private static void ApplyWindowInvulnerable(Window? win, bool on)
+    private static void ApplyWindowInvulnerable(Window? win, bool on, double opacity = 0.80)
     {
         if (win == null) return;
-        win.Opacity = on ? 0.80 : 1.0;
+        win.Opacity = on ? opacity : 1.0;
         var h = new WindowInteropHelper(win).Handle;
         if (h == IntPtr.Zero) return;
         int ex = Native.GetWindowLong(h, Native.GWL_EXSTYLE);
@@ -3937,8 +3947,10 @@ public partial class MainWindow : Window
         if (_dragging || _rendering && !(_w.IsSettled && _h.IsSettled) || _mode is not (Mode.Compact or Mode.Toast) || Island.IsMouseOver) return;
         double h = Math.Max(CompactWindowHeight * UiScale, Math.Ceiling(IslandTopMargin + Math.Max(Island.Height, _h.Target) * UiScale + PillRoom));
         h = Math.Min(FullWindowHeight, h);
-        if (Math.Abs(Height - h) > 1) Height = h;
-        if (_mode == Mode.Compact)
+        bool shrank = Math.Abs(Height - h) > 1;
+        if (shrank) Height = h;
+        // Trim only when collapsing from an expanded window height; trimming on every compact lyric-width morph causes page faults in games.
+        if (shrank && _mode == Mode.Compact)
         {
             CompactFrostBuffers();
             Native.TrimWorkingSet(collectGc: false);
@@ -4555,6 +4567,9 @@ public partial class MainWindow : Window
 
     private bool _gameMode;
     private int _menusOpen;
+    private IntPtr _watchLastFg;
+    private int _watchTopTick;
+    private bool _watchIsAbove;
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr h);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);   // context menus of ours that are open right now
     private bool? _testFullscreen;   // tests: pretend a full-screen program is (or isn't) in front
@@ -4604,7 +4619,23 @@ public partial class MainWindow : Window
             }
         }
         // a menu of ours is open: pulling the island to the very top now would put it over that menu
-        if (!fs && !_dragging && _menusOpen == 0 && !(_gameFront && Native.IsAbove(_hwnd, fg))) Native.KeepTopmost(_hwnd);
+        if (!fs && !_dragging && _menusOpen == 0)
+        {
+            if (_gameFront)
+            {
+                if (fg != _watchLastFg || (++_watchTopTick % 4 == 0))
+                {
+                    _watchLastFg = fg;
+                    _watchIsAbove = Native.IsAbove(_hwnd, fg);
+                }
+                if (!_watchIsAbove) { Native.KeepTopmost(_hwnd); _watchIsAbove = true; }
+            }
+            else
+            {
+                _watchLastFg = IntPtr.Zero;
+                Native.KeepTopmost(_hwnd);
+            }
+        }
         if (!fs) WatchFrontApp(fg);
         WatchScreenEdge();
     }
@@ -4701,7 +4732,7 @@ public partial class MainWindow : Window
         UpdateYield(cursor);
         if (_mode == Mode.Compact && !_rendering && _gazeTicks % 3 != 0)
         {
-            if (_invulnerable || (_settings.Character == "none" && !_settings.Reactive)) return;
+            if (_invulnerable || _gameFront || (_settings.Character == "none" && !_settings.Reactive)) return;
             double dx = cursor.X - (Left + Width / 2) * Dpi, dy = cursor.Y - Top * Dpi;
             if (dx * dx + dy * dy > 420 * 420) return;
         }
@@ -4758,11 +4789,11 @@ public partial class MainWindow : Window
             Drive(MenuBuddy, MenuBuddyMood());
         }
         if (_mode == Mode.Expanded && TabMusic.IsChecked == true) UpdateMusicWave(gazeDt);
-        UpdateAuraMood(mood == Views.CharacterMood.Think);
+        if (!_gameFront) UpdateAuraMood(mood == Views.CharacterMood.Think);
         if (_mode == Mode.Expanded && TabSettings.IsChecked == true)
             foreach (var preview in _previewCharacters) Drive(preview);
 
-        UpdateReach(cursor);
+        if (!_gameFront) UpdateReach(cursor);
     }
 
     private void ScheduleBlink()
@@ -4930,6 +4961,8 @@ public partial class MainWindow : Window
             IslandTopHost.Children.Clear();
             IslandHost.Children.Clear();
             HoverDelayHost.Children.Clear();
+            VolumeModeHost.Children.Clear();
+            InvulnerableOpacityHost.Children.Clear();
             SoundHost.Children.Clear();
             BuildLayoutPage();
         }
