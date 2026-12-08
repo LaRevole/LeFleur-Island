@@ -300,6 +300,7 @@ public partial class MainWindow
     // ================================================================ Settings: the tiles made in code
 
     private bool _layoutBuilt;
+    private Border? _gesturesTile, _layoutFixTile;
     private bool _newYearVisibilityHooked;
 
     private Border SettingsTile(string caption, params UIElement[] rows)
@@ -492,17 +493,21 @@ public partial class MainWindow
         SoundHost.Children.Add(NotifyRulesTile());
 
         // Behaviour: the gestures, next to how soon it opens under the cursor
+        if (_gesturesTile?.Parent is Panel oldBehaviour) oldBehaviour.Children.Remove(_gesturesTile);
+        _gesturesTile = SettingsTile(L.T("ЖЕСТЫ"),
+            SettingsHint(L.T("Что делает остров по колёсику, двойному клику и средней кнопке мыши.")),
+            SettingsChoice(L.T("Колёсико"), "WheelAction", WheelActions(), () => _settings.WheelAction, v => _settings.WheelAction = v),
+            SettingsChoice(L.T("Двойной клик"), "DoubleClickAction", GestureActions(), () => _settings.DoubleClickAction, v => _settings.DoubleClickAction = v),
+            SettingsChoice(L.T("Средний клик"), "MiddleClickAction", GestureActions(), () => _settings.MiddleClickAction, v => _settings.MiddleClickAction = v),
+            SettingsHint(L.T("Колёсико и двойной клик — по свёрнутому острову. С двойным кликом одиночный раскрывает остров на долю секунды позже.")));
         if (TileOf(HoverDelayHost) is { Parent: Panel behaviour } hoverTile)
-            behaviour.Children.Insert(behaviour.Children.IndexOf(hoverTile) + 1, SettingsTile(L.T("ЖЕСТЫ"),
-                SettingsHint(L.T("Что делает остров по колёсику, двойному клику и средней кнопке мыши.")),
-                SettingsChoice(L.T("Колёсико"), "WheelAction", WheelActions(), () => _settings.WheelAction, v => _settings.WheelAction = v),
-                SettingsChoice(L.T("Двойной клик"), "DoubleClickAction", GestureActions(), () => _settings.DoubleClickAction, v => _settings.DoubleClickAction = v),
-                SettingsChoice(L.T("Средний клик"), "MiddleClickAction", GestureActions(), () => _settings.MiddleClickAction, v => _settings.MiddleClickAction = v),
-                SettingsHint(L.T("Колёсико и двойной клик — по свёрнутому острову. С двойным кликом одиночный раскрывает остров на долю секунды позже."))));
+            behaviour.Children.Insert(behaviour.Children.IndexOf(hoverTile) + 1, _gesturesTile);
 
         // Actions: the layout fix, after the keys
+        if (_layoutFixTile?.Parent is Panel oldActions) oldActions.Children.Remove(_layoutFixTile);
+        _layoutFixTile = LayoutFixTile();
         if (TileOf(OpenHotkeyBox) is { Parent: Panel actionsHost } keysTile)
-            actionsHost.Children.Insert(actionsHost.Children.IndexOf(keysTile) + 1, LayoutFixTile());
+            actionsHost.Children.Insert(actionsHost.Children.IndexOf(keysTile) + 1, _layoutFixTile);
 
         // Notifications: the morning card and the evening alarm, after the sound
         SoundHost.Children.Add(DayTile());

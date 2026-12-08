@@ -85,8 +85,7 @@ public partial class MainWindow
             case "play": _ = _media.TogglePlayPause(); break;
             case "next": _ = _media.Next(); break;
             case "mute":
-                _audio.MasterMuted = !_audio.MasterMuted;
-                ShowToast(_audio.MasterMuted ? "" : "", _audio.MasterMuted ? L.T("Звук выключен") : L.T("Звук включён"), "", ms: 1500);
+                ToggleSoundMute();
                 break;
             case "pin":
                 SetPinned(!_userPinned);

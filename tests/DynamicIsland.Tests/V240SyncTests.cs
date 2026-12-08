@@ -106,6 +106,15 @@ public class V240SyncTests
     }
 
     [Fact]
+    public void BuildLayoutPage_RemovesPreviousDynamicTilesBeforeReinserting()
+    {
+        var root = RepoRoot();
+        var customize = File.ReadAllText(Path.Combine(root, "MainWindow.Customize.cs"));
+        Assert.Contains("_gesturesTile?.Parent is Panel", customize);
+        Assert.Contains("_layoutFixTile?.Parent is Panel", customize);
+    }
+
+    [Fact]
     public void Localization_AllLanguagesHaveV240AndForkKeys()
     {
         var langDir = Path.Combine(RepoRoot(), "Assets", "lang");
