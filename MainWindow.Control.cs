@@ -10,7 +10,7 @@ using Windows.Devices.Radios;
 namespace DynamicIsland;
 
 /// <summary>
-/// Control centre (top of the System page): Wi-Fi, Bluetooth, airplane, VPN, clean desktop and power,
+/// Control centre (top of the System page): Wi-Fi, Bluetooth, airplane, VPN, clean desktop, the sound output and power,
 /// and, with the apps row on Home, lets the island stand in for the desktop clutter.
 /// </summary>
 public partial class MainWindow
@@ -19,7 +19,7 @@ public partial class MainWindow
     private readonly Dictionary<string, (Border Circle, TextBlock Sub, Color On)> _toggles = [];
     private bool _controlBusy;
     /// <summary>Demo / recording: made-up states, and clicks never touch the real radios, VPN or power.</summary>
-    private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true };
+    private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true, ["out"] = false };
 
     private void InitControlCenter()
     {
@@ -41,6 +41,7 @@ public partial class MainWindow
             ToggleSoundMute();
             return Task.CompletedTask;
         });
+        AddToggle("out", "", L.T("Вывод звука"), Color.FromRgb(0x0A, 0x84, 0xFF), SwitchOutput);
 
         AddPower("", L.T("Блокировка"), () => Native.LockWorkStation());
         AddPower("", L.T("Сон"), ControlCenter.Sleep);
@@ -152,6 +153,7 @@ public partial class MainWindow
             Paint("vpn", _demoToggles["vpn"], _demoToggles["vpn"] ? D("Рабочий", "Work") : L.T("выкл."));
             Paint("clean", _demoToggles["clean"], OnOff("clean"));
             Paint("sound", _demoToggles["sound"], OnOff("sound"));
+            PaintOutput(DemoOutputs());
             BatteryLine.Visibility = Visibility.Collapsed;
             return;
         }
@@ -169,6 +171,7 @@ public partial class MainWindow
         Paint("clean", _settings.CleanDesktop, _settings.CleanDesktop ? L.T("вкл.") : L.T("выкл."));
         bool? soundOn = _audio.SoundMuted is bool sm ? !sm : null;
         Paint("sound", soundOn, soundOn == null ? L.T("нет") : soundOn == true ? L.T("вкл.") : L.T("выкл."));
+        PaintOutput(await Task.Run(AudioOutputs.List));
 
         var battery = ControlCenter.Battery();
         BatteryLine.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;

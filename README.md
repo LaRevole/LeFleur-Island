@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.3.4 update](#fork-additions-234)
+- [Fork additions & v2.4.0 update](#fork-additions-240)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,13 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-234"></a>
-## Fork additions & v2.3.4 update
+<a id="fork-additions-240"></a>
+## Fork additions & v2.4.0 update
 
-Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.3.0` — New Year mood, garland, snowfall, 6 widget sizes, Folder widget, per-widget look, live wallpaper glass, reliable alarms & 9-tab Settings) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
+Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.4.0` — Atelier, Outfits, live pill tokens, automatic keyboard layout fix, morning/evening cards, 1-click audio output switcher, sleep timer, notification rules & edge flash, settings search, gestures, pin open, quieter nights, marquee, tile reordering, hardware temperatures/fans, beat-synced bars, Antigravity hooks, and Windows Composition snowfall/garland glows) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.3.4 highlights (v2.3.1 – v2.3.4):**
+- 🏝️ **LeFleur Island v2.4.0 & v2.3.x highlights:**
+  - **Upstream v2.4.0 Sync & Memory Optimizations (`v2.4.0`):** merged Atoll `v2.4.0` while preserving all **LeFleur Island** features and UI priority (`WebViewHelper`, `LocalLikeButton`, `LikedPaths`, `VolumeSliderMode`, `InvulnerableOpacity`, `ExpandOnHover`, `WheelSwitchesTabs`, `WidgetsEnabled`, global sound/mic mute controls, `TabVoice`, `MainWindow.Translate`, `TrackLyrics`), added lazy/disposable `Spelling` COM lifecycle in `LayoutFixer`, explicit COM RCW cleanup in `HardwareSensors`, game/Lite/hidden guards on 30 fps WASAPI `VizControl`, zero-churn `PaintClock` & `SetPillClock`, and full Windows Composition disposal in `ComposedSnowfall` / `Garland`.
   - **LFI Favorites, AIMP Launch & Internal Browser Routing (`v2.3.4`):** added a second turquoise LFI favorites heart (`LocalLikeButton`) alongside the site's own red like button (`LikeButton`); clicking a saved track opens web-service tracks inside LFI's built-in WebView2 player, launches AIMP/local favorites directly in AIMP (or built-in `AtollPlayer`, including lookup via AIMP playlists & music folders), and adds a slim custom vertical scrollbar (`ThinScrollViewer`) to the Favorites list.
   - **Volume Slider Role Mode (`v2.3.4`):** switchable **Player / site**, **App mixer**, and **PC volume** mode in *Settings → Behavior* and by clicking the Music tab's volume label, controlling internal volume across all 8 web players (`controls.js` / `vk.js`), AIMP (`0x50`), and `AtollPlayer`.
   - **Invulnerability Opacity Slider & Translation Card Lifecycle (`v2.3.4`):** customizable `20–100%` opacity slider for invulnerability mode; excluded the selected-text translation card from invulnerability so it stays interactive and closeable, with 10-second pointer-away auto-close and double-click anywhere outside to dismiss.

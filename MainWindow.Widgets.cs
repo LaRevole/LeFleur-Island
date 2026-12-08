@@ -1004,7 +1004,6 @@ public partial class MainWindow
         _widgetTicks++;
         SampleNet();
         if (_widgetTicks % 5 == 0) foreach (var w in _widgets.Values) w.EnsureOwned();
-        VizControl();
         LyricsControl();
         // a live-wallpaper program started or quit: the picture behind the widgets is (no longer) the wallpaper
         if (_widgetTicks % 15 == 0 && _wallpaper.Available && _wallpaper.Override == null && WallpaperService.DetectLiveWallpaper() != _wallpaper.LiveWallpaper) _wallpaper.Rebuild();
@@ -1032,7 +1031,7 @@ public partial class MainWindow
 
     private void SampleNet()
     {
-        if (!_widgets.ContainsKey("net") && !_widgets.ContainsKey("system") && !_openWidgets.ContainsKey("system") && _galleryUpdaters.Count == 0) return;
+        if (!_widgets.ContainsKey("net") && !_widgets.ContainsKey("system") && !_openWidgets.ContainsKey("system") && _galleryUpdaters.Count == 0 && !PillWants("net")) return;
         long down = 0, up = 0;
         try
         {

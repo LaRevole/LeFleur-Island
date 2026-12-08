@@ -127,8 +127,8 @@ public partial class MainWindow : Window
         int promo = Array.IndexOf(args, "--promo");
         int review = Array.IndexOf(args, "--review");
         int live = Array.IndexOf(args, "--live-demo");
-        int tiktok = Array.IndexOf(args, "--tiktok"), tiktokScreen = Array.IndexOf(args, "--tiktok-screen");
-        if (snap >= 0 || promo >= 0 || review >= 0 || live >= 0 || tiktok >= 0 || tiktokScreen >= 0 || args.Contains("--cover")) BeginDemo();
+        int tiktok = Array.IndexOf(args, "--tiktok"), tiktokScreen = Array.IndexOf(args, "--tiktok-screen"), tiktok2 = Array.IndexOf(args, "--tiktok2-screen");
+        if (snap >= 0 || promo >= 0 || review >= 0 || live >= 0 || tiktok >= 0 || tiktokScreen >= 0 || tiktok2 >= 0 || args.Contains("--cover")) BeginDemo();
         if (live >= 0) StartLiveDemo(args.ElementAtOrDefault(live + 1) ?? "demo-commands.txt");
 #endif
 
@@ -167,6 +167,11 @@ public partial class MainWindow : Window
         Safely("scene", ApplyScene);
         Safely("look", ApplyLook);
         Safely("island size", ApplyIslandScale);
+        Safely("atelier", InitAtelier);
+        Safely("details", InitDetails);
+        Safely("gestures", InitGestures);
+        Safely("outputs", InitOutputs);
+        Safely("sleep timer", InitSleepTimer);
         Safely("claude", InitClaude);
         Safely("recording", InitRecording);
         Safely("voice recorder", InitVoiceRecorder);
@@ -2991,7 +2996,12 @@ public partial class MainWindow : Window
                 if (action == "musicwidgettest") { await RunMusicWidgetTestAsync(); return; }
                 if (action == "memprobe") { await RunMemProbeAsync(); return; }
                 if (action == "snowbench") { await RunSnowBenchAsync(); return; }
+                if (action == "comptest") { await RunCompositionTestAsync(args.ElementAtOrDefault(r + 2) ?? System.IO.Path.GetTempPath()); return; }
                 if (action == "snowfalltest") { await RunSnowfallTestAsync(args.ElementAtOrDefault(r + 2) ?? System.IO.Path.GetTempPath()); return; }
+                if (action == "tailortest") { await RunTailorTestAsync(args.ElementAtOrDefault(r + 2) ?? System.IO.Path.GetTempPath()); return; }
+                if (action == "ateliertest") { await RunAtelierTestAsync(args.ElementAtOrDefault(r + 2) ?? System.IO.Path.GetTempPath()); return; }
+                if (action == "budnitest") { await RunBudniTestAsync(args.ElementAtOrDefault(r + 2) ?? System.IO.Path.GetTempPath()); return; }
+                if (action == "headertest") { await RunHeaderTestAsync(args.ElementAtOrDefault(r + 2) ?? System.IO.Path.GetTempPath()); return; }
                 if (action == "newyearshot") { await RunNewYearShotsAsync(args[r + 2], args.ElementAtOrDefault(r + 3) ?? "all"); return; }
                 if (action == "hatsheet") { CaptureService.SavePng(Views.CharacterView.TestSheet(), args[r + 2]); Application.Current.Shutdown(); return; }
                 if (action == "edgetest") { await RunEdgeTestAsync(args.ElementAtOrDefault(r + 2) ?? ""); return; }
@@ -3315,6 +3325,7 @@ public partial class MainWindow : Window
         if (brand >= 0) _ = RunBrandAsync(args.ElementAtOrDefault(brand + 1) ?? "brand");
         if (tiktok >= 0) _ = RunTikTokAsync(args.ElementAtOrDefault(tiktok + 1) ?? "tiktok", screen: false);
         if (tiktokScreen >= 0) _ = RunTikTokAsync(args.ElementAtOrDefault(tiktokScreen + 1) ?? "tiktok", screen: true);
+        if (tiktok2 >= 0) _ = RunTikTok2Async(args.ElementAtOrDefault(tiktok2 + 1) ?? "tiktok2", dry: args.Contains("--dry"));
         if (promo >= 0)
             _ = RunPromoAsync(args.ElementAtOrDefault(promo + 1) ?? "promo", args.ElementAtOrDefault(promo + 2) ?? "ru");
 #endif
@@ -3619,6 +3630,11 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(OnClipboardChanged, DispatcherPriority.Background);
             return IntPtr.Zero;
         }
+        if (msg == 0x0021 && OverClickablePill())   // WM_MOUSEACTIVATE
+        {
+            handled = true;
+            return (IntPtr)3;   // MA_NOACTIVATE: the word is put back in the window that still has the keyboard
+        }
         if (_shellHookMsg != 0 && msg == _shellHookMsg)
         {
             if (wParam.ToInt32() == 0x8006) OnWindowFlash(lParam);   // HSHELL_FLASH: a taskbar button started to blink
@@ -3654,6 +3670,14 @@ public partial class MainWindow : Window
         for (int id = 1; id <= 14; id++) Native.UnregisterHotKey(_hwnd, id);
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();
+        _dayCard?.Close();
+        _atelierPanel?.ReleaseContent();
+        _atelierPanel?.Close();
+        _fixer?.Stop();
+        _viz.Stop();
+        _vizTimer.Stop();
+        _snowfall?.Close();
+        ShutdownGarlandComposition();
         _media.Dispose();
         _audio.Dispose();
         ShutdownChat();
@@ -4141,7 +4165,7 @@ public partial class MainWindow : Window
             SetMode(Mode.Compact);
             return;
         }
-        if (_pinnedOpen || _dragging || _mode != Mode.Expanded) return;
+        if (_pinnedOpen || _userPinned || _dragging || _mode != Mode.Expanded) return;
         if (IslandMenu.IsOpen) return;
         if (IsActive && IsKeyboardFocusWithin) return;              // typing (city, chat…)
         if (IsActive && TabChat.IsChecked == true) return;           // chatting
@@ -4150,7 +4174,7 @@ public partial class MainWindow : Window
 
     private void Island_MouseEnter(object sender, MouseEventArgs e)
     {
-        if (_editMode) return;   // its size is being changed: it stays folded
+        if (_editMode || _atelier) return;   // its size or its look is being changed: it stays as it is
         _collapseDelay.Stop();
         _shrinkTimer.Stop();
         GrowWindow();   // room to open, before anything moves (resizing mid-animation would stutter)
@@ -4199,6 +4223,7 @@ public partial class MainWindow : Window
         SwapPages(next, slide);   // the page that was on screen slips away while the new one comes in
         Reveal(next, 0.98, slide, 0);
         UpdatePageDots();
+        FitTabStrip();   // each page has its own width
         if (_mode == Mode.Expanded)
         {
             Kick(1.5);
@@ -4290,6 +4315,7 @@ public partial class MainWindow : Window
 
     private void Island_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (_mode == Mode.Compact && TakeDoubleClick(e)) return;
         // every touch: a soft light under the cursor (and a wave, in liquid glass)
         SpawnPressLight(e.GetPosition(RippleLayer));
         SpawnRipple(e.GetPosition(RippleLayer));
@@ -4318,7 +4344,7 @@ public partial class MainWindow : Window
     {
         if (_mode == Mode.Expanded) { if (_settings.WheelSwitchesTabs) WheelTabs(e); return; }
         if (_mode != Mode.Compact) return;
-        SwitchLive(e.Delta < 0 ? 1 : -1);
+        WheelGesture(e.Delta);
         e.Handled = true;
     }
 
@@ -4432,11 +4458,11 @@ public partial class MainWindow : Window
         Unsquish(1.6);
         // easter egg: poking a character shows one of seven emotions (in click-only mode, clicking anywhere on the compact pill opens it)
         if ((_mode != Mode.Compact || _settings.ExpandOnHover) && TryEmote(e)) return;
-        // plain click on the compact pill opens it
+        // plain click on the compact pill opens it (a double click chosen: once it is sure no second click follows)
         if (_mode == Mode.Compact && !_editMode)
         {
             if (!_settings.ExpandOnHover) PrecaptureFrost(TargetSize(Mode.Expanded));
-            OpenSmart();
+            PillClicked();
         }
     }
 
@@ -4452,6 +4478,7 @@ public partial class MainWindow : Window
     private void HideIsland(bool animate)
     {
         if (_hidden && animate) return;
+        SetPinned(false);   // put away on purpose: not to come back open by itself
         if (_mode != Mode.Compact && _mode != Mode.Claude) SetMode(Mode.Compact);
         _hidden = true;
         if (_yield.Reset() && !_invulnerable) StopYield(reopen: false);   // the gaze loop rests while hidden: the handle would stay see-through
@@ -4661,6 +4688,7 @@ public partial class MainWindow : Window
         if (_recording.IsRecording)
         {
             var t = DateTime.Now - _recording.StartedAt;
+            ClearClockFx();
             CompactTime.Text = $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
             CompactTime.Foreground = (Brush)FindResource("Danger");
             _compactTimeCustomBrush = true;
@@ -4668,6 +4696,7 @@ public partial class MainWindow : Window
         else if (_voiceRec.IsRecording)
         {
             var t = _voiceRec.Elapsed;
+            ClearClockFx();
             CompactTime.Text = $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
             CompactTime.Foreground = _voiceRec.IsPaused
                 ? VoicePausedBrush
@@ -4676,12 +4705,13 @@ public partial class MainWindow : Window
         }
         else
         {
-            CompactTime.Text = PillClockText(now);
+            SetPillClock(PillClockText(now));
             if (_compactTimeCustomBrush)
             {
-                CompactTime.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
                 _compactTimeCustomBrush = false;
+                _clockPainted = "";
             }
+            PaintClock();
         }
 
         UpdateProgress();
@@ -4691,6 +4721,9 @@ public partial class MainWindow : Window
         Measure("brightness", WatchBrightness);
         Measure("lyrics line", UpdateLyricLine);
         UpdateLive();
+        UpdateCoverAccent();
+        WatchAltPeek();
+        KeepPinnedOpen();
         if (_tickCount % 8 == 0) _media.PollInBackground();
         if (_tickCount % 4 == 0) _slowDue = true;
         if (_slowDue && !Morphing)
@@ -4705,12 +4738,13 @@ public partial class MainWindow : Window
     {
         bool playing = _lastMedia?.IsPlaying == true;
         bool rec = _recording.IsRecording || _voiceRec.IsRecording;
-        bool showArt = playing && _lastMedia?.Art != null && !rec;
+        bool showArt = (playing && _lastMedia?.Art != null || _atelier && _atelierPart == "cover") && !rec;   // the Atelier shows the cover's place
         RecDot.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
         MiniArt.Visibility = showArt ? Visibility.Visible : Visibility.Collapsed;
         Eyes.Visibility = !rec ? Visibility.Visible : Visibility.Collapsed; // the character stays next to the cover
         EqBars.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
         UpdatePillRight();
+        UpdateCoverSpin();
     }
 
     private readonly List<Views.CharacterView> _previewCharacters = [];
@@ -4818,7 +4852,7 @@ public partial class MainWindow : Window
 
     /// <param name="keep">A notification (a message, Claude, a timer, a download…), not an answer to what the user just
     /// did: it also goes on the Home page's stack, shown or not.</param>
-    public void ShowToast(string glyph, string title, string? text, Action? onClick = null, Brush? badge = null, int ms = 2600, bool keep = false)
+    public void ShowToast(string glyph, string title, string? text, Action? onClick = null, Brush? badge = null, int ms = 2600, bool keep = false, Color? glow = null)
     {
         Views.NotificationStack.Item? kept = null;
         if (keep)
@@ -4854,7 +4888,7 @@ public partial class MainWindow : Window
         _toastAction = onClick;
         Character.Cheer();
         MenuBuddy.Cheer();
-        PulseGlow(badge is SolidColorBrush sb ? sb.Color : Color.FromRgb(0x0A, 0x84, 0xFF));
+        PulseGlow(glow ?? (badge is SolidColorBrush sb ? sb.Color : Color.FromRgb(0x0A, 0x84, 0xFF)));
         bool already = _mode == Mode.Toast;
         SetMode(Mode.Toast);
         if (already) { Kick(3); Squish(1.04); Dispatcher.InvokeAsync(async () => { await Task.Delay(140); Unsquish(1); }); }

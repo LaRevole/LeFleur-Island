@@ -20,7 +20,9 @@ public partial class MainWindow
         double w = MusicWave.ActualWidth, h = MusicWave.Height;
         if (w < 10 || double.IsNaN(h)) return;
         bool playing = _lastMedia?.IsPlaying == true;
-        double peak = playing ? Math.Min(1, (_demoMedia != null ? 0.35 + 0.25 * Math.Sin(_wavePhase * 1.7) : _audio.Peak) * 1.4) : 0;
+        // with the sound followed, the wave swells on each beat of the bass; else with the loudness
+        double peak = !playing ? 0 : _beatBass is { } bass ? 0.15 + 0.85 * bass
+                    : Math.Min(1, (_demoMedia != null ? 0.35 + 0.25 * Math.Sin(_wavePhase * 1.7) : _audio.Peak) * 1.4);
         _waveAmp += ((playing ? 2 + peak * 9 : 0.6) - _waveAmp) * Math.Min(1, dt * 8);
         _wavePhase += dt * (playing ? 3.2 + peak * 5 : 0.8);
 
@@ -221,6 +223,8 @@ public partial class MainWindow
         {
             _settings.LikedFrom.Remove(key);
             _settings.LikedPaths.Remove(key);
+            _settings.LikedLinks.Remove(key);
+            _settings.LikedHere.Remove(key);
             ShowToast("", L.T("Убрано из избранного"), key);
         }
         else
@@ -240,11 +244,22 @@ public partial class MainWindow
                 sourceName = (MusicSources.Find(m.AppId) ?? MusicSources.Named(m.SourceApp) ?? MusicSources.Find("", m.SourceApp)
                    ?? (PlaybackClock.SourceLeadMs(m.AppId) > 0 ? MusicSources.Find("", MusicSources.BrowserTitleWith(m.Title)) : null))?.Name;
             if (!string.IsNullOrWhiteSpace(sourceName)) _settings.LikedFrom[key] = sourceName;
+            if (MediaService.IsOwnWeb(m.AppId) && TrackLinks.TrackPage(_musicWeb?.CoreWebView2?.Source) is { } here)
+            {
+                _settings.LikedLinks[key] = here;
+                _settings.LikedHere.Add(key);
+            }
+            else if (string.IsNullOrWhiteSpace(m.FilePath) && TrackLinks.CanFind(sourceName))
+            {
+                _ = FindLikedLinkAsync(key, sourceName!, $"{m.Artist} {m.Title}");
+            }
             if (_settings.LikedTracks.Count > 500)
             {
                 var last = _settings.LikedTracks[^1];
                 _settings.LikedFrom.Remove(last);
                 _settings.LikedPaths.Remove(last);
+                _settings.LikedLinks.Remove(last);
+                _settings.LikedHere.Remove(last);
                 _settings.LikedTracks.RemoveAt(_settings.LikedTracks.Count - 1);
             }
             ShowToast("", L.T("Добавлено в избранное"), key, null, new SolidColorBrush(accentColor));
@@ -263,7 +278,46 @@ public partial class MainWindow
         if (show) BuildLikedList();
     }
 
-    /// <summary>Liked tracks; a click opens the track in the service it was playing in, or copies "Artist — Title".</summary>
+    private async Task<string?> FindLikedLinkAsync(string key, string service, string query)
+    {
+        var link = await TrackLinks.FindAsync(service, query);
+        if (link == null || !_settings.LikedTracks.Contains(key)) return null;
+        _settings.LikedLinks[key] = link;
+        _settings.Save();
+        return link;
+    }
+
+    /// <summary>
+    /// A liked track at a click: its own page, so it starts playing — in the island's player if it played there,
+    /// else where the service opens (its app, or the browser). Found now for tracks liked before pages were kept.
+    /// Without a page (Spotify, Yandex Music, VK…): the search in that service, or "Artist — Title" copied.
+    /// </summary>
+    private async Task PlayLikedAsync(string key)
+    {
+        var source = MusicSources.Named(_settings.LikedFrom.GetValueOrDefault(key));
+        var link = _settings.LikedLinks.GetValueOrDefault(key);
+        if (link == null && TrackLinks.CanFind(source?.Name))
+        {
+            ShowToast("\uE721", L.T("Ищу трек…"), key);
+            link = await FindLikedLinkAsync(key, source!.Name, key);
+        }
+        if (link != null && SafeShell.IsWebUrl(link, out var uri))
+        {
+            var site = MusicPlayers.All.FirstOrDefault(p => p.IsSite && uri!.Host.EndsWith(new Uri(p.Home).Host.Replace("www.", ""), StringComparison.OrdinalIgnoreCase));
+            if (_settings.LikedHere.Contains(key) && site != null)
+            {
+                TabMusic.IsChecked = true;
+                await OpenMusicSiteAsync(site, link);
+            }
+            else SafeShell.OpenUrl(link);
+            ShowToast("\uE768", L.T("Включаю"), key);
+            return;
+        }
+        if (source != null && MusicSources.Open(source, key)) { ShowToast("\uE8D6", L.F("Открываю в {0}", source.Name), key); return; }
+        try { Clipboard.SetText(key); ShowToast("", L.T("Скопировано"), key); } catch (Exception ex) { Log.Write("liked: copy: " + ex.GetType().Name + ": " + ex.Message); }
+    }
+
+    /// <summary>Liked tracks; a click plays the track (see <see cref="PlayLikedAsync"/>).</summary>
     private void BuildLikedList()
     {
         LikedList.Children.Clear();
@@ -276,6 +330,7 @@ public partial class MainWindow
         {
             var fromName = _settings.LikedFrom.GetValueOrDefault(t);
             var savedPath = _settings.LikedPaths.GetValueOrDefault(t);
+            var savedLink = _settings.LikedLinks.GetValueOrDefault(t);
             bool hasFile = !string.IsNullOrWhiteSpace(savedPath) && File.Exists(savedPath);
             var source = MusicSources.Named(fromName);
             var internalSite = MusicPlayers.ByName(fromName) ?? (source != null ? MusicPlayers.ByName(source.Name) : null);
@@ -289,19 +344,27 @@ public partial class MainWindow
                     ? L.F("Открыть в {0}", L.T(internalSite!.Name))
                     : hasFile || fromName is "AIMP" or "Свои файлы"
                         ? (fromName == "AIMP" ? L.T("Запустить в AIMP") : L.T("Воспроизвести файл"))
-                        : source != null ? L.F("Открыть в {0}", L.T(source.Name)) : L.T("Найти или скопировать трек"),
+                        : !string.IsNullOrWhiteSpace(savedLink)
+                            ? L.T("Включить")
+                            : source != null ? L.F("Открыть в {0}", L.T(source.Name)) : L.T("Найти или скопировать трек"),
             };
             var text = t;
             b.Click += async (_, _) =>
             {
                 if (openInLfi)
                 {
-                    OpenFavoriteInInternalPlayer(internalSite!, text);
+                    OpenFavoriteInInternalPlayer(internalSite!, text, savedLink);
                     return;
                 }
                 if (hasFile)
                 {
                     PlayLocalFavorite(text, savedPath!, fromName);
+                    return;
+                }
+                if (!string.IsNullOrWhiteSpace(savedLink) && SafeShell.IsWebUrl(savedLink, out _))
+                {
+                    SafeShell.OpenUrl(savedLink);
+                    ShowToast("\uE768", L.T("Включаю"), text);
                     return;
                 }
                 if (source != null && MusicSources.Open(source, text)) { ShowToast("\uE8D6", L.F("Открываю в {0}", L.T(source.Name)), text); return; }
@@ -345,7 +408,7 @@ public partial class MainWindow
         catch (Exception ex) { Log.Write("lyrics: copy: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
-    private void OpenFavoriteInInternalPlayer(MusicPlayers.Player site, string trackText)
+    private void OpenFavoriteInInternalPlayer(MusicPlayers.Player site, string trackText, string? directUrl = null)
     {
         LikedPanel.Visibility = Visibility.Collapsed;
         LyricsPanel.Opacity = LyricsEmpty.Opacity = 1;
@@ -356,7 +419,9 @@ public partial class MainWindow
         _musicSubfolder = "";
         ClearMusicResults();
         var query = trackText.Replace(" — ", " ");
-        var url = MusicPlayers.AddressFor(site, query);
+        var url = !string.IsNullOrWhiteSpace(directUrl) && SafeShell.IsWebUrl(directUrl, out _)
+            ? directUrl
+            : MusicPlayers.AddressFor(site, query);
         if (TabMusic.IsChecked != true) TabMusic.IsChecked = true;
         _ = OpenMusicSiteAsync(site, url);
         ShowToast("\uE8D6", L.F("Открываю в {0}", L.T(site.Name)), trackText);

@@ -297,7 +297,7 @@ public partial class MainWindow
         }
         Turn(g);
         if (!on) _rowLook.Clear();
-        CompactTime.FontSize = on ? 12 : 13;
+        CompactTime.FontSize = on ? 12 : ClockSize;
         CompactTime.TextAlignment = on ? TextAlignment.Center : TextAlignment.Left;
         FitUprightText();
     }

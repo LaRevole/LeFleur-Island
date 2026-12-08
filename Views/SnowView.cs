@@ -23,7 +23,8 @@ public sealed class SnowView : FrameworkElement
     private double _t, _spawn, _frost, _spill, _calm;
     private Drawing? _frostLines;
     private Size _frostFor;
-    private bool _dirty;
+    private bool _dirty, _driftDirty;
+    private double _sinceDrawn, _frostDrawn;
 
     /// <summary>A few flakes of its own fall onto it (when the snowfall over the screen is off).</summary>
     public bool Snow { get; set; }
@@ -40,6 +41,16 @@ public sealed class SnowView : FrameworkElement
     public bool Freezing { get; set; }
     /// <summary>The cursor is over the island: the frost melts.</summary>
     public bool Warmed { get; set; }
+
+    /// <summary>
+    /// The falling flakes are drawn by Windows' composition (from <see cref="FallingDots"/>): here only the drift and
+    /// the frost, and those a few times a second at most. Falling here, each flake made WPF draw the island's whole
+    /// window again, fifteen times a second for as long as it snowed.
+    /// </summary>
+    public bool FlakesElsewhere { get; set; }
+
+    /// <summary>The falling flakes now: where (this element's coordinates), how big, how clear (0..1).</summary>
+    public IEnumerable<(Point At, double Radius, double Alpha)> FallingDots => _flakes.Select(f => (new Point(f.X, f.Y), f.Size * 1.9, Math.Clamp(f.Alpha, 0, 1)));
 
     public bool Busy => Snow || _frost > 0.002 || Freezing || _flakes.Count > 0 || _drift.Any(v => v > 0.05);
 
@@ -122,17 +133,23 @@ public sealed class SnowView : FrameworkElement
         }
         // drawn again also when the last flake has just gone: else its last picture stayed on, flakes frozen in the
         // air beside the island (beta 1, after a change of character made the island narrower)
-        if (_flakes.Count > 0 || flakesBefore > 0) _dirty = true;
+        if (!FlakesElsewhere && (_flakes.Count > 0 || flakesBefore > 0)) _dirty = true;
 
         Relax(pill, dt);
 
         double target = Freezing && !Warmed && FrostShape ? 1 : 0;
         double was = _frost;
         _frost += (target - _frost) * Math.Min(1, dt * (target > _frost ? 1 / 40.0 : 1.6));
-        if (Math.Abs(_frost - was) > 0.002) _dirty = true;
+        // the frost grows over forty seconds: drawn again when it has changed enough to see
+        if (Math.Abs(_frost - _frostDrawn) > (FlakesElsewhere ? 0.015 : 0.002)) _dirty = true;
+        // flakes settling, snow sliding: four times a second is enough to see it grow
+        _sinceDrawn += dt;
+        if (_driftDirty && (!FlakesElsewhere || _sinceDrawn >= 0.25)) _dirty = true;
 
         if (!_dirty) return false;
-        _dirty = false;
+        _dirty = _driftDirty = false;
+        _sinceDrawn = 0;
+        _frostDrawn = _frost;
         InvalidateVisual();
         return true;
     }
@@ -206,7 +223,7 @@ public sealed class SnowView : FrameworkElement
             _drift[i] = 0;
             moved = true;
         }
-        if (moved) _dirty = true;
+        if (moved) _driftDirty = true;
     }
 
     private void Settle(int col, double size)
@@ -217,7 +234,7 @@ public sealed class SnowView : FrameworkElement
             int j = col + d;
             if (j >= 0 && j < _drift.Length) _drift[j] = Math.Min(MaxDrift + 1, _drift[j] + amount * Math.Exp(-d * d / 6.0));
         }
-        _dirty = true;
+        _driftDirty = true;
     }
 
     /// <summary>The island's top edge at x: flat between its corners, curving down round them.</summary>
@@ -285,6 +302,7 @@ public sealed class SnowView : FrameworkElement
         }
         // each flake a small ready-made picture (as ellipses with a radial gradient, some seventy of them took the
         // island from 60 to 40 frames a second while it opened and folded)
+        if (FlakesElsewhere) return;
         foreach (var f in _flakes)
         {
             double r = f.Size * 1.9;

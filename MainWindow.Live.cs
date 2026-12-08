@@ -140,7 +140,9 @@ public partial class MainWindow
                 string? karaoke = _settings.Karaoke && !NoKaraokeHere && _currentLyrics?.Synced == true && LyricCur.Text is { Length: > 0 } line && line != "♪" ? line : null;   // the whole line: the island grows to fit it
                 lives.Add(("music", null, karaoke, -1, ringBrush));   // the cover, the equaliser and the eyes
             }
+            if (_sleep.Active) lives.Add(("sleep", "", SleepPillText(), SleepProgress(), _sleepBrush));
         }
+        if (_atelier && _atelierPart == "clock") lives.Clear();   // the Atelier shows the clock itself, not what covers it
         var pick = lives.FirstOrDefault(l => l.Id == _liveChoice);
         if (pick.Id == null) { pick = lives.FirstOrDefault(); if (_liveChoice != null && lives.All(l => l.Id != _liveChoice)) _liveChoice = null; }
         _liveIds = lives.Select(l => l.Id).ToList();
@@ -172,12 +174,14 @@ public partial class MainWindow
         if (kara) Karaoke.Tint = _albumColor;
         else if (text != null)
         {
+            ClearClockFx();
             CompactTime.Text = text;
             if (_compactTimeCustomBrush)
             {
-                CompactTime.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Fg");
                 _compactTimeCustomBrush = false;
+                _clockPainted = "";
             }
+            PaintClock();
         }
 
         // right side: privacy dots + unread badge
@@ -267,6 +271,9 @@ public partial class MainWindow
         NewYearMinute();
         if (_slowCount % 15 == 7) WatchMemory();
         CheckAlarms();
+        WatchDay();
+        WatchSleepTimer();
+        VizControl();   // the sound followed for the folded island's bars too, with no widget on the desktop
         UpdateWidgetPause();
         Measure("frost", CaptureFrost);   // the glass's grab loop picks up whatever changed (hidden, light graphics, a setting)
         _slowCount++;
@@ -339,6 +346,8 @@ public partial class MainWindow
         if (_liveDemo) _discordInCall = _discordSpeaking = _demoDiscord;
 
         CheckCalendar();
+        if (PillWants("net")) SampleNet();
+        if (_slowCount % 2 == 1) CheckOutfitRules();
 
         if (_slowCount % 2 == 0 && _settings.MirrorNotifications) await Measure("notifications", PollNotificationsAsync);
         if (_slowCount % 900 == 0) _ = _calendar.RefreshAsync();
@@ -352,10 +361,13 @@ public partial class MainWindow
         }
 
         bool systemVisible = _mode == Mode.Expanded && TabSystem.IsChecked == true;
-        if ((_gameMode || systemVisible) && !_statsBusy)
+        // the pill's own line shows the load or the temperatures: read them for it too (the sensors every few seconds)
+        bool pillTemps = PillWants("cputemp", "gputemp") && _slowCount % 4 == 0;
+        if ((_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
         {
             _statsBusy = true;
             await Task.Run(_stats.Sample);
+            if (systemVisible || pillTemps) _sensors = await Task.Run(HardwareSensors.Read);
             _statsBusy = false;
             if (systemVisible) await RefreshSystemAsync(full: false);
         }
@@ -366,16 +378,7 @@ public partial class MainWindow
         // read on the thread pool: Windows can take its time, the island must not wait for it
         bool all = _settings.MirrorAllApps;
         var messages = await Task.Run(() => _notifications.PollAsync(all));
-        foreach (var m in messages)
-        {
-            _unread++;
-            if (FocusMode.IsOn) continue; // quiet, only the counter grows
-            Brush? badge = m.Logo != null ? new ImageBrush(m.Logo) { Stretch = Stretch.UniformToFill } : null;
-            var msg = m;
-            // the smart island holds messages while you type and shows them at the first pause
-            WhenNotTyping(() => ShowToast(msg.Logo != null ? "" : "", msg.Title, string.IsNullOrEmpty(msg.Body) ? msg.App : msg.Body,
-                () => FocusApp(msg.App), badge, ms: 5000, keep: true));
-        }
+        foreach (var m in messages) ShowNotice(m);
     }
 
     private void ClearUnread() => _unread = 0;
@@ -470,7 +473,8 @@ public partial class MainWindow
         try
         {
             var wav = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Notify Calendar.wav");
-            if (File.Exists(wav)) new System.Media.SoundPlayer(wav).Play();
+            if (File.Exists(wav) && QuietNight) PlayQuietly(wav, 0.35f);
+            else if (File.Exists(wav)) new System.Media.SoundPlayer(wav).Play();
             else System.Media.SystemSounds.Asterisk.Play();
         }
         catch (Exception ex) { Log.Write("calendar: sound: " + ex.GetType().Name + ": " + ex.Message); }
@@ -479,6 +483,18 @@ public partial class MainWindow
     // ================================================================ System tab
 
     private DateTime _batteryAt;
+    private HardwareSensors.Reading? _sensors;
+    private bool _gpuFanSeen;
+
+    /// <summary>"54° · 1 150 об/мин", "33° · вентилятор стоит", "33°", or nothing.</summary>
+    private static string SensorLine(double? temp, int? fan, bool fanSeen)
+    {
+        var parts = new List<string>();
+        if (temp is { } t) parts.Add($"{t:0}°");
+        if (fan is > 0 and { } rpm) parts.Add(L.F("{0} об/мин", rpm.ToString("N0", Loc.Culture)));
+        else if (fan == 0 && fanSeen) parts.Add(L.T("вентилятор стоит"));
+        return string.Join(" · ", parts);
+    }
 
     private async Task RefreshSystemAsync(bool full)
     {
@@ -497,6 +513,14 @@ public partial class MainWindow
             GpuText.Text = $"{s.Gpu:0}%";
             GpuBar.ScaleX = s.Gpu / 100;
             GpuCaption.Text = string.IsNullOrEmpty(s.GpuName) ? L.T("ВИДЕОКАРТА") : s.GpuName.ToUpperInvariant();
+            // temperatures and fans (made-up ones for screenshots): the card's from Windows, the processor's from a
+            // hardware monitor if one runs
+            var sensors = _demoMedia != null ? new HardwareSensors.Reading(48, 1150, 41, 980, true) : _sensors;
+            if (sensors?.GpuFan > 0) _gpuFanSeen = true;
+            CpuSensorText.Text = sensors == null ? "" : SensorLine(sensors.CpuTemp, sensors.CpuFan, true);
+            GpuSensorText.Text = sensors == null ? "" : SensorLine(sensors.GpuTemp, sensors.GpuFan, _gpuFanSeen || sensors.FromMonitorApp);
+            CpuSensorText.Visibility = CpuSensorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            GpuSensorText.Visibility = GpuSensorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             RamText.Text = L.F("{0:0.0} / {1:0} ГБ", s.RamUsedGb, s.RamTotalGb);
             RamBar.ScaleX = s.Ram / 100;
         }

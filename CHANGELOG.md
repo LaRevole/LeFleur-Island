@@ -2,6 +2,26 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.4.0 — 2026-12-08
+
+- **Sync Fork with Atoll v2.4.0 (fork-priority merge):** integrated upstream v2.4.0 features — **Atelier** (Alt+click live customization of clock, cover, pill, character, right side, tabs, and tiles with Undo/Reset), **Outfits** (named island presets with export/import & automatic app/schedule rules), custom pill live tokens (`{weather}`, `{cpu}`, `{gpu}`, `{ram}`, `{cputemp}`, `{gputemp}`, `{meeting}`, `{net}`, `{song}`, `{unread}`), automatic **Keyboard layout fixer** (`LayoutFixer` + `Spelling`), **Morning & evening cards**, 1-click **Sound output switcher**, **Sleep timer**, **Notification rules & edge flash**, **Settings search**, **Gestures**, **Pin open**, **Quieter nights**, **Track title marquee**, **Ctrl+drag tile reordering**, short GPU name + CPU/GPU temperatures/fan speeds, beat-synced visualizer bars, direct track links, **Antigravity hooks**, and Windows Composition snowfall/garland glows — while keeping all **LeFleur Island** features and UI priority intact (`WebViewHelper`, `LocalLikeButton`, `LikedPaths` + internal browser/AIMP playback, `VolumeSliderMode`, `InvulnerableOpacity`, `ExpandOnHover`, `WheelSwitchesTabs`, `WidgetsEnabled`, global sound/mic mute controls, `TabVoice`, `MainWindow.Translate`, `TrackLyrics`).
+- **RAM & CPU optimizations for v2.4.0 modules:**
+  - `Spelling` (`ISpellCheckerFactory` / `ISpellChecker` / `IEnumString`) now implements `IDisposable` and deterministically releases COM servers on `Stop()` / `Exit` / `Languages()`; `LayoutFixer` skips dictionary instantiation when fewer than 2 keyboard scripts exist and loads dictionaries lazily on first cross-layout check instead of pre-loading ~15–40 MB per language at startup.
+  - `HardwareSensors.Query` caches `SWbemLocator` type lookup and explicitly releases all `SWbemObject` / `SWbemServices` / `SWbemLocator` COM RCWs in `finally` blocks on every poll.
+  - `MainWindow.WidgetViz.VizControl` disables 30 fps WASAPI loopback capture and `BeatBars` FFT when `_hidden`, `_gameFront`, `Lite` graphics, or `Motion.Reduced` is active.
+  - `MainWindow.Atelier.PaintClock` caches clock color state to eliminate 4–8 Hz dynamic resource re-bindings; `SetPillClock` skips `List<TextEffect>` / `TextEffectCollection` allocations when rolling/blinking effects are inactive; `AtelierPanel.ReleaseContent()` + `TrimWorkingSet(collectGc: true)` releases font-picker visual trees on Atelier close.
+  - `ComposedSnowfall.Close()` and `ShutdownGarlandComposition()` explicitly dispose all Composition brushes, line geometries, crystal container shapes, and `DesktopWindowTarget` objects; `Day` and `Rules` brushes are frozen.
+- **UI & Control Center polish:** `ControlTiles` expanded to `Columns="7"` so LeFleur Island's global sound mute toggle (`sound`) and v2.4.0's sound output switcher (`out`) sit cleanly on a single row; `UpdateIdleDim` combines `QuietNight` dimming with `_voiceRec.IsRecording` and `_invulnerable` opacity rules; `OpenFavoriteInInternalPlayer` routes saved `LikedLinks` directly inside the built-in WebView2 player.
+
+- **Синхронизация форка с Atoll v2.4.0 (с приоритетом кода LeFleur Island):** перенесены все нововведения оригинала v2.4.0 — **Ателье** (Alt+клик с живой настройкой часов, обложки, пилюли, персонажа, правой стороны, вкладок и плиток с отменой и сбросом), **Образы** (сохранение, экспорт/импорт и автопереключение по программе или времени), живые значения в пилюле (`{weather}`, `{cpu}`, `{meeting}`, `{song}` и др.), автоисправление раскладки на лету (`LayoutFixer`), **Утренняя и вечерняя карточки**, переключение вывода звука в 1 клик, **Таймер сна**, **Правила уведомлений и вспышка края**, **Поиск по настройкам**, **Жесты**, **Закрепление острова открытым**, **Ночной тихий режим**, бегущая строка длинных треков, перестановка плиток через Ctrl+перетаскивание, короткое имя GPU и температуры/вентиляторы, полоски визуализатора в такт басу, прямые ссылки на треки, **хуки Antigravity** и Windows Composition для снега и гирлянды — при полном сохранении приоритета кода и всех функций **LeFleur Island** (`WebViewHelper`, бирюзовое избранное `LocalLikeButton`, локальный запуск AIMP/`AtollPlayer`, `VolumeSliderMode`, `InvulnerableOpacity`, режим открытия по клику, `WheelSwitchesTabs`, `WidgetsEnabled`, глобальный мут звука и микрофона, Диктофон, Перевод выделенного текста, `TrackLyrics`).
+- **Оптимизация ОЗУ и CPU в новых модулях v2.4.0:**
+  - `Spelling` (`ISpellCheckerFactory` / `ISpellChecker` / `IEnumString`) теперь реализует `IDisposable` и освобождает COM-объекты при остановке и выходе; `LayoutFixer` не создаёт словари при одной раскладке/скрипте и загружает их лениво только при первой проверке слова вместо предзагрузки десятков мегабайт при старте.
+  - `HardwareSensors.Query` кэширует тип `SWbemLocator` и гарантированно освобождает все COM-объекты WMI через `Marshal.FinalReleaseComObject` после каждого опроса.
+  - `MainWindow.WidgetViz.VizControl` отключает 30-fps WASAPI loopback-захват и расчёт `BeatBars` при скрытом острове, активной игре (`_gameFront`), в облегчённой графике (`Lite`) и при уменьшении движения.
+  - `PaintClock` кэширует состояние кисти часов, устраняя повторные привязки ресурсов каждые 250 мс; `SetPillClock` не создаёт `List<TextEffect>` / `TextEffectCollection` при выключенном мигании и перелистывании; при закрытии Ателье очищается визуальное дерево панели (`ReleaseContent`) и при использовании списка шрифтов вызывается `TrimWorkingSet(collectGc: true)`.
+  - `ComposedSnowfall.Close()` и `ShutdownGarlandComposition()` освобождают все Composition-кисти, геометрии и `DesktopWindowTarget`, а кисти карточек дня и правил уведомлений замораживаются (`Freeze`).
+- **Доработка интерфейса и избранного:** сетка `ControlTiles` расширена до 7 колонок, чтобы переключатели глобального мута звука и выбора вывода звука размещались ровно в один ряд; `UpdateIdleDim` объединяет `QuietNight` с записью диктофона и непрозрачностью неуязвимости; встроенное избранное LFI использует прямую ссылку на трек (`LikedLinks`), открывая её прямо во внутреннем плеере WebView2.
+
 ## 2.3.4 — 2026-12-05
 
 - **LFI favorites, AIMP playback & internal browser routing:** added a second turquoise favorites heart (`LocalLikeButton`) for embedded music websites alongside the site's own red like button (`LikeButton`); clicking a saved favorite opens web-service tracks (Yandex Music, VK Music, YouTube Music, Spotify, etc.) directly inside LeFleur Island's built-in WebView2 player, launches AIMP/local audio favorites directly in AIMP (or built-in `AtollPlayer`, resolving even previously saved AIMP favorites via playlists & music folders), and adds a sleek custom vertical scrollbar (`ThinScrollViewer`) to the Favorites list.
@@ -89,6 +109,84 @@ All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). �
 - **Брендинг LeFleur Atoll, пресеты и глобальный mute микрофона:** продукт переименован в **LeFleur Atoll**, добавлены два минималистичных пресета (`LeFleur · Светлая` — цветочная розовая гамма с переливом, и `LeFleur · LaRCorp` — тёмно-красный + бирюзовый, переключаются по `Ctrl+Alt+T`), а также глобальное выключение/включение микрофона по `Ctrl+Alt+M`.
 - **Синхронизация форка и нативная поддержка AIMP:** база обновлена до Atoll 2.2.0, вмержена нативная интеграция с AIMP Remote API (`AIMP2_RemoteInfo`) из ветки `feat/aimp-remote-support` — отображение трека, состояния воспроизведения и управление без сторонних плагинов AIMP.
 - **Яндекс Музыка, WebView2 и оптимизация памяти:** добавлен источник `Яндекс Музыка` (`https://music.yandex.ru/`) во вкладку «Музыка» с поиском и разделом «Коллекция», поддержкой окон входа Яндекс ID (`yandex.ru`, `yandex.com`, `ya.ru`), локализованным именем плеера, восстановлением зависших WebView2-сессий, прокруткой колёсиком мыши и боковым вертикальным скроллбаром на сайтах, а также комплексной оптимизацией ОЗУ (единый профиль WebView2, `Low` memory target, пауза CSS-анимаций в свёрнутом состоянии, авто-приостановка/выгрузка при простое, ленивый `AppIndex` и `WallpaperService`, очистка крупных буферов стекла и консервативный режим GC).
+
+### Upstream base: Atoll 2.4.0 — 2026-12-08
+
+The Atelier — change any part of the island right on it — and everyday helpers: the layout fixed as you type, morning and evening cards, speakers or headphones in one click, a sleep timer.
+
+### New
+- **The Atelier**: Alt+click any part of the island (or the island's menu → Atelier…, or Settings → Appearance), and a panel beside it changes that part as you watch:
+  - **clock**: any installed font (with search), size, weight, colour, what it shows, 12-hour, seconds, a pattern of your own, a blinking colon, digits that roll in;
+  - **cover**: square, rounded, circle or a record that spins while music plays; its size; the accent can take the cover's colour;
+  - **pill**: roundness, size, width, outline thickness and colour;
+  - **character** (its size and which one) and **the right side** (weather, battery or nothing);
+  - **tabs**: each tab's icon, colour and name; icons always or on hover;
+  - **tiles**: corner radius and border.
+
+  Ctrl+Z undoes, Reset restores the chosen part, Esc or Done closes. Hold Alt over the island and the part under the cursor is outlined.
+- **Outfits**: the island's whole look saved under a name in the Atelier, put on from the island's menu → Outfit, or by itself while a chosen program is in front or at chosen hours.
+- **Live values in the pill**: a line of your own with {weather}, {cpu}, {meeting}, {song} and more; an empty value takes its separator with it.
+- **The layout fixed as you type**: a word typed in the wrong layout ("ghbdtn", "руддщ") is retyped after the space and the layout switches, by Windows' own dictionaries. A click on the note or Pause puts it back, and that word is never fixed again. Programs and words to leave alone: Settings → Actions → Keyboard layout.
+- **Morning and evening cards** (Settings → Notifications): when you first sit down in the morning, the weather, what to take along and the day's first meeting; the evening before an early meeting with no alarm, an offer to set one an hour before it.
+- **Speakers or headphones in one click**: the Sound output button in the Control center (or a gesture) switches to the next output; the island's menu lists them all.
+- **Sleep timer** (the island's menu → Sleep timer): 15–90 minutes or till the end of the track, then pause, sleep or shut down. It counts down in the pill and a minute before asks whether to give ten more; if the PC slept past it, nothing is done on waking.
+- **Notice rules** (Settings → Notifications): for a program or a sender — its own flash colour, no text, longer on the screen, or not shown at all. Important words keep a notice longer, with a sound, even in Do Not Disturb.
+- **A message lights the island's edge** in its app's colour: Telegram blue, Discord purple.
+- **Settings search** across every tab; the tile found lights up at the top.
+- **Gestures** (Settings → Behavior → Gestures): what the wheel, a double click and the middle button do on the island.
+- **Pin open**: a pin in the open island's header and menu keeps it open.
+- **Quieter nights** (Settings → Appearance): from 23:00 to 7:00 the folded island dims and its chimes are softer.
+- **Long song names drift** instead of ending in "…".
+- **Tiles reorder** by Ctrl+drag right on the island.
+- **System**: a short GPU name, CPU and GPU temperatures and fan speeds.
+- **Music**: the visualiser bars follow the beat, the lyrics line keeps up with the singing, a liked track keeps its link and plays on a click.
+- **Antigravity**: its hooks reach the island like Claude's and Codex's.
+
+### Fixed
+- On narrow pages the tab icons in the open island's header ran under the character and the menu button, and the last tab could not be reached.
+- Snowfall, the garland's glow and the flakes on the island are drawn by Windows Composition and load the PC less.
+
+### Good to know
+- The layout fix is on from the start. It needs two layouts with different letters and their dictionaries (Windows Settings → Time & language → add the language), and doesn't work in terminals, remote desktops, password fields or windows run as administrator; while a game or another full-screen program is in front it rests.
+- The programs are not signed yet, so Windows may ask before the first start.
+
+### По-русски
+
+**Новое**
+- **Ателье**: Alt+клик по любой части острова (или меню острова → «Ателье…», или Настройки → Внешний вид) — рядом открывается панель, и часть меняется прямо на глазах:
+  - **часы**: любой установленный шрифт (с поиском), размер, насыщенность, цвет, что показывать, 12-часовой формат, секунды, свой шаблон, мигающее двоеточие, цифры, которые прокручиваются при смене;
+  - **обложка**: квадрат, скруглённая, круг или пластинка, которая крутится под музыку; размер; акцент может брать цвет обложки;
+  - **пилюля**: скругление, размер, ширина, толщина и цвет обводки;
+  - **персонаж** (размер и какой именно) и **правая сторона** (погода, батарея или ничего);
+  - **вкладки**: иконка, цвет и название каждой; иконки всегда или при наведении;
+  - **плитки**: скругление и рамка.
+
+  Ctrl+Z отменяет, «Сбросить» возвращает выбранную часть, Esc или «Готово» закрывают. Держите Alt над островом — обведётся часть под курсором.
+- **Образы**: весь вид острова под своим именем (сохраняется в Ателье); надевается из меню острова → «Образ» или сам — пока впереди выбранная программа или в выбранные часы.
+- **Живые значения в пилюле**: своя строка с {weather}, {cpu}, {meeting}, {song} и другими; пустое значение убирает и свой разделитель.
+- **Раскладка исправляется на ходу**: слово, набранное не в той раскладке («ghbdtn», «руддщ»), после пробела перепечатывается, и раскладка переключается — по словарям самой Windows. Клик по подсказке или Pause возвращает как было, и это слово больше не исправляется. Программы и слова-исключения — Настройки → Действия → Раскладка.
+- **Утренняя и вечерняя карточки** (Настройки → Уведомления): утром, когда впервые садитесь за ПК, — погода, что взять с собой и первая встреча дня; вечером перед ранней встречей без будильника — предложение поставить его за час до неё.
+- **Колонки или наушники в один клик**: кнопка «Вывод звука» в пункте управления (или жест) переключает на следующее устройство; в меню острова — все устройства списком.
+- **Таймер сна** (меню острова → «Таймер сна»): 15–90 минут или до конца трека, потом пауза, сон или выключение. Отсчёт идёт в пилюле, за минуту остров спросит, не добавить ли десять минут; если ПК проспал этот момент, после пробуждения ничего не произойдёт.
+- **Правила уведомлений** (Настройки → Уведомления): для программы или отправителя — свой цвет вспышки, без текста, дольше на экране или не показывать вовсе. Сообщение с важными словами видно дольше, звучит и приходит даже в режиме «Не беспокоить».
+- **Сообщение подсвечивает край острова** цветом приложения: Telegram — голубым, Discord — фиолетовым.
+- **Поиск по настройкам** на всех вкладках; найденная плитка подсвечивается наверху.
+- **Жесты** (Настройки → Поведение → Жесты): что делают колёсико, двойной клик и средняя кнопка мыши.
+- **Закрепить открытым**: булавка в заголовке и меню открытого острова не даёт ему свернуться.
+- **Ночью тише** (Настройки → Внешний вид): с 23:00 до 7:00 свёрнутый остров приглушён, звуки негромкие.
+- **Длинные названия песен** плывут бегущей строкой, а не обрываются на «…».
+- **Плитки** переставляются Ctrl+перетаскиванием прямо на острове.
+- **Система**: короткое название видеокарты, температуры и вентиляторы процессора и видеокарты.
+- **Музыка**: полоски визуализатора идут в такт, строка текста успевает за пением, понравившийся трек хранит ссылку и включается по клику.
+- **Antigravity**: его хуки приходят в остров, как у Claude и Codex.
+
+**Исправлено**
+- На узких страницах иконки вкладок в заголовке открытого острова уезжали под персонажа и кнопку меню, и до последней вкладки было не дотянуться.
+- Снегопад, свечение гирлянды и снежинки на острове рисует Windows Composition — компьютер нагружается меньше.
+
+**Полезно знать**
+- Исправление раскладки включено сразу. Нужны две раскладки с разными буквами и словари к ним (Параметры Windows → Время и язык → добавить язык); не работает в терминалах, удалённом рабочем столе, полях пароля и окнах администратора, а пока впереди игра или другая полноэкранная программа — отдыхает.
+- Программа пока без цифровой подписи, поэтому Windows может спросить при первом запуске.
 
 ### Upstream base: Atoll 2.3.0 — 2026-12-01
 

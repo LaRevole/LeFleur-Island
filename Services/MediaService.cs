@@ -884,7 +884,22 @@ public sealed class MediaService : IDisposable
         catch (Exception ex) { Log.Write("media: pause: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
+    /// <summary>The player the island shows pauses (the sleep timer). An old player only toggles: call it while it plays.</summary>
+    public async Task PauseCurrent()
+    {
+        try
+        {
+            if (_session != null) await _session.TryPauseAsync();
+            else if (_legacy != null) LegacyPlayers.PlayPause(_legacy);
+        }
+        catch (Exception ex) { Log.Write("media: pause current: " + ex.GetType().Name + ": " + ex.Message); }
+        SoonRefresh();
+    }
+
     /// <summary>The session of Atoll's own player (radio, files).</summary>
+    /// <summary>The island's own web player (a service's site in the Music tab) plays this.</summary>
+    public static bool IsOwnWeb(string aumid) => aumid.StartsWith("msedgewebview2", StringComparison.OrdinalIgnoreCase) && WebPlayerName.Length > 0;
+
     public static bool IsOwn(string aumid) => aumid.Contains("DynamicIsland", StringComparison.OrdinalIgnoreCase);
 
     public static string PrettyAppName(string aumid)

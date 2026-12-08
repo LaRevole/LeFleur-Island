@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using DynamicIsland.Services;
 
@@ -54,7 +54,7 @@ public partial class MainWindow
     // snowfall a slower PC "froze")
     private readonly System.Windows.Threading.DispatcherTimer _snowTimer = new(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(33) };
     private DateTime _snowLast;
-    private Views.SnowfallWindow? _snowfall;
+    private Views.ISnowfall? _snowfall;
 
     /// <summary>Snow settles on the island (its own switch).</summary>
     private bool SnowOn => _newYearOn && _settings.NewYearSnow;
@@ -97,10 +97,11 @@ public partial class MainWindow
         // window is above the island, the island's own flakes fall (it used to wait for the snowfall's)
         SnowLayer.Snow = SnowOn && !SnowfallReaches;
         _snowTimer.Interval = TimeSpan.FromMilliseconds(_snowfall is { IsVisible: true } fall0 ? fall0.FrameMs : 66);
-        if (!seen) return;
+        if (!seen) { ShowIslandFlakes(false); return; }
         ShapeSnow();
         SnowLayer.Warmed = Island.IsMouseOver;
         SnowLayer.Step(dt);
+        SnowLayer.FlakesElsewhere = ShowIslandFlakes(true);
         if (_snowfall is { IsVisible: true } fall)
         {
             // while the island opens, folds or is dragged, every other frame: they draw on one thread, the island first
@@ -155,7 +156,10 @@ public partial class MainWindow
         var monitor = new Rect(b.X / k, b.Y / k, b.Width / k, b.Height / k);
         if (_snowfall == null)
         {
-            _snowfall = new Views.SnowfallWindow(monitor) { HideFromCapture = HideFromCapture, Density = _settings.NewYearSnowfallLight ? 0.5 : 1 };
+            // drawn by Windows' composition (on the graphics card, nothing for WPF to do); the old window where it can't be had
+            _snowfall = (Views.ISnowfall?)Views.ComposedSnowfall.TryCreate(monitor, Dpi) ?? new Views.SnowfallWindow(monitor);
+            _snowfall.HideFromCapture = HideFromCapture;
+            _snowfall.Density = _settings.NewYearSnowfallLight ? 0.5 : 1;
             // a flake lands on the island only when snow settles there and the desktop (not a window) is above it
             _snowfall.Land = (p, size) =>
             {
@@ -496,9 +500,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Test (--run snowfalltest dir, with --cover): the snowfall, usual and light, over our own calm picture against
-    /// none: what it costs (Atoll's and DWM's processor and graphics card), that the snow shows and the picture shows
-    /// through it (not black), and that clicks pass through it.
+    /// Test (--run snowfalltest dir, with --cover): the snowfall drawn by WPF and by Windows' composition (usual and
+    /// light) over our own calm picture, against none: what it costs (Atoll's and DWM's processor and graphics card),
+    /// that the snow shows and the picture shows through it (not black), and that clicks pass through it.
     /// </summary>
     private async Task RunSnowfallTestAsync(string dir)
     {
@@ -523,8 +527,8 @@ public partial class MainWindow
         int fails = 0;
         var variants = new (string Name, bool Layered, int Ms, double Density, double Height)[]
         {
-            ("none (the island alone)", true, 0, 0, 0), ("snowfall", true, -1, 1, 1), ("light snowfall", true, -1, 0.5, 1),
-            ("none again", true, 0, 0, 0), ("snowfall again", true, -1, 1, 1),
+            ("none (the island alone)", true, 0, 0, 0), ("WPF snowfall", true, -1, 1, 1), ("composed snowfall", false, -1, 1, 1),
+            ("composed light snowfall", false, -1, 0.5, 1), ("none again", true, 0, 0, 0), ("WPF snowfall again", true, -1, 1, 1), ("composed snowfall again", false, -1, 1, 1),
         };
         int dwmPid = dwm?.Id ?? 0;
         foreach (var (name, layered, msWanted, density, height) in variants)
@@ -540,7 +544,11 @@ public partial class MainWindow
                 Log.Write($"snowfalltest: {name}: Atoll {(me.TotalProcessorTime.TotalMilliseconds - b0) / bw * 100:0.0}% of one core, GPU {bg.Result:0.0}%; DWM {(DwmMs() - db0) / bw * 100:0.0}% of one core, GPU {bgd.Result:0.0}%");
                 continue;
             }
-            var w = new Views.SnowfallWindow(new Rect(monitor.X, monitor.Y, monitor.Width, monitor.Height * height)) { Density = density };
+            var area = new Rect(monitor.X, monitor.Y, monitor.Width, monitor.Height * height);
+            Views.ISnowfall? made = layered ? new Views.SnowfallWindow(area) : Views.ComposedSnowfall.TryCreate(area, k);
+            if (made == null) { fails++; Log.Write($"snowfalltest: {name}: could not be made -> FAIL"); continue; }
+            var w = made;
+            w.Density = density;
             w.Show();
             if (msWanted < 0) ms = w.FrameMs;
             Native.KeepTopmost(w.Handle);
@@ -568,7 +576,7 @@ public partial class MainWindow
             {
                 using var bmp = new System.Drawing.Bitmap(r.Width, r.Height);
                 using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(r.Left, r.Top, 0, 0, r.Size);
-                bmp.Save(System.IO.Path.Combine(dir, $"snowfall-{ms}-{density}-{height}.png"));
+                bmp.Save(System.IO.Path.Combine(dir, $"snowfall-{(layered ? "wpf" : "composed")}-{density}.png"));
                 long back = 0, snow = 0, other = 0;
                 for (int y = 0; y < bmp.Height; y += 2)
                     for (int x = 0; x < bmp.Width; x += 2)
@@ -590,7 +598,80 @@ public partial class MainWindow
             await Task.Delay(1500);
         }
         backdrop.Close();
+
+        // the garland twinkling round the folded pill, against none
+        async Task<string> Cost()
+        {
+            await Task.Delay(2500);
+            me.Refresh(); var c0 = me.TotalProcessorTime.TotalMilliseconds; double d0 = DwmMs(); var t0 = DateTime.UtcNow;
+            var g1 = Services.SystemStats.GpuOf(Environment.ProcessId, 8000); var g2 = Services.SystemStats.GpuOf(dwmPid, 8000);
+            await Task.WhenAll(g1, g2);
+            me.Refresh(); double wall = (DateTime.UtcNow - t0).TotalMilliseconds;
+            return $"Atoll {(me.TotalProcessorTime.TotalMilliseconds - c0) / wall * 100:0.0}% of one core, GPU {g1.Result:0.0}%; DWM {(DwmMs() - d0) / wall * 100:0.0}% of one core, GPU {g2.Result:0.0}%";
+        }
+        _settings.NewYearMode = "on"; _settings.NewYearSnow = false; _settings.NewYearFrost = false; _settings.NewYearSnowfall = false; _settings.Garland = "lights";
+        ApplyNewYear();
+        int r0 = _glowRebuilds, gb0 = Garland.Builds;
+        Log.Write($"snowfalltest: garland twinkling (shown {Garland.Visibility}, {_mode}, glow on the card {Garland.GlowElsewhere}): {await Cost()}; built {Garland.Builds - gb0} times, glows made {_glowRebuilds - r0} times");
+        _settings.Garland = ""; ApplyGarland();
+        Log.Write($"snowfalltest: no garland: {await Cost()}");
+        _settings.Garland = "lights"; ApplyGarland();
+        Log.Write($"snowfalltest: garland twinkling again: {await Cost()}");
+        // snow settling on the island with no snowfall: its own flakes fall all the time
+        _settings.Garland = ""; ApplyGarland();
+        _settings.NewYearSnow = true; ApplyNewYear();
+        var ownSnow = await Cost();
+        Log.Write($"snowfalltest: the island's own snow (flakes on the card {SnowLayer.FlakesElsewhere}): {ownSnow}; flakes {SnowLayer.TestState.Flakes}");
+        _settings.NewYearSnow = false; ApplyNewYear();
+        Log.Write($"snowfalltest: no snow on the island: {await Cost()}");
         Log.Write($"snowfalltest: {(fails == 0 ? "all ok" : fails + " FAILED")}");
+        Application.Current.Shutdown();
+    }
+
+    /// <summary>
+    /// Test (--run comptest dir, with --cover): can Windows' composition draw over the island's own (see-through) window?
+    /// A red bar is put in the middle of the folded pill and looked for in a picture of the pill (only our window).
+    /// </summary>
+    private async Task RunCompositionTestAsync(string dir)
+    {
+        Settings.ReadOnly = true;
+        Island.IsHitTestVisible = false; _settings.ExpandOnHover = false;
+        System.IO.Directory.CreateDirectory(dir);
+        await Task.Delay(4000);
+        var target = Services.Composition.TargetFor(_hwnd, topmost: true);
+        Log.Write($"comptest: a composition target on the island's window: {target != null}");
+        if (target != null && Services.Composition.Compositor is { } c)
+        {
+            double k = Dpi;
+            var mid = Island.TranslatePoint(new Point(Island.ActualWidth / 2, Island.ActualHeight / 2), this);
+            var bar = c.CreateSpriteVisual();
+            bar.Size = new System.Numerics.Vector2((float)(40 * k), (float)(8 * k));
+            bar.Offset = new System.Numerics.Vector3((float)((mid.X - 20) * k), (float)((mid.Y - 4) * k), 0);
+            bar.Brush = c.CreateColorBrush(Windows.UI.Color.FromArgb(255, 255, 0, 0));
+            target.Root = bar;
+            await Task.Delay(1500);
+            var tl = Island.PointToScreen(new Point(0, 0)); var br = Island.PointToScreen(new Point(Island.ActualWidth, Island.ActualHeight));
+            var r = System.Drawing.Rectangle.FromLTRB((int)tl.X + 2, (int)tl.Y + 2, (int)br.X - 2, (int)br.Y - 2);
+            bool ours = true;
+            for (int i = 0; i <= 8; i++)
+                for (int j = 0; j <= 4; j++)
+                {
+                    var h = Native.WindowFromPoint(new Native.POINT { X = r.Left + r.Width * i / 8, Y = r.Top + r.Height * j / 4 });
+                    if (h == IntPtr.Zero || Native.GetWindowThreadProcessId(h, out uint pid) == 0 || pid != (uint)Environment.ProcessId) ours = false;
+                }
+            if (!ours) Log.Write("comptest: another program's window is over the pill, no picture");
+            else
+            {
+                using var bmp = new System.Drawing.Bitmap(r.Width, r.Height);
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(r.Left, r.Top, 0, 0, r.Size);
+                bmp.Save(System.IO.Path.Combine(dir, "comptest.png"));
+                int red = 0;
+                for (int y = 0; y < bmp.Height; y++) for (int x = 0; x < bmp.Width; x++) { var px = bmp.GetPixel(x, y); if (px.R > 200 && px.G < 60 && px.B < 60) red++; }
+                Log.Write($"comptest: red pixels over the pill: {red} (the bar is {(int)(40 * k) * (int)(8 * k)}) -> {(red > 100 ? "composition draws over the island" : "NOT drawn")}");
+            }
+            target.Root = null;
+            target.Dispose();
+        }
         Application.Current.Shutdown();
     }
 

@@ -93,6 +93,7 @@ public partial class MainWindow
         ApplyTabLayout();
         BuildCharacterGallery();
         BuildSettingsNav();
+        InitSettingsSearch();
         BuildAuraChips();
         RefreshSettingsPage();
     }
@@ -271,6 +272,7 @@ public partial class MainWindow
         RecMicSwitch.IsChecked = _settings.RecordMicrophone;
         RefreshClaudeHooksUi();
         RefreshCodexHooksUi();
+        RefreshAntigravityHooksUi();
         _settingsLoading = false;
     }
 

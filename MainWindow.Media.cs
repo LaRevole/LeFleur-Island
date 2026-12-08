@@ -143,6 +143,15 @@ public partial class MainWindow
             if (_mode == Mode.Expanded && TabMusic.IsChecked == true) RefreshVolume();
             if (hasTrack && EmbeddedMusicControlsActive) _ = SyncEmbeddedMusicControlsSoonAsync();
         }
+        else if (hasTrack && _demoMedia == null && _lyricsLoaded == key && _lyricsForSeconds is { } asked
+                 && m!.Duration > TimeSpan.Zero && Math.Abs(m.Duration.TotalSeconds - asked) > 2 && _lyricsRetried != key)
+        {
+            // the player told the song's length only after the words were looked up (the length then was the song
+            // before's): the words found for that length may be another version's, timed for another recording
+            _lyricsRetried = key;
+            Log.Write($"lyrics: looked up for {asked:0} s, the song is {m.Duration.TotalSeconds:0} s: again");
+            _ = LoadLyricsAsync(m, key);
+        }
 
         RefreshMusicExtras();
         UpdateProgress();
@@ -173,6 +182,30 @@ public partial class MainWindow
     private static string FormatTime(TimeSpan t) =>
         t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : $"{(int)t.TotalMinutes}:{t.Seconds:00}";
 
+    private bool _eqFollowing;
+
+    /// <summary>The bars follow the sound (<see cref="PushEqBars"/>) or, without it, pulse by their own pattern.</summary>
+    private void FollowEq(bool follow)
+    {
+        if (follow == _eqFollowing) return;
+        _eqFollowing = follow;
+        bool on = _eqRunning;
+        _eqRunning = !on;   // played again from the start: the pattern goes or comes back
+        SetEqualizer(on);
+    }
+
+    /// <summary>The bars at these levels (0..1, bass first), from the sound itself.</summary>
+    private void PushEqBars(float[] levels)
+    {
+        if (!_eqFollowing || !_eqRunning) return;
+        int i = 0;
+        foreach (var bar in EqBars.Children.OfType<Rectangle>())
+        {
+            if (i >= levels.Length) break;
+            ((ScaleTransform)bar.RenderTransform).ScaleY = 0.22 + 0.78 * levels[i++];
+        }
+    }
+
     private void SetEqualizer(bool on)
     {
         if (on == _eqRunning) return;
@@ -180,6 +213,7 @@ public partial class MainWindow
         foreach (var bar in EqBars.Children.OfType<Rectangle>())
         {
             var scale = (ScaleTransform)bar.RenderTransform;
+            if (on && _eqFollowing) { scale.BeginAnimation(ScaleTransform.ScaleYProperty, null); continue; }   // the sound moves them
             if (on)
             {
                 scale.BeginAnimation(ScaleTransform.ScaleYProperty,
@@ -315,12 +349,17 @@ public partial class MainWindow
 
     // ------------------------------------------------------------------ lyrics
 
+    /// <summary>The length the shown words were looked up for, and the song looked up again once already.</summary>
+    private double? _lyricsForSeconds;
+    private string? _lyricsRetried;
+
     private async Task LoadLyricsAsync(MediaSnapshot track, string key)
     {
         await Task.Delay(400); // duration often arrives a moment after the title
         if (key != _lyricsKey) return;
         var duration = _lastMedia?.Duration ?? track.Duration;
         var filePath = !string.IsNullOrEmpty(_lastMedia?.FilePath) ? _lastMedia.FilePath : track.FilePath;
+        _lyricsForSeconds = duration > TimeSpan.Zero ? duration.TotalSeconds : null;
 
         var lyrics = await _lyrics.GetAsync(track.Artist, track.Title, duration, _lastMedia?.Album ?? track.Album, filePath);
         if (key != _lyricsKey) return;
@@ -334,9 +373,31 @@ public partial class MainWindow
 
     private void ShowLyrics(bool show, string emptyText)
     {
+        if (LyricsPanel.ContextMenu == null) LyricsPanel.ContextMenu = LyricsShiftMenu();
         LyricsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         LyricsEmpty.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         LyricsEmptyText.Text = emptyText;
+    }
+
+    /// <summary>
+    /// A right click on the words: earlier or later by a tenth of a second, or back to none (the same shift the lyrics
+    /// widget's editor sets), for a player or a recording whose words run a little off.
+    /// </summary>
+    private System.Windows.Controls.ContextMenu LyricsShiftMenu()
+    {
+        var menu = new System.Windows.Controls.ContextMenu();
+        System.Windows.Controls.MenuItem Item(Action click) { var i = new System.Windows.Controls.MenuItem(); i.Click += (_, _) => click(); menu.Items.Add(i); return i; }
+        var earlier = Item(() => ShiftLyrics(100));   // a positive shift runs the words ahead
+        var later = Item(() => ShiftLyrics(-100));
+        var reset = Item(() => ShiftLyrics(0));
+        menu.Opened += (_, _) =>
+        {
+            earlier.Header = L.T("Слова раньше на 0,1 с");
+            later.Header = L.T("Слова позже на 0,1 с");
+            reset.Header = L.T("Без сдвига") + (_settings.LyricsOffsetMs != 0 ? " (" + LyricsOffsetText() + ")" : "");
+            reset.IsEnabled = _settings.LyricsOffsetMs != 0;
+        };
+        return menu;
     }
 
     /// <summary>The key of the track whose lyrics search has finished (found or not).</summary>

@@ -216,7 +216,7 @@ public sealed class MusicRecordView : Grid
 public sealed class MusicBarsView : StackPanel
 {
     private readonly List<(ScaleTransform Scale, double Min, double Max, double Seconds, double Delay)> _bars = [];
-    private bool _playing, _moving;
+    private bool _playing, _moving, _following;
 
     public MusicBarsView() : this(24) { }
 
@@ -261,9 +261,29 @@ public sealed class MusicBarsView : StackPanel
         return x - Math.Floor(x);
     }
 
+    /// <summary>The bars follow the song's sound (<see cref="Push"/>) instead of their own pattern, or go back to it.</summary>
+    public void Follow(bool follow)
+    {
+        if (follow == _following) return;
+        _following = follow;
+        _moving = !_moving;   // moved again from the start
+        Move();
+    }
+
+    /// <summary>The bars at these levels (0..1, bass on the left), from the sound itself.</summary>
+    public void Push(float[] levels)
+    {
+        if (!_following || !_playing) return;
+        for (int i = 0; i < _bars.Count && i < levels.Length; i++)
+        {
+            var (scale, min, _, _, _) = _bars[i];
+            scale.ScaleY = min * 0.6 + (1 - min * 0.6) * levels[i];
+        }
+    }
+
     private void Move()
     {
-        bool want = _playing && IsVisible && !Motion.Reduced;
+        bool want = _playing && IsVisible && !Motion.Reduced && !_following;
         if (want == _moving) return;
         _moving = want;
         foreach (var (scale, min, max, seconds, delay) in _bars)
