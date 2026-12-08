@@ -51,7 +51,14 @@ notes, a calendar, notifications and a little character that lives in the pill �
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.4.0` — Atelier, Outfits, live pill tokens, automatic keyboard layout fix, morning/evening cards, 1-click audio output switcher, sleep timer, notification rules & edge flash, settings search, gestures, pin open, quieter nights, marquee, tile reordering, hardware temperatures/fans, beat-synced bars, Antigravity hooks, and Windows Composition snowfall/garland glows) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
 - 🏝️ **LeFleur Island v2.4.0 & v2.3.x highlights:**
-  - **Upstream v2.4.0 Sync & Memory Optimizations (`v2.4.0`):** merged Atoll `v2.4.0` while preserving all **LeFleur Island** features and UI priority (`WebViewHelper`, `LocalLikeButton`, `LikedPaths`, `VolumeSliderMode`, `InvulnerableOpacity`, `ExpandOnHover`, `WheelSwitchesTabs`, `WidgetsEnabled`, global sound/mic mute controls, `TabVoice`, `MainWindow.Translate`, `TrackLyrics`), added lazy/disposable `Spelling` COM lifecycle in `LayoutFixer`, explicit COM RCW cleanup in `HardwareSensors`, game/Lite/hidden guards on 30 fps WASAPI `VizControl`, zero-churn `PaintClock` & `SetPillClock`, and full Windows Composition disposal in `ComposedSnowfall` / `Garland`.
+  - **Atoll v2.4.0 Upstream Sync (`v2.4.0`):**
+    - **The Atelier & Outfits (`Alt+click`):** live customization of clock (any installed font, size, weight, colour, custom pattern, blinking colon, rolling digits), cover (square, rounded, circle, spinning vinyl record, cover-colored accent), pill, character, right side, tabs, and tiles with `Ctrl+Z` undo / Reset; save full looks as **Outfits** with export/import and automatic app/hour rules.
+    - **Live Pill Tokens & Quieter Nights:** custom clock line with `{weather}`, `{cpu}`, `{gpu}`, `{ram}`, `{cputemp}`, `{gputemp}`, `{meeting}`, `{net}`, `{song}`, `{unread}` (auto-collapsing empty separators), plus dimmed/quieter folded island between `23:00–07:00`.
+    - **Keyboard Layout Fixer (`LayoutFixer`):** automatically retypes words typed in the wrong layout (`"ghbdtn"` → `"привет"`, `"руддщ"` → `"hello"`) after Space using Windows' local dictionaries, with 1-click or `Pause` undo + per-app/word exclusions (skips terminals, password fields, elevated windows, and fullscreen games).
+    - **Everyday Helpers:** **Morning & Evening cards**, 1-click **Sound output switcher** (Control Center, island menu, or gesture), **Sleep timer** (15–90 min or till end of track → pause/sleep/shutdown), **Notification rules & app-colour edge flash**, **Settings search**, **Gestures** (wheel, double click, middle click), **Pin open** button, **Marquee** scrolling for long track names, `Ctrl+drag` tile reordering, short GPU name + CPU/GPU temperatures & fan speeds, beat-synced visualizer bars (`BeatBars`), direct track links, **Antigravity** hooks, and **Windows Composition** snowfall & garland glows.
+  - **Fork Priority & v2.4.0 Memory Optimizations (`v2.4.0`):**
+    - Preserved all **LeFleur Island** systems (`WebViewHelper`, `LocalLikeButton`, `LikedPaths` + internal WebView2/AIMP track launch, `VolumeSliderMode`, `InvulnerableOpacity`, `ExpandOnHover`, `WheelSwitchesTabs`, `WidgetsEnabled`, global sound/mic mute controls, `TabVoice`, `MainWindow.Translate`, `TrackLyrics`).
+    - Added `IDisposable` COM cleanup and lazy dictionary loading to `Spelling`/`LayoutFixer` (avoiding ~15–40 MB per-language pre-loads at startup), explicit COM RCW release in `HardwareSensors`, `_hidden`/`_gameFront`/`Lite` guards on 30 fps WASAPI `VizControl`, zero-churn `PaintClock` & `SetPillClock`, frozen card/rule brushes, and full Windows Composition disposal in `ComposedSnowfall` / `Garland`.
   - **LFI Favorites, AIMP Launch & Internal Browser Routing (`v2.3.4`):** added a second turquoise LFI favorites heart (`LocalLikeButton`) alongside the site's own red like button (`LikeButton`); clicking a saved track opens web-service tracks inside LFI's built-in WebView2 player, launches AIMP/local favorites directly in AIMP (or built-in `AtollPlayer`, including lookup via AIMP playlists & music folders), and adds a slim custom vertical scrollbar (`ThinScrollViewer`) to the Favorites list.
   - **Volume Slider Role Mode (`v2.3.4`):** switchable **Player / site**, **App mixer**, and **PC volume** mode in *Settings → Behavior* and by clicking the Music tab's volume label, controlling internal volume across all 8 web players (`controls.js` / `vk.js`), AIMP (`0x50`), and `AtollPlayer`.
   - **Invulnerability Opacity Slider & Translation Card Lifecycle (`v2.3.4`):** customizable `20–100%` opacity slider for invulnerability mode; excluded the selected-text translation card from invulnerability so it stays interactive and closeable, with 10-second pointer-away auto-close and double-click anywhere outside to dismiss.
@@ -181,20 +188,21 @@ The full list is in **[CHANGELOG.md](CHANGELOG.md)**. Highlights:
 | 💬 **Messages** | Telegram, Discord, Viber… pop up on the island with an unread counter |
 | 🤖 **Claude Code** | permission requests with Allow / Deny buttons, "Claude finished" |
 
-**Expanded**, there are 10 pages:
+**Expanded**, there are 11 pages:
 
 | Page | What it does |
 |---|---|
-| 🏠 Home | quick actions: region / full screenshot, text from screen (OCR), QR code, colour picker, clean text, screen recording, your own command; mini player and weather |
-| 🎵 Music | any player that shows up in the Windows volume flyout (Spotify, browsers, Apple Music, AIMP, Winamp…); seek, per-app volume, synced lyrics from [LRCLIB](https://lrclib.net) |
+| 🏠 Home | quick actions: region / full screenshot, text from screen (OCR), QR code, colour picker, clean text, screen recording, voice recorder, your own command; mini player & weather (`Ctrl+drag` to reorder tiles) |
+| 🎵 Music | built-in web players (Yandex Music, VK Music, YouTube Music, Spotify, SoundCloud, Deezer, Apple Music, YouTube) + native AIMP (`AIMP2_RemoteInfo`), SMTC players & local files; seek, volume slider modes, repeat/shuffle, LFI & site likes, synced lyrics ([LRCLIB](https://lrclib.net) + local `.lrc`/tags) |
 | ☀️ Weather | type your city and press Enter: wind compass, humidity, pressure, sun arc, UV, rain, hourly forecast ([Open-Meteo](https://open-meteo.com), no key needed) |
 | 💬 Chat | Claude, Gemini or DeepSeek inside the island; sign in once, no API keys |
-| ⏱ Timer | timer, Pomodoro (can turn on Do Not Disturb), stopwatch |
+| ⏱ Timer | timer, Pomodoro (can turn on Do Not Disturb), stopwatch, sleep timer (pause / sleep / shutdown) |
 | 📋 Clipboard | last 30 copied items (text, images, files), the file shelf and text tools; kept in memory only |
 | 📝 Notes | quick notes; Enter saves, Shift+Enter is a new line |
 | 📅 Calendar | reminders in plain words (`18:30`, `tomorrow 9:00`, `in 20 min` and the same in every language) and your Google / Outlook calendar via a private ICS link |
-| 🖥 System | CPU / GPU / RAM, Discord mic & deafen, Do Not Disturb for 30 min / 1 h / 2 h, who uses mic and camera, battery of devices that report it |
-| ⚙️ Settings | look, character, home layout, behaviour, actions, Claude Code |
+| 🎙 Voice | 48 kHz WAV voice recorder (`Ctrl+Shift+R`) with live mic meter and instant playback inside the island |
+| 🖥 System | Control center (Wi‑Fi, Bluetooth, airplane, VPN, sound mute, 1-click sound output switcher, clean desktop, power), CPU / GPU / RAM + temps & fans, Discord mic & deafen, Do Not Disturb, privacy monitor, device batteries |
+| ⚙️ Settings | 9 groups with instant search across all tabs: Appearance (themes, New Year, Atelier), Character, Island, Behavior (gestures, click-only, widgets), Notifications (rules, morning/evening cards), Actions (hotkeys, layout fix), AI Agents (Claude Code, Codex, Antigravity), General, Check |
 
 **Also:** a screenshot editor with pen, marker, eraser, OCR, translation and QR; drag a file onto the island to share, zip or convert it;
 drag the island anywhere or **flick it up** to hide it; it hides itself in games and fullscreen video; dark and light themes, 10 colours or your own.
@@ -251,7 +259,9 @@ The same button works for the portable version: it cleans up and deletes its own
 | **Flick up** | it hides; a thin strip stays at the top |
 | Click / pull the strip | it comes back |
 | **Click the character** | it shows a random emotion 🙂 |
-| Right-click | menu: hide, theme, settings, exit |
+| `Alt` + click on a part | open the **Atelier** on that part (hold `Alt` to preview parts) |
+| `Ctrl` + drag a tile | reorder tiles on Home or System |
+| Right-click | menu: Atelier, Outfits, Sound output, Sleep timer, Pin open, theme, settings, exit |
 | Drop a file on it | file actions |
 
 ## Keyboard shortcuts
@@ -266,7 +276,8 @@ The same button works for the portable version: it cleans up and deletes its own
 | `Ctrl` + `Alt` + `U` | mute / unmute all output audio |
 | `Ctrl` + `Shift` + `T` / `Ctrl` + `Alt` + `Y` | translate selected text |
 | `Ctrl` + `Shift` + `R` | toggle Voice Recorder |
-| `Ctrl` + `Alt` + `G` | toggle invulnerability mode (80% opacity + mouse pass-through) |
+| `Ctrl` + `Alt` + `G` | toggle invulnerability mode (configurable opacity + mouse pass-through) |
+| `Pause` | undo last automatic keyboard layout fix (or convert the word just typed) |
 | `Alt` + `Space` or `Ctrl` + `Alt` + `Space` | command bar (another shortcut or none: Settings → Actions → Shortcuts) |
 
 In the screenshot editor: `Ctrl+Z` undo, `Ctrl+C` copy, `Ctrl+S` save, `Esc` close.
@@ -367,7 +378,7 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
 git clone https://github.com/LaRevole/LeFleur-Island.git
-cd dynamic-island-windows
+cd LeFleur-Island
 dotnet run -c Release
 ```
 
@@ -405,13 +416,15 @@ service's own signing step instead of `signtool /f`.
 ```
 App.xaml               styles and shared resources (dark / light theme)
 MainWindow.xaml        the island: compact view, notifications, all pages
-MainWindow.*.cs        logic in parts: Media, Weather, Actions, Chat, Live, Tools, Liquid, Glass,
-                       Command, TextShelf, Buddy, Settings, Claude, Demo
-Views/                 characters, screenshot editor, region picker / colour picker, chromatic effect
-Services/              music (AIMP Remote, Yandex Music, VK Music / MusicWebExtras), WebViewHelper, weather, lyrics,
-                       capture and OCR, recording, calendar, notifications, clipboard, system load,
-                       Do Not Disturb, Claude Code hooks and bridge, safe link opening
-Assets/                icon, site shims (music-extras/) and the Claude Code bridge script
+MainWindow.*.cs        logic in parts: Atelier, Outfits, Gestures, LayoutFix, SleepTimer,
+                       PillText, Rules, SettingsSearch, Media, MusicPlayer, MusicExtras,
+                       Translate, VoiceRecorder, Weather, Actions, Chat, Live, Glass, etc.
+Views/                 characters, Atelier panel, screenshot editor, ComposedSnowfall, Marquee,
+                       TileReorder, KaraokeView, BrandArt, SeasonView, SnowView, etc.
+Services/              music (AimpRemote, MusicPlayers, MusicWebExtras, TrackLyrics, TrackLinks),
+                       WebViewHelper, AudioService, AudioOutputs, LayoutFix/LayoutFixer/Spelling,
+                       HardwareSensors, Composition, SleepTimer, DayPlan, AntigravityHooks, etc.
+Assets/                icon, site shims (music-extras/), lang/*.json and agent hook scripts
 ```
 
 Every push is built by GitHub Actions; the ready zip is under **Actions → artifacts**.
