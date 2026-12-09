@@ -285,10 +285,12 @@ public partial class MainWindow
             PauseFrost();
             _frostPixels = null;
             _frostSig = 0;
+            FrostHost.CacheMode = null;
             for (int i = 0; i < _frostBmps.Length; i++)
             {
                 _frostBmps[i] = null;
                 FrostLayers[i].Source = null;
+                FrostLayers[i].Width = FrostLayers[i].Height = 0;
             }
             while (_frostFree.TryDequeue(out var f))
             {
@@ -303,8 +305,10 @@ public partial class MainWindow
         int back = 1 - _frostFront;
         _frostBmps[back] = null;
         FrostLayers[back].Source = null;
+        FrostLayers[back].Width = FrostLayers[back].Height = 0;
         if (_frostHalf > 260 || _frostHeight > 120)
         {
+            FrostHost.CacheMode = null;
             _frostPixels = null;
             foreach (var f in _frostFree) f.Px = [];
         }
@@ -523,6 +527,8 @@ public partial class MainWindow
             bmp = _frostBmps[next] = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
             layer.Source = bmp;
         }
+        if (FrostHost.CacheMode == null && IslandGlass && !ClearGlass)
+            FrostHost.CacheMode = new BitmapCache();
         ApplyLiquidBlur();
         var shown = px;
         if (LiquidGlass && FrostLens.Effect == null)
@@ -593,11 +599,13 @@ public partial class MainWindow
     /// <summary>Called whenever the outline changes: keep frost and aura glued to the shape.</summary>
     private void ShapeChanged(Geometry g, double width)
     {
-        // the shadow follows the outline; only the part outside the island is drawn
+        // the shadow follows the outline; EvenOdd group cuts out the interior without CSG polygon tessellation every frame
         IslandShadowPath.Data = g;
         ShadowHost.Width = width;
         ShadowHost.Height = Math.Max(1, Island.Height);
-        var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-200, -200, width + 400, Island.Height + 400)), g);
+        var outside = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        outside.Children.Add(new RectangleGeometry(new Rect(-200, -200, width + 400, Island.Height + 400)));
+        outside.Children.Add(g);
         outside.Freeze();
         ShadowHost.Clip = outside;
         FrostHost.Clip = g;

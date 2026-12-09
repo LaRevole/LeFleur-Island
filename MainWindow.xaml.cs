@@ -179,6 +179,8 @@ public partial class MainWindow : Window
         {
             _audio.MuteStateChanged += OnAudioMuteStateChanged;
             _audio.StartMuteWatch();
+            _lastObservedMicMuted = _audio.CachedMicMuted;
+            _lastObservedSoundMuted = _audio.CachedSoundMuted;
         });
         Safely("extras", InitExtras);
 
@@ -3605,9 +3607,18 @@ public partial class MainWindow : Window
     private void ApplyInvulnerableToPopups()
     {
         double op = _invulnerable ? InvulnerableAlpha : 1.0;
-        if (_keyLayer != null) _keyLayer.Opacity = op;
-        if (_sideLayer != null) _sideLayer.Opacity = op;
+        if (_keyLayer != null)
+        {
+            _keyLayer.Opacity = op;
+            _keyLayer.IsHitTestVisible = _keyClick != null && !_invulnerable;
+        }
+        if (_sideLayer != null)
+        {
+            _sideLayer.Opacity = op;
+            _sideLayer.IsHitTestVisible = !_invulnerable;
+        }
         _sideToast?.SetInvulnerable(_invulnerable, InvulnerableAlpha);
+        _dayCard?.SetInvulnerable(_invulnerable, InvulnerableAlpha);
         ApplyWindowInvulnerable(_card, _invulnerable && _cardAllowInvulnerable, InvulnerableAlpha);
     }
 
@@ -3764,6 +3775,9 @@ public partial class MainWindow : Window
         if (_rendering) return;
         _rendering = true;
         _lastFrame = TimeSpan.Zero;
+        // Avoid reallocating/re-rasterizing the shadow BitmapCache texture on every frame while geometry is morphing.
+        if (ShadowHost.CacheMode != null && (!_w.IsSettled || !_h.IsSettled || !_y.IsSettled))
+            ShadowHost.CacheMode = null;
         CompositionTarget.Rendering += OnRendering;
     }
 
@@ -3773,6 +3787,12 @@ public partial class MainWindow : Window
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
         if (now == _lastFrame) return;
+        if (_lastFrame != TimeSpan.Zero)
+        {
+            double rawDt = (now - _lastFrame).TotalSeconds;
+            if (rawDt <= 0) return;
+            if (_settings.Cap60Fps && rawDt < 0.0155) return;
+        }
         double dt = _lastFrame == TimeSpan.Zero ? 1 / 60.0 : Math.Min(0.05, (now - _lastFrame).TotalSeconds);
         _lastFrame = now;
 
@@ -3805,6 +3825,7 @@ public partial class MainWindow : Window
         {
             CompositionTarget.Rendering -= OnRendering;
             _rendering = false;
+            if (ShadowHost.CacheMode == null) ShadowHost.CacheMode = new BitmapCache();
             UpdateShape(false);
             ShrinkWindowToPill();
             Dispatcher.InvokeAsync(CaptureFrost, System.Windows.Threading.DispatcherPriority.Background);
@@ -3977,7 +3998,19 @@ public partial class MainWindow : Window
         if (shrank && _mode == Mode.Compact)
         {
             CompactFrostBuffers();
-            Native.TrimWorkingSet(collectGc: false);
+            // Recycle the cached shadow surface so WPF frees the expanded-size D3D render target back to compact size.
+            if (ShadowHost.CacheMode != null)
+            {
+                ShadowHost.CacheMode = null;
+                ShadowHost.CacheMode = new BitmapCache();
+            }
+            bool collect = _settings.AggressiveMemoryTrim && !_gameFront && !_gameMode;
+            if (collect)
+            {
+                if (_musicWeb?.CoreWebView2 != null) WebViewHelper.TrimProcesses(_musicWeb.CoreWebView2);
+                if (_chat?.CoreWebView2 != null) WebViewHelper.TrimProcesses(_chat.CoreWebView2);
+            }
+            Native.TrimWorkingSet(collectGc: collect);
         }
     }
 
@@ -4165,7 +4198,7 @@ public partial class MainWindow : Window
             SetMode(Mode.Compact);
             return;
         }
-        if (_pinnedOpen || _userPinned || _dragging || _mode != Mode.Expanded) return;
+        if (_pinnedOpen || _userPinned || _dragging || _mode != Mode.Expanded || !_settings.CollapseOnMouseLeave) return;
         if (IslandMenu.IsOpen) return;
         if (IsActive && IsKeyboardFocusWithin) return;              // typing (city, chat…)
         if (IsActive && TabChat.IsChecked == true) return;           // chatting
@@ -4192,7 +4225,7 @@ public partial class MainWindow : Window
         Release();
         _expandDelay.Stop();
         if (!_dragging) Unsquish(0);
-        if (_mode is Mode.Expanded && !CursorOnIsland()) _collapseDelay.Start();
+        if (_mode is Mode.Expanded && _settings.CollapseOnMouseLeave && !CursorOnIsland()) _collapseDelay.Start();
         if (_mode is Mode.Drop && _dropped.Length > 0) _collapseDelay.Start();
         if (_mode == Mode.Toast && !_toastTimer.IsEnabled) _toastTimer.Start();
     }
@@ -4210,11 +4243,35 @@ public partial class MainWindow : Window
     }
 
     private int _tabIndex;
+    private long _lastTabSwitchAt;
+    private bool _rapidTabSwitch;
+    private DispatcherTimer? _tabSettleTimer;
 
+    private void ScheduleTabPageShown()
+    {
+        if (_tabSettleTimer == null)
+        {
+            _tabSettleTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(55),
+            };
+            _tabSettleTimer.Tick += (_, _) =>
+            {
+                _tabSettleTimer.Stop();
+                if (_mode == Mode.Expanded) OnPageShown();
+            };
+        }
+        _tabSettleTimer.Stop();
+        _tabSettleTimer.Start();
+    }
 
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
         if (HomePage == null || TabSettings == null) return; // during InitializeComponent
+        long now = Environment.TickCount64;
+        _rapidTabSwitch = _lastTabSwitchAt > 0 && now - _lastTabSwitchAt < 220;
+        _lastTabSwitchAt = now;
+
         int index = Array.IndexOf(PageTabs.Append(TabSettings).ToArray(), sender as RadioButton);   // in the order the user sees
         double slide = index > _tabIndex ? 26 : index < _tabIndex ? -26 : 0;
         _tabIndex = Math.Max(0, index);
@@ -4228,7 +4285,7 @@ public partial class MainWindow : Window
         {
             Kick(1.5);
             MorphTo(TargetSize(Mode.Expanded));
-            OnPageShown();
+            ScheduleTabPageShown();
         }
     }
 
@@ -4241,7 +4298,11 @@ public partial class MainWindow : Window
         else if (TabClip.IsChecked == true) RenderClipSection();
         else if (TabNotes.IsChecked == true) RenderNotes();
         else if (TabCalendar.IsChecked == true) RenderCalendar();
-        else if (TabTimer.IsChecked == true) RenderTimer();
+        else if (TabTimer.IsChecked == true)
+        {
+            if (_settings.MergeTimerCalendar && TimerModeCalendar.IsChecked == true) RenderCalendar();
+            else RenderTimer();
+        }
         else if (TabSystem.IsChecked == true) _ = RefreshSystemAsync(full: true);
         else if (TabVoice.IsChecked == true) RenderVoicePage();
         else if (TabWidgets.IsChecked == true) RenderWidgetsPage();
@@ -4451,7 +4512,7 @@ public partial class MainWindow : Window
             // a little momentum, then it settles where it lands (on a side or the taskbar: at that edge)
             DropAt(v);
             StartRendering();
-            if (!Island.IsMouseOver && _mode == Mode.Expanded) _collapseDelay.Start();
+            if (!Island.IsMouseOver && _mode == Mode.Expanded && _settings.CollapseOnMouseLeave) _collapseDelay.Start();
             return;
         }
 
@@ -4737,10 +4798,12 @@ public partial class MainWindow : Window
     private void UpdateEyesVisibility()
     {
         bool playing = _lastMedia?.IsPlaying == true;
+        bool hasTrack = _lastMedia != null && (!string.IsNullOrWhiteSpace(_lastMedia.Title) || !string.IsNullOrWhiteSpace(_lastMedia.Artist) || _lastMedia.Art != null);
         bool rec = _recording.IsRecording || _voiceRec.IsRecording;
-        bool showArt = (playing && _lastMedia?.Art != null || _atelier && _atelierPart == "cover") && !rec;   // the Atelier shows the cover's place
+        bool showArt = ((playing && hasTrack) || (_atelier && _atelierPart == "cover")) && !rec;   // the Atelier shows the cover's place
         RecDot.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
         MiniArt.Visibility = showArt ? Visibility.Visible : Visibility.Collapsed;
+        MiniArtPlaceholder.Visibility = showArt && _lastArt == null ? Visibility.Visible : Visibility.Collapsed;
         Eyes.Visibility = !rec ? Visibility.Visible : Visibility.Collapsed; // the character stays next to the cover
         EqBars.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
         UpdatePillRight();
@@ -4866,7 +4929,6 @@ public partial class MainWindow : Window
         if (_mode == Mode.Expanded && IsLoaded && PresentationSource.FromVisual(Island) != null)
         {
             _sideToast ??= new Views.SideToast { HideFromCapture = HideFromCapture };
-            _sideToast.SetInvulnerable(_invulnerable);
             var tl = Island.PointToScreen(new Point(0, 0));
             var br = Island.PointToScreen(new Point(Island.ActualWidth, Island.ActualHeight));
             var kept2 = kept;
@@ -4875,6 +4937,7 @@ public partial class MainWindow : Window
                 if (kept2 != null) HomeMissed.Forget(kept2);   // seen and acted on: not missed
                 onClick?.Invoke();
             }, ms);
+            _sideToast.SetInvulnerable(_invulnerable, InvulnerableAlpha);
             Character.Cheer();
             MenuBuddy.Cheer();
             return;
@@ -4948,7 +5011,15 @@ public partial class MainWindow : Window
     private void OpenTab(RadioButton tab)
     {
         if (_hidden) ShowIsland();
-        tab.IsChecked = true;
+        if (tab == TabCalendar && _settings.MergeTimerCalendar)
+        {
+            TimerModeCalendar.IsChecked = true;
+            TabTimer.IsChecked = true;
+        }
+        else
+        {
+            tab.IsChecked = true;
+        }
         Expand();
         Activate();
     }

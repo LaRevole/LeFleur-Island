@@ -26,6 +26,9 @@ public partial class MainWindow
     private readonly HashSet<string> _extrasAttached = new(StringComparer.OrdinalIgnoreCase);
     private bool? _webLiked, _webShuffle;
     private float? _webVolume;
+    private double _webPositionSec, _webDurationSec;
+    private DateTimeOffset _webTimelineAt;
+    private bool _webTimelinePlaying;
     private long _webVolumeSetAt;
     private long _webVolumeSentAt;
     private Windows.Media.MediaPlaybackAutoRepeatMode? _webRepeat;
@@ -503,6 +506,10 @@ public partial class MainWindow
         _webRepeat = null;
         _webShuffle = null;
         _webVolume = null;
+        _webPositionSec = 0;
+        _webDurationSec = 0;
+        _webTimelineAt = default;
+        _webTimelinePlaying = false;
         MediaService.WebPlayerName = "";
         try
         {
@@ -538,6 +545,21 @@ public partial class MainWindow
                 && volEl.TryGetDouble(out var wv) && Environment.TickCount64 - _webVolumeSetAt > 450)
             {
                 _webVolume = (float)Math.Clamp(wv, 0, 1);
+            }
+            if (root.TryGetProperty("duration", out var durEl) && durEl.ValueKind == System.Text.Json.JsonValueKind.Number
+                && durEl.TryGetDouble(out var wd) && wd > 0)
+            {
+                _webDurationSec = wd;
+                _webPositionSec = root.TryGetProperty("position", out var posEl) && posEl.ValueKind == System.Text.Json.JsonValueKind.Number
+                    && posEl.TryGetDouble(out var wp) ? Math.Clamp(wp, 0, wd) : 0;
+                _webTimelinePlaying = ReadBool(root, "playing") ?? (_lastMedia?.IsPlaying == true);
+                _webTimelineAt = DateTimeOffset.Now;
+            }
+            else if (root.TryGetProperty("duration", out var nullDur) && nullDur.ValueKind == System.Text.Json.JsonValueKind.Null)
+            {
+                _webDurationSec = 0;
+                _webPositionSec = 0;
+                _webTimelineAt = default;
             }
             _webRepeat = root.TryGetProperty("repeat", out var rep) && rep.ValueKind == System.Text.Json.JsonValueKind.String
                 ? rep.GetString() switch
@@ -590,6 +612,34 @@ public partial class MainWindow
             _ = core.ExecuteScriptAsync($"window.__islandMusic?.setVolume({literal});");
         }
         catch (Exception ex) { Log.Write("music web volume: " + ex.GetType().Name); }
+    }
+
+    private (TimeSpan Position, TimeSpan Duration)? EffectiveWebTimeline()
+    {
+        if (!EmbeddedMusicControlsActive || _webDurationSec <= 0) return null;
+        var dur = TimeSpan.FromSeconds(_webDurationSec);
+        var pos = TimeSpan.FromSeconds(_webPositionSec);
+        if (_webTimelinePlaying && _webTimelineAt != default)
+            pos += DateTimeOffset.Now - _webTimelineAt;
+        if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
+        if (pos > dur) pos = dur;
+        return (pos, dur);
+    }
+
+    private async Task SeekWebMusicAsync(TimeSpan to)
+    {
+        var core = WebViewHelper.TryCore(_musicWeb);
+        if (core == null) return;
+        try
+        {
+            _musicPlayedAt = DateTime.Now;
+            if (core.IsSuspended) core.Resume();
+            _webPositionSec = Math.Max(0, to.TotalSeconds);
+            _webTimelineAt = DateTimeOffset.Now;
+            var literal = _webPositionSec.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            await core.ExecuteScriptAsync($"window.__islandMusic?.seek({literal});");
+        }
+        catch (Exception ex) { Log.Write("music web seek: " + ex.GetType().Name); }
     }
 
     private async Task<bool> InvokeWebMusicActionAsync(string method)

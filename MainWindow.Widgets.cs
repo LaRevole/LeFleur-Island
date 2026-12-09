@@ -359,6 +359,47 @@ public partial class MainWindow
         Remeasure();
     }
 
+    /// <summary>Reconciles open desktop widgets with imported settings in a single pass.</summary>
+    private void SyncWidgetsFromSettings()
+    {
+        if (!_settings.WidgetsEnabled || _settings.WidgetsHidden)
+        {
+            if (_widgetsEditing) EditWidgets(false);
+            _widgetEditor?.Close();
+            var all = _widgets.Values.ToList();
+            _widgets.Clear();
+            _widgetUpdaters.Clear();
+            _openWidgets.Clear();
+            foreach (var w in all) w.Close();
+            _widgetTimer.Stop();
+            _vizTimer.Stop();
+            _viz.Stop();
+            _lyricsTimer.Stop();
+            if (_wallpaper.Override == null) _wallpaper.Clear();
+            ApplyWidgetsSystemUi();
+            return;
+        }
+
+        var wanted = new HashSet<string>(_settings.DesktopWidgets, StringComparer.OrdinalIgnoreCase);
+        foreach (var id in _widgets.Keys.Where(id => !wanted.Contains(id)).ToList())
+        {
+            _openWidgets.Remove(id);
+            if (_widgets.Remove(id, out var w)) w.Close();
+            _widgetUpdaters.Remove(id);
+        }
+        Spec = GridLayout.Get(_settings.WidgetGrid);
+        DesktopWidgetWindow.OnTop = _settings.WidgetsOnTop;
+        StartWidgetsRuntime();
+        foreach (var id in _settings.DesktopWidgets.ToList())
+        {
+            if (_widgets.ContainsKey(id)) RebuildWidget(id);
+            else try { ShowWidget(id); } catch (Exception e) { Log.Write($"widget {id}: {e}"); }
+        }
+        if (_widgets.Count > 0) _widgetTimer.Start(); else _widgetTimer.Stop();
+        SyncWidgetTint();
+        ApplyWidgetsSystemUi();
+    }
+
     private void EditWidgets_Click(object sender, RoutedEventArgs e) => EditWidgets(true, gallery: true);
 
     // ------------------------------------------------------------------ edit mode and the gallery

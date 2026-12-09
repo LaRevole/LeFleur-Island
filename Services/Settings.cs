@@ -244,6 +244,18 @@ public sealed class Settings
     public List<string> LikedHere { get; set; } = [];
     /// <summary>Light graphics for weak PCs: no frosted glass, glow, colour split or bulge. Null = decide by the hardware.</summary>
     public bool? LiteGraphics { get; set; }
+    /// <summary>Record clipboard history entries while running.</summary>
+    public bool ClipboardHistory { get; set; } = true;
+    /// <summary>Store copied images/screenshots in clipboard history (off = text &amp; files only, lower RAM).</summary>
+    public bool ClipboardImages { get; set; } = true;
+    /// <summary>Poll Downloads folder for active transfers.</summary>
+    public bool WatchDownloads { get; set; } = true;
+    /// <summary>Sample Windows PDH CPU/GPU/RAM &amp; sensor counters.</summary>
+    public bool HardwareMonitor { get; set; } = true;
+    /// <summary>Compact GC heap and trim WebView2 child working sets when collapsing to Compact.</summary>
+    public bool AggressiveMemoryTrim { get; set; }
+    /// <summary>Cap morph/liquid frame loop at 60 FPS on high-refresh monitors to save CPU while keeping animations smooth.</summary>
+    public bool Cap60Fps { get; set; } = true;
     /// <summary>Tint strength over the frosted glass, 20…100 %.</summary>
     public int GlassTint { get; set; } = 72;
     /// <summary>Liquid glass: from clear (0) to nearly opaque (100). Its own value: GlassTint belongs to the other themes.</summary>
@@ -269,6 +281,8 @@ public sealed class Settings
     /// <summary>Programs (exe names without .exe) that get the FPS pill when <see cref="GameStatsOnlyListed"/> is on.</summary>
     public List<string> GameStatsApps { get; set; } = [];
     public bool Karaoke { get; set; } = true;
+    /// <summary>Keep active karaoke lyrics above other live activities in the compact pill.</summary>
+    public bool KaraokePriority { get; set; }
     public bool MirrorNotifications { get; set; } = true;
     public bool MirrorAllApps { get; set; }
     public string CalendarIcs { get; set; } = "";
@@ -317,6 +331,8 @@ public sealed class Settings
     /// <summary>Attached to the top edge of the screen like a notch (true) or floating pill (false).</summary>
     public bool Docked { get; set; }
     public bool ExpandOnHover { get; set; } = true;
+    /// <summary>True = fold the open island when the pointer leaves it; false = keep it open until a click outside (or Esc / hotkey).</summary>
+    public bool CollapseOnMouseLeave { get; set; } = true;
     /// <summary>A cursor flying onto the island over another window (a game, a hand on its way to the tabs) goes through it.</summary>
     public bool YieldToCursor { get; set; } = true;
     /// <summary>The island remembers where it was moved for each program in front, and floats there.</summary>
@@ -372,6 +388,15 @@ public sealed class Settings
     public string MiddleClickAction { get; set; } = "none";
     /// <summary>A word typed in the wrong layout ("ghbdtn") is typed again in the right one after the space, and the layout switches.</summary>
     public bool LayoutFix { get; set; } = true;
+    /// <summary>User-chosen VPN client executable or shortcut ("" = auto-detect from known VPN clients).</summary>
+    public string VpnAppPath { get; set; } = "";
+    public string VpnAppName { get; set; } = "";
+    /// <summary>Merge Timer and Calendar tabs into a single "Time" tab.</summary>
+    public bool MergeTimerCalendar { get; set; }
+    /// <summary>System-wide T9 typo autocorrection using Windows spellchecker dictionaries.</summary>
+    public bool AutoCorrectT9 { get; set; }
+    /// <summary>Restore the original word (like Pause) when holding Backspace after an auto-fix.</summary>
+    public bool LayoutFixUndoOnLongBackspace { get; set; }
     /// <summary>Programs (exe names) where the layout is never fixed.</summary>
     public string LayoutFixApps { get; set; } = "";
     /// <summary>Words never fixed: the ones put back by hand go here.</summary>
@@ -651,5 +676,96 @@ public sealed class Settings
             }
             catch (Exception ex) { Log.Write("settings: not saved (" + ex.GetType().Name + ")"); }
         }
+    }
+
+    // ------------------------------------------------------------------ config profiles & export/import
+
+    internal static string ConfigsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "configs");
+
+    internal static string SanitizeConfigName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string((name ?? "").Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim('.', ' ');
+        return cleaned.Length > 48 ? cleaned[..48].Trim() : cleaned;
+    }
+
+    public string ExportConfigJson()
+    {
+        var node = JsonSerializer.SerializeToNode(this) as JsonObject ?? [];
+        node.Remove(nameof(GeminiVoiceApiKeySealed));
+        return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    public bool ImportConfigJson(string jsonText)
+    {
+        if (string.IsNullOrWhiteSpace(jsonText)) return false;
+        Settings? loaded;
+        try { loaded = JsonSerializer.Deserialize<Settings>(jsonText); }
+        catch (Exception ex) { Log.Write("config import: " + ex.GetType().Name); return false; }
+        if (loaded == null) return false;
+
+        var keepKey = GeminiVoiceApiKey;
+        var defaults = new Settings();
+        foreach (var prop in typeof(Settings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (!prop.CanRead || !prop.CanWrite) continue;
+            if (Attribute.IsDefined(prop, typeof(JsonIgnoreAttribute))) continue;
+            if (prop.Name == nameof(GeminiVoiceApiKeySealed)) continue;
+            var val = prop.GetValue(loaded);
+            if (val == null && Nullable.GetUnderlyingType(prop.PropertyType) == null && prop.PropertyType != typeof(string))
+                val = prop.GetValue(defaults);
+            if (val == null && prop.PropertyType == typeof(string) && prop.Name is not nameof(Garland) and not nameof(NewYearMode))
+                val = prop.GetValue(defaults);
+            prop.SetValue(this, val);
+        }
+        if (!string.IsNullOrEmpty(loaded.GeminiVoiceApiKey))
+            GeminiVoiceApiKey = loaded.GeminiVoiceApiKey;
+        else if (!string.IsNullOrEmpty(keepKey))
+            GeminiVoiceApiKey = keepKey;
+
+        Save();
+        return true;
+    }
+
+    public static IReadOnlyList<string> ListSavedConfigs()
+    {
+        try
+        {
+            if (!Directory.Exists(ConfigsDir)) return [];
+            return Directory.EnumerateFiles(ConfigsDir, "*.json")
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
+                .ToList()!;
+        }
+        catch { return []; }
+    }
+
+    public string? SaveNamedConfig(string name)
+    {
+        var safe = SanitizeConfigName(name);
+        if (safe.Length == 0) return null;
+        Directory.CreateDirectory(ConfigsDir);
+        File.WriteAllText(Path.Combine(ConfigsDir, safe + ".json"), ExportConfigJson());
+        return safe;
+    }
+
+    public bool LoadNamedConfig(string name)
+    {
+        var safe = SanitizeConfigName(name);
+        if (safe.Length == 0) return false;
+        var path = Path.Combine(ConfigsDir, safe + ".json");
+        if (!File.Exists(path)) return false;
+        return ImportConfigJson(File.ReadAllText(path));
+    }
+
+    public bool DeleteNamedConfig(string name)
+    {
+        var safe = SanitizeConfigName(name);
+        if (safe.Length == 0) return false;
+        var path = Path.Combine(ConfigsDir, safe + ".json");
+        if (!File.Exists(path)) return false;
+        File.Delete(path);
+        return true;
     }
 }

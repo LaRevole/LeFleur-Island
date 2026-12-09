@@ -48,6 +48,9 @@ public partial class MainWindow
         AddPower("", L.T("Перезагрузка"), () => { if (ConfirmPower(L.T("Перезагрузить компьютер?"))) ControlCenter.Restart(); });
         AddPower("", L.T("Выключение"), () => { if (ConfirmPower(L.T("Выключить компьютер?"))) ControlCenter.ShutDown(); });
 
+        if (_toggles.TryGetValue("vpn", out var vpnTile))
+            vpnTile.Circle.ContextMenu = BuildVpnMenu();
+
         _controlTimer.Tick += async (_, _) => await Measure("control", RefreshControlsAsync);
         IsVisibleChanged += (_, _) => UpdateControlTimer();
         SystemPage.IsVisibleChanged += (_, _) => UpdateControlTimer();
@@ -165,8 +168,10 @@ public partial class MainWindow
         var air = await ControlCenter.AirplaneAsync();
         Paint("air", air, air == true ? L.T("вкл.") : L.T("выкл."));
         var vpn = await Task.Run(ControlCenter.ConnectedVpn);
-        string vpnIdle = ControlCenter.VpnProfiles().Count > 0 ? L.T("выкл.")
-                       : await Task.Run(ControlCenter.VpnApp) is { } app ? app.Name : L.T("настроить");
+        bool hasCustomVpn = !string.IsNullOrWhiteSpace(_settings.VpnAppPath);
+        string vpnIdle = (hasCustomVpn || ControlCenter.VpnProfiles().Count == 0) && await Task.Run(ControlCenter.VpnApp) is { } app
+            ? app.Name
+            : ControlCenter.VpnProfiles().Count > 0 ? L.T("выкл.") : L.T("настроить");
         Paint("vpn", vpn != null, vpn ?? vpnIdle);
         Paint("clean", _settings.CleanDesktop, _settings.CleanDesktop ? L.T("вкл.") : L.T("выкл."));
         bool? soundOn = _audio.SoundMuted is bool sm ? !sm : null;
@@ -190,16 +195,16 @@ public partial class MainWindow
     private async Task ToggleVpn()
     {
         var profiles = ControlCenter.VpnProfiles();
-        if (profiles.Count == 0)
+        bool preferCustomApp = !string.IsNullOrWhiteSpace(_settings.VpnAppPath);
+        if (preferCustomApp || profiles.Count == 0)
         {
-            // no Windows VPN profile: open the user's VPN app (Happ, Hiddify, v2rayN, Amnezia…) if there is one
+            // no Windows VPN profile (or user explicitly chose a VPN app): open the chosen/detected VPN app
             if (await Task.Run(ControlCenter.VpnApp) is { } app)
             {
                 try { ControlCenter.OpenVpnApp(app.Path); ShowToast("\uE72E", L.F("Открываю {0}", app.Name), null); return; }
                 catch (Exception ex) { Log.Write("vpn: open app: " + ex.GetType().Name + ": " + ex.Message); }
             }
-            ControlCenter.OpenVpnSettings();
-            return;
+            if (profiles.Count == 0) { ControlCenter.OpenVpnSettings(); return; }
         }
         var connected = await Task.Run(ControlCenter.ConnectedVpn);
         if (connected != null)
@@ -213,6 +218,73 @@ public partial class MainWindow
             ShowToast("", L.T("VPN не подключился"), L.T("Откройте настройки VPN, чтобы ввести данные"));
             ControlCenter.OpenVpnSettings();
         }
+    }
+
+    private ContextMenu BuildVpnMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) =>
+        {
+            menu.Items.Clear();
+            var auto = new MenuItem
+            {
+                Header = L.T("Автовыбор"),
+                IsChecked = string.IsNullOrWhiteSpace(_settings.VpnAppPath),
+            };
+            auto.Click += (_, _) => SetVpnApp("", "");
+            menu.Items.Add(auto);
+
+            foreach (var (name, path) in ControlCenter.VpnAppsDetected())
+            {
+                var item = new MenuItem
+                {
+                    Header = name,
+                    IsChecked = string.Equals(_settings.VpnAppPath, path, StringComparison.OrdinalIgnoreCase),
+                };
+                item.Click += (_, _) => SetVpnApp(name, path);
+                menu.Items.Add(item);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_settings.VpnAppPath)
+                && ControlCenter.VpnAppsDetected().All(x => !string.Equals(x.Path, _settings.VpnAppPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                var custom = new MenuItem
+                {
+                    Header = !string.IsNullOrWhiteSpace(_settings.VpnAppName) ? _settings.VpnAppName : System.IO.Path.GetFileNameWithoutExtension(_settings.VpnAppPath),
+                    IsChecked = true,
+                };
+                menu.Items.Add(custom);
+            }
+
+            menu.Items.Add(new Separator());
+            var pick = new MenuItem { Header = L.T("Выбрать программу…") };
+            pick.Click += (_, _) => PickCustomVpnApp();
+            menu.Items.Add(pick);
+        };
+        return menu;
+    }
+
+    private void SetVpnApp(string name, string path)
+    {
+        _settings.VpnAppName = name;
+        _settings.VpnAppPath = path;
+        _settings.Save();
+        ControlCenter.InvalidateVpnCache();
+        RefreshVpnSettingsUi();
+        if (SystemPage.IsVisible) _ = RefreshControlsAsync();
+    }
+
+    private void PickCustomVpnApp()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = L.T("Выберите VPN-приложение"),
+            Filter = L.T("Программы и ярлыки (*.exe;*.lnk)|*.exe;*.lnk|Все файлы (*.*)|*.*"),
+            DereferenceLinks = false,
+        };
+        if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
+        var name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
+        SetVpnApp(name, dlg.FileName);
     }
 
     // ------------------------------------------------------------------ clean desktop

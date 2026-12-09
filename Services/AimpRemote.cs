@@ -111,10 +111,17 @@ public sealed class AimpRemote : IDisposable
     }
 
     private readonly object _lock = new();
+    private readonly object _ioLock = new();
     private IntPtr _aimpHwnd;
     private IntPtr _listenerHwnd;
+    private bool _notifyRegistered;
     private AimpTrack? _current;
     private string _trackKey = "";
+    private int _artGen;
+    private int _refreshWorkerQueued;
+    private int _pendingFullRefresh;
+    private int _pendingPlaybackRefresh;
+    private bool _disposed;
 
     public event Action? Changed;
 
@@ -130,20 +137,20 @@ public sealed class AimpRemote : IDisposable
 
     public void SetListenerWindow(IntPtr hwnd)
     {
+        bool hasAimp;
         lock (_lock)
         {
             if (_listenerHwnd == hwnd) return;
             if (_aimpHwnd != IntPtr.Zero && _listenerHwnd != IntPtr.Zero && Native.IsWindow(_aimpHwnd))
-                SendAimp(_aimpHwnd, WM_AIMP_COMMAND, AIMP_RA_CMD_UNREGISTER_NOTIFY, _listenerHwnd);
+                SendAimpDelivered(_aimpHwnd, WM_AIMP_COMMAND, AIMP_RA_CMD_UNREGISTER_NOTIFY, _listenerHwnd);
 
             _listenerHwnd = hwnd;
-
-            if (_aimpHwnd != IntPtr.Zero && _listenerHwnd != IntPtr.Zero && Native.IsWindow(_aimpHwnd))
-                SendAimp(_aimpHwnd, WM_AIMP_COMMAND, AIMP_RA_CMD_REGISTER_NOTIFY, _listenerHwnd);
+            _notifyRegistered = false;
+            hasAimp = _aimpHwnd != IntPtr.Zero;
         }
 
-        if (_aimpHwnd != IntPtr.Zero)
-            RefreshAll(requestArt: true);
+        if (hasAimp)
+            ScheduleRefresh(full: true);
     }
 
     public void Dispose()
@@ -151,60 +158,124 @@ public sealed class AimpRemote : IDisposable
         IntPtr aimp, listener;
         lock (_lock)
         {
+            _disposed = true;
             aimp = _aimpHwnd;
             listener = _listenerHwnd;
             _aimpHwnd = IntPtr.Zero;
             _listenerHwnd = IntPtr.Zero;
+            _notifyRegistered = false;
             _current = null;
             _trackKey = "";
         }
         if (aimp != IntPtr.Zero && listener != IntPtr.Zero && Native.IsWindow(aimp))
-            SendAimp(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_UNREGISTER_NOTIFY, listener);
+            SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_UNREGISTER_NOTIFY, listener);
     }
 
     public void Poll()
     {
-        var found = Native.FindWindow(RemoteClass, RemoteClass);
-        IntPtr oldAimp;
-        IntPtr listener;
-        bool targetChanged;
-
-        lock (_lock)
+        if (_disposed) return;
+        lock (_ioLock)
         {
-            if (found != IntPtr.Zero && !Native.IsWindow(found)) found = IntPtr.Zero;
-            targetChanged = found != _aimpHwnd;
-            oldAimp = _aimpHwnd;
-            listener = _listenerHwnd;
-            if (targetChanged) _aimpHwnd = found;
-        }
-
-        if (targetChanged)
-        {
-            if (oldAimp != IntPtr.Zero && listener != IntPtr.Zero && Native.IsWindow(oldAimp))
-                SendAimp(oldAimp, WM_AIMP_COMMAND, AIMP_RA_CMD_UNREGISTER_NOTIFY, listener);
-
-            if (found == IntPtr.Zero)
+            var found = Native.FindWindow(RemoteClass, RemoteClass);
+            IntPtr oldAimp;
+            IntPtr listener;
+            bool targetChanged;
+            bool needRegister;
+            lock (_lock)
             {
-                bool hadTrack;
-                lock (_lock)
+                if (_disposed) return;
+                if (found != IntPtr.Zero && !Native.IsWindow(found)) found = IntPtr.Zero;
+                targetChanged = found != _aimpHwnd;
+                oldAimp = _aimpHwnd;
+                listener = _listenerHwnd;
+                if (targetChanged)
                 {
-                    hadTrack = _current != null;
-                    _current = null;
-                    _trackKey = "";
+                    _aimpHwnd = found;
+                    _notifyRegistered = false;
                 }
-                if (hadTrack) Changed?.Invoke();
+                needRegister = found != IntPtr.Zero && listener != IntPtr.Zero && !_notifyRegistered;
+            }
+
+            if (targetChanged)
+            {
+                if (oldAimp != IntPtr.Zero && listener != IntPtr.Zero && Native.IsWindow(oldAimp))
+                    SendAimpDelivered(oldAimp, WM_AIMP_COMMAND, AIMP_RA_CMD_UNREGISTER_NOTIFY, listener);
+
+                if (found == IntPtr.Zero)
+                {
+                    bool hadTrack;
+                    lock (_lock)
+                    {
+                        hadTrack = _current != null;
+                        _current = null;
+                        _trackKey = "";
+                        _artGen++;
+                    }
+                    if (hadTrack) Changed?.Invoke();
+                    return;
+                }
+
+                if (needRegister && SendAimpDelivered(found, WM_AIMP_COMMAND, AIMP_RA_CMD_REGISTER_NOTIFY, listener))
+                    lock (_lock) _notifyRegistered = true;
+
+                RefreshAll(requestArt: true);
                 return;
             }
 
-            if (listener != IntPtr.Zero)
-                SendAimp(found, WM_AIMP_COMMAND, AIMP_RA_CMD_REGISTER_NOTIFY, listener);
+            if (found != IntPtr.Zero)
+            {
+                if (needRegister && SendAimpDelivered(found, WM_AIMP_COMMAND, AIMP_RA_CMD_REGISTER_NOTIFY, listener))
+                    lock (_lock) _notifyRegistered = true;
 
-            RefreshAll(requestArt: true);
-            return;
+                // Even if WM_AIMP_NOTIFY was missed (e.g. startup race or AIMP UIPI/notify quirk),
+                // verify the active track key directly from shared memory so track 1 never gets stuck.
+                var info = ReadRemoteFileInfo();
+                bool metadataChanged;
+                lock (_lock)
+                {
+                    metadataChanged = info == null || !info.Active
+                        ? _current != null
+                        : TrackKeyOf(info) != _trackKey;
+                }
+                if (metadataChanged) RefreshAll(requestArt: true, preReadInfo: info);
+                else RefreshPlayback(notifyOnlyOnDrift: true);
+            }
         }
+    }
 
-        if (found != IntPtr.Zero)
-            RefreshPlayback(notifyOnlyOnDrift: true);
+    private void ScheduleRefresh(bool full)
+    {
+        if (_disposed) return;
+        if (full) Volatile.Write(ref _pendingFullRefresh, 1);
+        else Volatile.Write(ref _pendingPlaybackRefresh, 1);
+        if (Interlocked.Exchange(ref _refreshWorkerQueued, 1) == 1) return;
+        _ = Task.Run(DrainRefreshQueue);
+    }
+
+    private void DrainRefreshQueue()
+    {
+        try
+        {
+            while (!_disposed)
+            {
+                bool full = Interlocked.Exchange(ref _pendingFullRefresh, 0) == 1;
+                bool playback = Interlocked.Exchange(ref _pendingPlaybackRefresh, 0) == 1;
+                if (!full && !playback) break;
+                lock (_ioLock)
+                {
+                    if (_disposed) break;
+                    if (full) RefreshAll(requestArt: true);
+                    else RefreshPlayback(notifyOnlyOnDrift: false);
+                }
+            }
+        }
+        catch (Exception ex) { Log.Error("aimp refresh", ex); }
+        finally
+        {
+            Volatile.Write(ref _refreshWorkerQueued, 0);
+            if (!_disposed && (Volatile.Read(ref _pendingFullRefresh) == 1 || Volatile.Read(ref _pendingPlaybackRefresh) == 1))
+                ScheduleRefresh(Volatile.Read(ref _pendingFullRefresh) == 1);
+        }
     }
 
     public bool HandleWindowMessage(int msg, IntPtr wParam, IntPtr lParam)
@@ -214,7 +285,7 @@ public sealed class AimpRemote : IDisposable
             int notify = unchecked((int)wParam.ToInt64());
             if (notify is AIMP_RA_NOTIFY_TRACK_INFO or AIMP_RA_NOTIFY_TRACK_START)
             {
-                RefreshAll(requestArt: true);
+                ScheduleRefresh(full: true);
                 return true;
             }
             if (notify == AIMP_RA_NOTIFY_PROPERTY)
@@ -224,7 +295,7 @@ public sealed class AimpRemote : IDisposable
                     or AIMP_RA_PROPERTY_PLAYER_DURATION or AIMP_RA_PROPERTY_VOLUME
                     or AIMP_RA_PROPERTY_TRACK_REPEAT or AIMP_RA_PROPERTY_TRACK_SHUFFLE)
                 {
-                    RefreshPlayback(notifyOnlyOnDrift: false);
+                    ScheduleRefresh(full: false);
                 }
                 return true;
             }
@@ -234,31 +305,38 @@ public sealed class AimpRemote : IDisposable
             var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
             if ((uint)cds.dwData.ToInt64() == WM_AIMP_COPYDATA_ALBUMART_ID)
             {
-                BitmapImage? art = null;
+                byte[]? bytes = null;
                 if (cds.cbData > 0 && cds.lpData != IntPtr.Zero)
                 {
-                    var bytes = new byte[cds.cbData];
+                    bytes = new byte[cds.cbData];
                     Marshal.Copy(cds.lpData, bytes, 0, cds.cbData);
-                    art = DecodeArt(bytes);
                 }
-
-                bool updated = false;
-                lock (_lock)
+                int expectedGen;
+                lock (_lock) expectedGen = _artGen;
+                _ = Task.Run(() =>
                 {
-                    if (_current is { HasTrack: true })
+                    var art = bytes != null ? DecodeArt(bytes) : null;
+                    bool updated = false;
+                    lock (_lock)
                     {
-                        _current = _current with { Art = art };
-                        updated = true;
+                        if (!_disposed && expectedGen == _artGen && _current is { HasTrack: true })
+                        {
+                            _current = _current with { Art = art };
+                            updated = true;
+                        }
                     }
-                }
-                if (updated) Changed?.Invoke();
+                    if (updated) Changed?.Invoke();
+                });
                 return true;
             }
         }
         return false;
     }
 
-    private void RefreshAll(bool requestArt)
+    internal static string TrackKeyOf(ParsedRemoteInfo info) =>
+        $"{info.FileName}\n{info.Artist}\n{info.Title}\n{info.Album}";
+
+    private void RefreshAll(bool requestArt, ParsedRemoteInfo? preReadInfo = null)
     {
         IntPtr aimp, listener;
         lock (_lock)
@@ -268,7 +346,7 @@ public sealed class AimpRemote : IDisposable
         }
         if (aimp == IntPtr.Zero || !Native.IsWindow(aimp)) return;
 
-        var info = ReadRemoteFileInfo();
+        var info = preReadInfo ?? ReadRemoteFileInfo();
         int state = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE);
         int posMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_POSITION);
         int durMs = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_DURATION);
@@ -293,13 +371,14 @@ public sealed class AimpRemote : IDisposable
         double durationMs = durMs > 0 ? durMs : info.Duration;
         var pos = TimeSpan.FromMilliseconds(Math.Max(0, posMs));
         var dur = TimeSpan.FromMilliseconds(Math.Max(0, durationMs));
-        var newKey = $"{info.FileName}\n{info.Artist}\n{info.Title}";
+        var newKey = TrackKeyOf(info);
 
         bool trackChanged;
         lock (_lock)
         {
             trackChanged = newKey != _trackKey;
             _trackKey = newKey;
+            if (trackChanged) _artGen++;
             var art = trackChanged ? null : _current?.Art;
             _current = new AimpTrack(
                 HasTrack: info.Title.Length > 0 || info.Artist.Length > 0,
@@ -355,6 +434,7 @@ public sealed class AimpRemote : IDisposable
 
         bool notify = false;
         bool needTrackRefresh = false;
+        bool checkMetadata = false;
 
         lock (_lock)
         {
@@ -370,9 +450,11 @@ public sealed class AimpRemote : IDisposable
                     expected += now - _current.PositionUpdatedAt;
 
                 bool drifted = (pos - expected).Duration() > TimeSpan.FromMilliseconds(800);
+                bool durChanged = dur > TimeSpan.Zero && (_current.Duration - dur).Duration() > TimeSpan.FromMilliseconds(500);
                 bool stateChanged = _current.IsPlaying != playing || _current.Repeat != repeat || _current.Shuffle != shuffle ||
-                                    _current.Volume != vol ||
-                                    (dur > TimeSpan.Zero && (_current.Duration - dur).Duration() > TimeSpan.FromMilliseconds(500));
+                                    _current.Volume != vol || durChanged;
+
+                if (drifted || durChanged) checkMetadata = true;
 
                 if (!notifyOnlyOnDrift || stateChanged || drifted)
                 {
@@ -391,6 +473,13 @@ public sealed class AimpRemote : IDisposable
             }
         }
 
+        if (checkMetadata && !needTrackRefresh)
+        {
+            var info = ReadRemoteFileInfo();
+            if (info == null || !info.Active) needTrackRefresh = true;
+            else lock (_lock) if (TrackKeyOf(info) != _trackKey) needTrackRefresh = true;
+        }
+
         if (needTrackRefresh) RefreshAll(requestArt: true);
         else if (notify) Changed?.Invoke();
     }
@@ -400,8 +489,11 @@ public sealed class AimpRemote : IDisposable
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
-        SendAimp(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PLAYPAUSE, IntPtr.Zero);
-        RefreshPlayback(notifyOnlyOnDrift: false);
+        _ = Task.Run(() =>
+        {
+            SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PLAYPAUSE, IntPtr.Zero);
+            ScheduleRefresh(full: false);
+        });
     }
 
     public void Pause()
@@ -409,25 +501,40 @@ public sealed class AimpRemote : IDisposable
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
-        if (GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE) == 2)
+        _ = Task.Run(() =>
         {
-            SendAimp(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PAUSE, IntPtr.Zero);
-            RefreshPlayback(notifyOnlyOnDrift: false);
-        }
+            if (GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE) == 2)
+            {
+                SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PAUSE, IntPtr.Zero);
+                ScheduleRefresh(full: false);
+            }
+        });
     }
 
     public void Next()
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
-        if (aimp != IntPtr.Zero) SendAimp(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_NEXT, IntPtr.Zero);
+        if (aimp == IntPtr.Zero) return;
+        _ = Task.Run(async () =>
+        {
+            SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_NEXT, IntPtr.Zero);
+            await Task.Delay(250);
+            ScheduleRefresh(full: true);
+        });
     }
 
     public void Previous()
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
-        if (aimp != IntPtr.Zero) SendAimp(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
+        if (aimp == IntPtr.Zero) return;
+        _ = Task.Run(async () =>
+        {
+            SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
+            await Task.Delay(250);
+            ScheduleRefresh(full: true);
+        });
     }
 
     public void Seek(TimeSpan position)
@@ -437,7 +544,6 @@ public sealed class AimpRemote : IDisposable
         if (aimp == IntPtr.Zero) return;
         var clamped = position < TimeSpan.Zero ? TimeSpan.Zero : position;
         int ms = (int)Math.Clamp(clamped.TotalMilliseconds, 0, int.MaxValue);
-        SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_PLAYER_POSITION | AIMP_RA_PROPVALUE_SET), (IntPtr)ms, SMTO_ABORTIFHUNG, 150, out _);
 
         bool updated = false;
         lock (_lock)
@@ -449,6 +555,9 @@ public sealed class AimpRemote : IDisposable
             }
         }
         if (updated) Changed?.Invoke();
+
+        _ = Task.Run(() =>
+            SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_PLAYER_POSITION | AIMP_RA_PROPVALUE_SET), (IntPtr)ms, SMTO_ABORTIFHUNG, 150, out _));
     }
 
     public void CycleRepeat() => ToggleBoolProp(AIMP_RA_PROPERTY_TRACK_REPEAT);
@@ -461,7 +570,6 @@ public sealed class AimpRemote : IDisposable
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
         int pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100);
-        SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_VOLUME | AIMP_RA_PROPVALUE_SET), (IntPtr)pct, SMTO_ABORTIFHUNG, 150, out _);
         bool updated = false;
         lock (_lock)
         {
@@ -472,6 +580,9 @@ public sealed class AimpRemote : IDisposable
             }
         }
         if (updated) Changed?.Invoke();
+
+        _ = Task.Run(() =>
+            SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_VOLUME | AIMP_RA_PROPVALUE_SET), (IntPtr)pct, SMTO_ABORTIFHUNG, 150, out _));
     }
 
     private void ToggleBoolProp(int propId)
@@ -479,10 +590,13 @@ public sealed class AimpRemote : IDisposable
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
-        int cur = GetProp(aimp, propId);
-        int next = cur != 0 ? 0 : 1;
-        SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(propId | AIMP_RA_PROPVALUE_SET), (IntPtr)next, SMTO_ABORTIFHUNG, 150, out _);
-        RefreshPlayback(notifyOnlyOnDrift: false);
+        _ = Task.Run(() =>
+        {
+            int cur = GetProp(aimp, propId);
+            int next = cur != 0 ? 0 : 1;
+            SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(propId | AIMP_RA_PROPVALUE_SET), (IntPtr)next, SMTO_ABORTIFHUNG, 150, out _);
+            ScheduleRefresh(full: false);
+        });
     }
 
     private static int GetProp(IntPtr aimp, int propId)
@@ -495,6 +609,9 @@ public sealed class AimpRemote : IDisposable
         }
         catch { return 0; }
     }
+
+    private static bool SendAimpDelivered(IntPtr aimp, int msg, int wParam, IntPtr lParam) =>
+        SendMessageTimeout(aimp, msg, (IntPtr)wParam, lParam, SMTO_ABORTIFHUNG, 150, out _) != IntPtr.Zero;
 
     private static bool SendAimp(IntPtr aimp, int msg, int wParam, IntPtr lParam)
     {

@@ -19,12 +19,13 @@ public sealed class Spelling : IDisposable
         ISpellChecker CreateSpellChecker([MarshalAs(UnmanagedType.LPWStr)] string languageTag);
     }
 
-    // only the first two of its methods are called: the rest of the table needn't be spelled out
+    // only the first three of its methods are called: the rest of the table needn't be spelled out
     [ComImport, Guid("B6FD0B71-E2BC-4653-8D05-F197E412770B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ISpellChecker
     {
         IntPtr LanguageTag();
         IEnumSpellingError Check([MarshalAs(UnmanagedType.LPWStr)] string text);
+        IEnumString Suggest([MarshalAs(UnmanagedType.LPWStr)] string word);
     }
 
     [ComImport, Guid("803E3BD4-2828-4410-8290-418D1D73C762"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -93,6 +94,103 @@ public sealed class Spelling : IDisposable
             return Check(checker, lower) || Check(checker, char.ToUpper(lower[0], culture) + lower[1..]);
         }
         return Check(checker, word);
+    }
+
+    /// <summary>Spelling suggestions from Windows' local spell checker for <paramref name="word"/>.</summary>
+    public IReadOnlyList<string> Suggest(string tag, string word, int max = 8)
+    {
+        var list = new List<string>();
+        if (word.Length == 0 || max <= 0) return list;
+        var checker = Checker(tag);
+        if (checker == null) return list;
+        try
+        {
+            var e = checker.Suggest(word);
+            try
+            {
+                var one = new string[1];
+                while (list.Count < max && e.Next(1, one, IntPtr.Zero) == 0)
+                    if (!string.IsNullOrWhiteSpace(one[0])) list.Add(one[0].Trim());
+            }
+            finally { Marshal.ReleaseComObject(e); }
+        }
+        catch (Exception ex) { Log.Write($"spelling suggest: {ex.Message}"); }
+        return list;
+    }
+
+    /// <summary>Safe T9-style auto-correction for a misspelled word using Windows' dictionary.</summary>
+    public string? BestCorrection(string tag, string word)
+    {
+        var suggestions = Suggest(tag, word);
+        if (suggestions.Count == 0) return null;
+        return PickTypoCorrection(word, suggestions, CultureInfo.GetCultureInfo(tag));
+    }
+
+    internal static string? PickTypoCorrection(string word, IReadOnlyList<string> suggestions, CultureInfo? culture = null)
+    {
+        if (word.Length < 4 || suggestions.Count == 0) return null;
+        culture ??= CultureInfo.InvariantCulture;
+        string w = word.ToLower(culture);
+        int maxDist = w.Length >= 6 ? 2 : 1;
+
+        var matches = new List<(string Cand, int Dist, int Index)>();
+        for (int i = 0; i < suggestions.Count; i++)
+        {
+            var cand = suggestions[i];
+            if (string.IsNullOrWhiteSpace(cand) || cand.Any(char.IsWhiteSpace)) continue;
+            if (!word.Contains('-') && cand.Contains('-')) continue;
+            string c = cand.ToLower(culture);
+            if (c == w) continue;
+            int d = DamerauLevenshtein(w, c, maxDist);
+            if (d <= maxDist) matches.Add((cand, d, i));
+        }
+        if (matches.Count == 0) return null;
+
+        matches.Sort((a, b) => a.Dist != b.Dist ? a.Dist.CompareTo(b.Dist) : a.Index.CompareTo(b.Index));
+        var best = matches[0];
+        if (best.Dist == 2)
+        {
+            // Two-edit corrections only when top-ranked by Windows spellchecker and anchored at word start
+            if (best.Index > 0) return null;
+            string bc = best.Cand.ToLower(culture);
+            bool startOk = bc[0] == w[0] || (bc.Length > 1 && w.Length > 1 && bc[0] == w[1] && bc[1] == w[0]);
+            if (!startOk) return null;
+        }
+
+        string chosen = best.Cand;
+        if (word.Length > 1 && word == word.ToUpper(culture))
+            return chosen.ToUpper(culture);
+        if (char.IsUpper(word[0]))
+            return char.ToUpper(chosen[0], culture) + chosen[1..].ToLower(culture);
+        return chosen.ToLower(culture);
+    }
+
+    internal static int DamerauLevenshtein(string a, string b, int limit)
+    {
+        int n = a.Length, m = b.Length;
+        if (Math.Abs(n - m) > limit) return limit + 1;
+        var d = new int[n + 1, m + 1];
+        for (int i = 0; i <= n; i++) d[i, 0] = i;
+        for (int j = 0; j <= m; j++) d[0, j] = j;
+        for (int i = 1; i <= n; i++)
+        {
+            int rowMin = int.MaxValue;
+            for (int j = 1; j <= m; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int val = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                    val = Math.Min(val, d[i - 2, j - 2] + 1);
+                d[i, j] = val;
+                if (val < rowMin) rowMin = val;
+            }
+            if (rowMin > limit && i < n)
+            {
+                // Keep scanning when a transposition could still resolve on the next char
+                if (rowMin > limit + 1) return limit + 1;
+            }
+        }
+        return d[n, m];
     }
 
     private static bool Check(ISpellChecker checker, string word)

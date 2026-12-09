@@ -67,6 +67,48 @@ public sealed class MediaService : IDisposable
     /// </summary>
     private string _chosen = "";
     private DateTime _chosenQuietSince;
+    private DateTime _lastPlayingAt;
+    private volatile bool _stickyFocus;
+
+    /// <summary>
+    /// When true (Karaoke Priority), holds audio focus on the active playing player (e.g. AIMP or a music site)
+    /// across transient background sounds and brief buffering gaps until it stops or the user switches players.
+    /// </summary>
+    public bool StickyFocus { get => _stickyFocus; set => _stickyFocus = value; }
+
+    internal static bool ShouldHoldFocus(
+        bool stickyFocus, bool useAimp, bool aimpConnected, bool aimpHasTrack, bool aimpPlaying,
+        bool hasSession, bool sessionPlaying, string currentAppId, string? incomingAppId,
+        double secondsSinceLastPlaying)
+    {
+        if (!stickyFocus) return false;
+        if (!string.IsNullOrEmpty(incomingAppId) && string.Equals(currentAppId, incomingAppId, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (useAimp && aimpConnected && aimpHasTrack)
+            return aimpPlaying || secondsSinceLastPlaying <= 8.0;
+        if (!useAimp && hasSession)
+            return sessionPlaying || secondsSinceLastPlaying <= 8.0;
+        return false;
+    }
+
+    private bool KeepCurrentFocusLocked(AimpTrack? aimp, bool aimpConnected, string? incomingAppId)
+    {
+        bool aimpHasTrack = aimpConnected && aimp is { HasTrack: true };
+        bool aimpPlaying = aimpHasTrack && aimp!.IsPlaying;
+        if ((_useAimp && aimpPlaying) || (!_useAimp && _session != null && _playing))
+            _lastPlayingAt = DateTime.UtcNow;
+        double quietSec = _lastPlayingAt == default ? double.MaxValue : (DateTime.UtcNow - _lastPlayingAt).TotalSeconds;
+        string currentId = _useAimp ? AimpRemote.AppId : _appId;
+        return ShouldHoldFocus(_stickyFocus, _useAimp, aimpConnected, aimpHasTrack, aimpPlaying,
+            _session != null, _playing, currentId, incomingAppId, quietSec);
+    }
+
+    private bool KeepCurrentFocus(string? incomingAppId)
+    {
+        var aimp = _aimp.Current;
+        bool connected = _aimp.IsConnected;
+        lock (_lock) return KeepCurrentFocusLocked(aimp, connected, incomingAppId);
+    }
 
     public void SetHostWindow(IntPtr hwnd) => _aimp.SetListenerWindow(hwnd);
 
@@ -200,7 +242,7 @@ public sealed class MediaService : IDisposable
                 {
                     if (_chosenQuietSince == default) _chosenQuietSince = DateTime.Now;
                     bool other = sessions.Any(x => x.SourceAppUserModelId != _chosen && x.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
-                    if (other && DateTime.Now - _chosenQuietSince > TimeSpan.FromSeconds(30)) { Log.Write("media: the chosen player has been quiet, following the one that plays"); _chosen = ""; }
+                    if (!_stickyFocus && other && DateTime.Now - _chosenQuietSince > TimeSpan.FromSeconds(30)) { Log.Write("media: the chosen player has been quiet, following the one that plays"); _chosen = ""; }
                 }
             }
             catch { _chosen = ""; }
@@ -228,13 +270,13 @@ public sealed class MediaService : IDisposable
 
         if (_chosen.Length == 0)
         {
-            if (!_useAimp && aimpHasTrack && (aimp!.IsPlaying && (!_playing || IsAimpSmtc(_appId)) || _session == null || IsAimpSmtc(_appId)))
+            if (!_useAimp && aimpHasTrack && (aimp!.IsPlaying && ((!_playing && !KeepCurrentFocus(AimpRemote.AppId)) || IsAimpSmtc(_appId)) || _session == null || IsAimpSmtc(_appId)))
             {
                 lock (_lock) _useAimp = true;
                 Changed?.Invoke();
                 return;
             }
-            if (_useAimp && aimp is not { IsPlaying: true } && _manager != null)
+            if (_useAimp && aimp is not { IsPlaying: true } && !KeepCurrentFocus(null) && _manager != null)
             {
                 try
                 {
@@ -250,7 +292,7 @@ public sealed class MediaService : IDisposable
                 }
                 catch (Exception ex) { Log.Error("media: sessions", ex); }
             }
-            if (!_useAimp && _manager != null && !_playing)
+            if (!_useAimp && _manager != null && !_playing && !KeepCurrentFocus(null))
             {
                 try
                 {
@@ -303,6 +345,7 @@ public sealed class MediaService : IDisposable
             if (_chosen == AimpRemote.AppId && _aimp.IsConnected) return;
             var cur = m.GetCurrentSession();
             if (_chosen.Length > 0 && _session != null && cur?.SourceAppUserModelId != _chosen) return;
+            if (KeepCurrentFocus(cur?.SourceAppUserModelId)) return;
             if (_useAimp && _aimp.Current is { IsPlaying: true })
             {
                 if (cur == null || IsAimpSmtc(cur.SourceAppUserModelId) ||
@@ -362,11 +405,13 @@ public sealed class MediaService : IDisposable
             {
                 if (_useAimp)
                 {
+                    if (aimp!.IsPlaying) _lastPlayingAt = DateTime.UtcNow;
                     notify = true;
                 }
-                else if (aimp!.IsPlaying && (!_playing || IsAimpSmtc(_appId)) || _session == null || IsAimpSmtc(_appId))
+                else if (aimp!.IsPlaying && ((!_playing && !KeepCurrentFocusLocked(aimp, connected, AimpRemote.AppId)) || IsAimpSmtc(_appId)) || _session == null || IsAimpSmtc(_appId))
                 {
                     _useAimp = true;
+                    if (aimp!.IsPlaying) _lastPlayingAt = DateTime.UtcNow;
                     notify = true;
                 }
             }
@@ -485,7 +530,8 @@ public sealed class MediaService : IDisposable
             if (s == _session)
             {
                 ReadPlayback(s);
-                if (_useAimp && _chosen.Length == 0 && _playing && !IsAimpSmtc(_appId) && _aimp.Current is not { IsPlaying: true })
+                if (_playing) _lastPlayingAt = DateTime.UtcNow;
+                if (_useAimp && _chosen.Length == 0 && !_stickyFocus && _playing && !IsAimpSmtc(_appId) && _aimp.Current is not { IsPlaying: true })
                     _useAimp = false;
                 changed = !_useAimp;
             }

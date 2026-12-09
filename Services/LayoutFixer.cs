@@ -44,7 +44,14 @@ public sealed class LayoutFixer
     private volatile IReadOnlySet<string> _keep = new HashSet<string>();
     private volatile HashSet<string> _skipApps = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _recheck;
+    private volatile bool _fixLayout = true;
+    private volatile bool _autoCorrect;
+    private volatile bool _undoOnLongBackspace;
     private Run? _run;
+
+    public bool FixLayout { get => _fixLayout; set => _fixLayout = value; }
+    public bool AutoCorrect { get => _autoCorrect; set => _autoCorrect = value; }
+    public bool UndoOnLongBackspace { get => _undoOnLongBackspace; set => _undoOnLongBackspace = value; }
 
     /// <summary>Words never fixed (compared ignoring case).</summary>
     public IReadOnlySet<string> Keep { set => _keep = value; }
@@ -131,7 +138,19 @@ public sealed class LayoutFixer
 
     private enum JobKind { Check, Pause, Undo }
 
-    private sealed record Job(JobKind Kind, LayoutFix.Key[] Keys, IntPtr Layout, IntPtr Window, IntPtr Focus, long Real);
+    private sealed record Job(JobKind Kind, LayoutFix.Key[] Keys, IntPtr Layout, IntPtr Window, IntPtr Focus, long Real, int BackDeletes = 0);
+
+    internal static bool TryComputeUndoCounts(long fixReal, long currentReal, int backDeletes, int shownLength, out int remainingToDelete)
+    {
+        remainingToDelete = 0;
+        if (backDeletes < 0 || currentReal - fixReal != backDeletes) return false;
+        remainingToDelete = shownLength - backDeletes;
+        return remainingToDelete >= 0;
+    }
+
+    internal static bool ShouldTriggerLongBackspaceUndo(
+        bool enabled, bool hasTarget, bool sameWindowAndFocus, int backDeletes, int shownLength, long elapsedMs) =>
+        enabled && hasTarget && sameWindowAndFocus && backDeletes > 0 && backDeletes < shownLength && elapsedMs >= 450;
 
     /// <summary>How to put a fix back: delete what was typed in its place, type the original, switch back.</summary>
     private sealed record Replaced(IntPtr Window, IntPtr Focus, long Real, string Typed, int Shown, IntPtr Back, string? Learn);
@@ -149,11 +168,18 @@ public sealed class LayoutFixer
         private long _real;
         private int _resetAsked;
 
+        // shared undo state: set by worker after a fix, cleared by worker on undo or by hook on other input
+        private Replaced? _undoTarget;
+
         // the hook's thread only
         private readonly List<LayoutFix.Key> _keys = new(96);
         private IntPtr _window, _focus, _layout;
         private bool _skip, _pauseHeld, _failed;
         private int _clicks, _clicksSeen;
+        private Replaced? _backUndoRef;
+        private long _backHoldStart;
+        private int _backDeletes;
+        private bool _backHoldSuppressUntilUp;
         private Native.HookProc? _proc;   // kept here: Windows calls it
         private IntPtr _raw;
 
@@ -180,7 +206,7 @@ public sealed class LayoutFixer
             _jobs.CompleteAdding();
         }
 
-        public void PostUndo() => Post(new Job(JobKind.Undo, [], IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0));
+        public void PostUndo() => Post(new Job(JobKind.Undo, [], IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, -1));
 
         private void Post(Job job)
         {
@@ -266,21 +292,73 @@ public sealed class LayoutFixer
                 if (!Ready(window)) return false;
                 Context(window);
                 _pauseHeld = true;
-                Post(new Job(JobKind.Pause, [.. _keys], _layout, _window, _focus, Interlocked.Read(ref _real)));
+                Post(new Job(JobKind.Pause, [.. _keys], _layout, _window, _focus, Interlocked.Read(ref _real), _backDeletes));
                 return true;
+            }
+            if (vk == VK_BACK)
+            {
+                if (!down)
+                {
+                    _backHoldStart = 0;
+                    _backHoldSuppressUntilUp = false;
+                    return false;
+                }
+                var bfg = Native.GetForegroundWindow();
+                if (!Ready(bfg)) return false;
+                Context(bfg);
+                if ((flags & LLKHF_ALTDOWN) != 0 || Native.KeyDown(VK_CONTROL) || Native.KeyDown(VK_LWIN) || Native.KeyDown(VK_RWIN))
+                {
+                    Interlocked.Increment(ref _real);
+                    _keys.Clear();
+                    ClearUndoHold();
+                    return false;
+                }
+                if (_backHoldSuppressUntilUp) return true;
+
+                var undo = Volatile.Read(ref _undoTarget);
+                if (_owner._undoOnLongBackspace && undo != null && undo.Window == bfg && undo.Focus == _focus)
+                {
+                    if (!ReferenceEquals(_backUndoRef, undo))
+                    {
+                        _backUndoRef = undo;
+                        _backHoldStart = 0;
+                        _backDeletes = 0;
+                    }
+                    long now = Environment.TickCount64;
+                    long elapsed = _backHoldStart > 0 ? now - _backHoldStart : 0;
+                    if (ShouldTriggerLongBackspaceUndo(true, true, true, _backDeletes, undo.Shown, elapsed))
+                    {
+                        _backHoldSuppressUntilUp = true;
+                        Volatile.Write(ref _undoTarget, null);
+                        Post(new Job(JobKind.Undo, [], IntPtr.Zero, bfg, _focus, Interlocked.Read(ref _real), _backDeletes));
+                        return true;
+                    }
+                    if (_backDeletes < undo.Shown)
+                    {
+                        Interlocked.Increment(ref _real);
+                        if (_backHoldStart == 0) _backHoldStart = now;
+                        _backDeletes++;
+                        if (_keys.Count > 0) _keys.RemoveAt(_keys.Count - 1);
+                        return false;
+                    }
+                    // User deleted past the entire replaced word: release undo target and keep normal Backspace working.
+                    ClearUndoHold();
+                }
+
+                Interlocked.Increment(ref _real);
+                _backHoldStart = 0;
+                _backDeletes = 0;
+                if (_keys.Count > 0) _keys.RemoveAt(_keys.Count - 1);
+                return false;
             }
             if (!down || vk is VK_SHIFT or VK_LSHIFT or VK_RSHIFT or VK_CAPITAL) return false;   // nothing typed yet
             Interlocked.Increment(ref _real);
             var fg = Native.GetForegroundWindow();
             if (!Ready(fg)) return false;
             Context(fg);
+            ClearUndoHold();
             if ((flags & LLKHF_ALTDOWN) != 0 || Native.KeyDown(VK_CONTROL) || Native.KeyDown(VK_LWIN) || Native.KeyDown(VK_RWIN)) { _keys.Clear(); return false; }   // a shortcut
             bool extended = (flags & LLKHF_EXTENDED) != 0;
-            if (vk == VK_BACK)
-            {
-                if (_keys.Count > 0) _keys.RemoveAt(_keys.Count - 1);
-                return false;
-            }
             if (vk == VK_SPACE && !extended)
             {
                 bool word = _keys.Count > 0 && _keys[^1].Scan != LayoutFix.Space;
@@ -312,15 +390,26 @@ public sealed class LayoutFixer
             return !_skip;
         }
 
+        private void ClearUndoHold()
+        {
+            Volatile.Write(ref _undoTarget, null);
+            _backUndoRef = null;
+            _backHoldStart = 0;
+            _backDeletes = 0;
+            _backHoldSuppressUntilUp = false;
+        }
+
         /// <summary>The control and the layout typed in now: words noted before a change, a click or our own typing don't count.</summary>
         private void Context(IntPtr window)
         {
             if (Interlocked.Exchange(ref _resetAsked, 0) == 1) _keys.Clear();
-            if (_clicks != _clicksSeen) { _clicksSeen = _clicks; _keys.Clear(); }
+            if (_clicks != _clicksSeen) { _clicksSeen = _clicks; _keys.Clear(); ClearUndoHold(); }
             uint thread = Native.GetWindowThreadProcessId(window, out _);
             var layout = Native.GetKeyboardLayout(thread);
             var focus = Native.FocusOf(thread);
-            if (layout != _layout || focus != _focus) { _keys.Clear(); _layout = layout; _focus = focus; }
+            // Layout switches asynchronously right after Switch() is posted: never wipe _undoTarget on layout change alone.
+            if (focus != _focus) { _keys.Clear(); ClearUndoHold(); _layout = layout; _focus = focus; }
+            else if (layout != _layout) { _keys.Clear(); _layout = layout; }
         }
 
         private void Trim()
@@ -343,8 +432,8 @@ public sealed class LayoutFixer
                         switch (job.Kind)
                         {
                             case JobKind.Check: Check(job); break;
-                            case JobKind.Pause: if (!PutBack()) ByHand(job); break;
-                            case JobKind.Undo: PutBack(); break;
+                            case JobKind.Pause: if (!PutBack(job)) ByHand(job); break;
+                            case JobKind.Undo: PutBack(job); break;
                         }
                     }
                     catch (Exception e) { Log.Write("layout fix: " + e.GetType().Name + ": " + e.Message); }
@@ -375,21 +464,39 @@ public sealed class LayoutFixer
 
         private void Check(Job job)
         {
-            if (!HasMultipleScripts()) return;
             var typed = LayoutOf(job.Layout);
             if (typed == null || typed.Script.Length == 0) return;
             _usedLast[typed.Script] = job.Layout;   // one with no dictionary too: the fix may go back to it
             _spelling ??= new Spelling();
-            if (Dictionary(typed) == null) return;
-            var others = Others(typed, withDictionary: true);
-            if (others.Count == 0 || IsPassword(job.Focus)) return;
-            var fix = LayoutFix.Decide(job.Keys, typed, others, IsWord, _owner._keep);
-            if (fix == null) return;
-            var to = LayoutFix.GoOnIn(fix, job.Keys, _usedLast.TryGetValue(fix.To.Script, out var last) ? LayoutOf(last) : null, l => Dictionary(l) != null);
-            if (!Type(job.Window, job.Real, fix.Delete, fix.Text)) return;
-            _last = new Replaced(job.Window, job.Focus, job.Real, fix.Typed + " ", fix.Text.Length, job.Layout, fix.Word);
-            Switch(job.Window, job.Focus, to.Handle);
-            _owner.OnFixed(fix.Typed, fix.Meant);
+            if (Dictionary(typed) == null || IsPassword(job.Focus)) return;
+
+            if (_owner._fixLayout && HasMultipleScripts())
+            {
+                var others = Others(typed, withDictionary: true);
+                if (others.Count > 0)
+                {
+                    var fix = LayoutFix.Decide(job.Keys, typed, others, IsWord, _owner._keep);
+                    if (fix != null)
+                    {
+                        var to = LayoutFix.GoOnIn(fix, job.Keys, _usedLast.TryGetValue(fix.To.Script, out var last) ? LayoutOf(last) : null, l => Dictionary(l) != null);
+                        if (!Type(job.Window, job.Real, fix.Delete, fix.Text)) return;
+                        _last = new Replaced(job.Window, job.Focus, job.Real, fix.Typed + " ", fix.Text.Length, job.Layout, fix.Word);
+                        Volatile.Write(ref _undoTarget, _last);
+                        Switch(job.Window, job.Focus, to.Handle);
+                        _owner.OnFixed(fix.Typed, fix.Meant);
+                        return;
+                    }
+                }
+            }
+
+            if (_owner._autoCorrect)
+            {
+                var typo = LayoutFix.DecideTypo(job.Keys, typed, IsWord, SuggestWord, _owner._keep);
+                if (typo == null || !Type(job.Window, job.Real, typo.Delete, typo.Text)) return;
+                _last = new Replaced(job.Window, job.Focus, job.Real, typo.Typed + " ", typo.Text.Length, job.Layout, typo.Word);
+                Volatile.Write(ref _undoTarget, _last);
+                _owner.OnFixed(typo.Typed, typo.Meant);
+            }
         }
 
         /// <summary>Pause with nothing to put back: the last word goes over into the other layout, whatever it means.</summary>
@@ -401,15 +508,26 @@ public sealed class LayoutFixer
             if (fix == null || !Type(job.Window, job.Real, fix.Delete, fix.Text)) return;
             var original = typed.Type(job.Keys, job.Keys.Length - fix.Delete, job.Keys.Length)!;
             _last = new Replaced(job.Window, job.Focus, job.Real, original, fix.Text.Length, job.Layout, null);
+            Volatile.Write(ref _undoTarget, _last);
             Switch(job.Window, job.Focus, to.Handle);
             _owner.OnFixed(fix.Typed, fix.Meant);
         }
 
-        private bool PutBack()
+        private bool PutBack(Job job)
         {
             var u = _last;
             _last = null;
-            if (u == null || !Type(u.Window, u.Real, u.Shown, u.Typed)) return false;
+            Volatile.Write(ref _undoTarget, null);
+            if (u == null) return false;
+            int remaining = u.Shown;
+            long expectedReal = u.Real;
+            if (job.BackDeletes >= 0)
+            {
+                if (job.Window != IntPtr.Zero && (job.Window != u.Window || job.Focus != u.Focus)) return false;
+                if (!TryComputeUndoCounts(u.Real, job.Real, job.BackDeletes, u.Shown, out remaining)) return false;
+                expectedReal = job.Real;
+            }
+            if (!Type(u.Window, expectedReal, remaining, u.Typed)) return false;
             Switch(u.Window, u.Focus, u.Back);
             if (u.Learn != null) _owner.OnUndone(u.Learn);
             return true;
@@ -482,5 +600,7 @@ public sealed class LayoutFixer
         }
 
         private bool IsWord(LayoutFix.Layout l, string word) => Dictionary(l) is { } tag && _spelling!.IsWord(tag, word);
+
+        private string? SuggestWord(LayoutFix.Layout l, string word) => Dictionary(l) is { } tag ? _spelling!.BestCorrection(tag, word) : null;
     }
 }

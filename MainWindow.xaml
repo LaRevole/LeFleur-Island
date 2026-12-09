@@ -93,7 +93,6 @@
       <Canvas IsHitTestVisible="False">
         <!-- frosted glass: what's behind the island, blurred, clipped to its shape -->
         <Canvas x:Name="FrostHost" Visibility="Collapsed">
-          <Canvas.CacheMode><BitmapCache/></Canvas.CacheMode>
           <!-- liquid glass: the lens (GlassEffect) over the blurred picture; along the rim it bends the sharp one (FrostPics) -->
           <Canvas x:Name="FrostLens">
             <Canvas x:Name="FrostClip">
@@ -160,8 +159,17 @@
               <!-- the character: drawn and animated in code, see Views/CharacterView.cs -->
               <v:CharacterView x:Name="Character"/>
             </StackPanel>
-            <Border x:Name="MiniArt" Width="22" Height="22" CornerRadius="7" Margin="6,0,0,0" Background="{DynamicResource ChipBg}"
-                    Visibility="Collapsed"/>
+            <Grid x:Name="MiniArtHost" VerticalAlignment="Center" Margin="6,0,0,0" Visibility="{Binding Visibility, ElementName=MiniArt}">
+              <Border x:Name="MiniArt" Width="22" Height="22" CornerRadius="7" Background="{DynamicResource ChipBg}"
+                      Visibility="Collapsed"/>
+              <TextBlock x:Name="MiniArtPlaceholder" FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="11"
+                         Foreground="{DynamicResource Fg2}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         IsHitTestVisible="False" Visibility="Collapsed"/>
+              <Path x:Name="MiniArtTrack" IsHitTestVisible="False" Stroke="{DynamicResource TrackBg}" StrokeThickness="1.8"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <Path x:Name="MiniArtRing" IsHitTestVisible="False" Stroke="{DynamicResource Accent}" StrokeThickness="1.8"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            </Grid>
             <Ellipse x:Name="RecDot" Width="10" Height="10" Fill="{DynamicResource Danger}" Visibility="Collapsed"/>
           </StackPanel>
 
@@ -438,7 +446,8 @@
                       <TextBlock x:Name="TrackArtist" Text="Включите музыку в любом плеере" FontSize="12.5"
                                  Foreground="{DynamicResource Fg2}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
                       <TextBlock x:Name="TrackSource" FontSize="11" Foreground="{DynamicResource Fg3}"
-                                 TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                                 TextTrimming="CharacterEllipsis" Margin="0,3,0,0" Cursor="Hand"
+                                 MouseLeftButtonUp="TrackSource_Click" ToolTip="Нажмите, чтобы переключить активный плеер"/>
                       <v:MusicBarsView x:Name="MusicBars" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                     </StackPanel>
                   </Grid>
@@ -534,18 +543,31 @@
               <!-- the player in one line, while a service's site takes the place -->
               <Border x:Name="MusicBar" Style="{StaticResource Tile}" Padding="10,8" Visibility="Collapsed"
                       Cursor="Hand" MouseLeftButtonUp="MusicBar_Click" ToolTip="Скрыть сайт и открыть проигрыватель">
-                <DockPanel>
-                  <Border x:Name="BarArt" Width="42" Height="42" CornerRadius="11" Background="{DynamicResource ChipBg}"/>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource IconButton}" Content="&#xE892;" Click="Prev_Click"/>
-                    <Button x:Name="BarPlay" Style="{StaticResource PlayButton}" Content="&#xE768;" Width="38" Height="38" FontSize="15" Margin="8,0" Click="PlayPause_Click"/>
-                    <Button Style="{StaticResource IconButton}" Content="&#xE893;" Click="Next_Click"/>
-                  </StackPanel>
-                  <StackPanel Margin="12,0" VerticalAlignment="Center">
-                    <v:Marquee><TextBlock x:Name="BarTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></v:Marquee>
-                    <TextBlock x:Name="BarArtist" FontSize="12" Foreground="{DynamicResource Fg2}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </DockPanel>
+                <StackPanel>
+                  <DockPanel>
+                    <Border x:Name="BarArt" Width="42" Height="42" CornerRadius="11" Background="{DynamicResource ChipBg}"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Style="{StaticResource IconButton}" Content="&#xE892;" Click="Prev_Click"/>
+                      <Button x:Name="BarPlay" Style="{StaticResource PlayButton}" Content="&#xE768;" Width="38" Height="38" FontSize="15" Margin="8,0" Click="PlayPause_Click"/>
+                      <Button Style="{StaticResource IconButton}" Content="&#xE893;" Click="Next_Click"/>
+                    </StackPanel>
+                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                      <v:Marquee><TextBlock x:Name="BarTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></v:Marquee>
+                      <TextBlock x:Name="BarArtist" FontSize="12" Foreground="{DynamicResource Fg2}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Grid x:Name="BarSeekRow" Margin="0,6,0,0" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="38"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="42"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="BarElapsed" Text="0:00" FontSize="10" Foreground="{DynamicResource Fg3}" VerticalAlignment="Center"/>
+                    <v:JellySlider x:Name="BarSeekSlider" Grid.Column="1" VerticalAlignment="Center" Margin="4,0"/>
+                    <TextBlock x:Name="BarRemaining" Grid.Column="2" Text="-0:00" FontSize="10" Foreground="{DynamicResource Fg3}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                </StackPanel>
               </Border>
 
               <!-- music played by Atoll itself: where from, the search, what was found -->
@@ -785,16 +807,17 @@
               </v:CharacterView>
             </Grid>
 
-            <!-- ======== TIMER ======== -->
+            <!-- ======== TIMER / TIME ======== -->
             <StackPanel x:Name="TimerPage" Width="580" Visibility="Collapsed">
               <Border Background="{DynamicResource TileBg}" CornerRadius="14" Padding="3" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
                   <RadioButton x:Name="TimerModeTimer" Style="{StaticResource Segment}" GroupName="TimerMode" Content="Таймер" IsChecked="True" Checked="TimerMode_Checked"/>
                   <RadioButton x:Name="TimerModePomodoro" Style="{StaticResource Segment}" GroupName="TimerMode" Content="Помодоро" Checked="TimerMode_Checked"/>
                   <RadioButton x:Name="TimerModeStopwatch" Style="{StaticResource Segment}" GroupName="TimerMode" Content="Секундомер" Checked="TimerMode_Checked"/>
+                  <RadioButton x:Name="TimerModeCalendar" Style="{StaticResource Segment}" GroupName="TimerMode" Content="Календарь" Checked="TimerMode_Checked" Visibility="Collapsed"/>
                 </StackPanel>
               </Border>
-              <Border Style="{StaticResource Tile}" Margin="0,10,0,0">
+              <Border x:Name="TimerMainCard" Style="{StaticResource Tile}" Margin="0,10,0,0">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -826,6 +849,7 @@
                   </StackPanel>
                 </Grid>
               </Border>
+              <StackPanel x:Name="TimerCalendarHost" Margin="0,10,0,0" Visibility="Collapsed"/>
             </StackPanel>
 
             <!-- ======== CLIPBOARD: history / shelf / text tools ======== -->
@@ -878,6 +902,7 @@
 
             <!-- ======== CALENDAR ======== -->
             <StackPanel x:Name="CalendarPage" Width="580" Visibility="Collapsed">
+              <StackPanel x:Name="CalendarContent">
               <Border Style="{StaticResource Tile}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource Caption}" Text="БЛИЖАЙШЕЕ"/>
@@ -917,6 +942,7 @@
                              Text="Google Календарь → Настройки календаря → «Секретный адрес в формате iCal»."/>
                 </StackPanel>
               </Border>
+              </StackPanel>
             </StackPanel>
 
             <!-- ======== SYSTEM ======== -->
@@ -1226,10 +1252,27 @@
                 <StackPanel x:Name="NewYearHost"/>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
-                    <TextBlock Style="{StaticResource Caption}" Text="ГРАФИКА" Margin="0,0,0,10"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="ГРАФИКА И ОПТИМИЗАЦИЯ" Margin="0,0,0,10"/>
                     <CheckBox x:Name="LiteSwitch" Style="{StaticResource Switch}" Click="Lite_Click" ToolTip="Без стекла, свечения и эффектов: заметно меньше нагрузка" Content="Облегчённая графика для слабых ПК"/>
-                    <v:CopyButton x:Name="PerfReportButton" Style="{StaticResource GhostPill}" HorizontalAlignment="Left" Padding="12,6" Margin="0,0,0,10"
-                            Click="CopyPerfReport_Click" ToolTip="Если остров дёргается — отправьте этот отчёт разработчику"/>
+                    <CheckBox x:Name="Cap60FpsSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
+                              ToolTip="Снижает нагрузку на ЦП вдвое на 120–240 Гц мониторах без заметной потери плавности" Content="Ограничить анимации 60 FPS (экономия ЦП)"/>
+                    <CheckBox x:Name="ClipboardHistorySwitch" Style="{StaticResource Switch}" Click="Opt_Click"
+                              ToolTip="Отключение останавливает запись истории буфера и освобождает память" Content="История буфера обмена"/>
+                    <CheckBox x:Name="ClipboardImagesSwitch" Style="{StaticResource Switch}" Click="Opt_Click" Margin="22,0,0,6"
+                              ToolTip="Скриншоты и фото в буфере занимают больше всего памяти; отключение оставит только текст и файлы" Content="Сохранять картинки в буфере обмена"/>
+                    <CheckBox x:Name="DownloadsWatchSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
+                              ToolTip="Фоновая проверка папки «Загрузки» для прогресса в пилюле" Content="Отслеживать папку Загрузки"/>
+                    <CheckBox x:Name="HardwareMonitorSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
+                              ToolTip="Загрузка счётчиков ЦП/GPU Windows (PDH) и датчиков температур (~20–50 МБ ОЗУ)" Content="Мониторинг ЦП, GPU и датчиков (PDH)"/>
+                    <CheckBox x:Name="AggressiveTrimSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
+                              ToolTip="Освобождает кэш .NET и подрезает процессы WebView2 при каждом сворачивании острова" Content="Очищать ОЗУ и WebView2 при сворачивании"/>
+                    <TextBlock x:Name="PerfStatusText" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,8"/>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                      <Button x:Name="TrimMemoryButton" Style="{StaticResource GhostPill}" Padding="12,6" Margin="0,0,8,6"
+                              Content="Очистить кэш ОЗУ" Click="TrimMemory_Click" ToolTip="Сбросить лишние буферы стекла, кэш и процессы WebView2"/>
+                      <v:CopyButton x:Name="PerfReportButton" Style="{StaticResource GhostPill}" Padding="12,6" Margin="0,0,0,6"
+                              Click="CopyPerfReport_Click" ToolTip="Если остров дёргается — отправьте этот отчёт разработчику"/>
+                    </WrapPanel>
                   </StackPanel>
                 </Border>
                   </StackPanel>
@@ -1271,6 +1314,15 @@
                         <StackPanel Orientation="Horizontal">
                           <RadioButton x:Name="OpenHoverMode" Style="{StaticResource Segment}" GroupName="OpenMode" Content="При наведении" Checked="OpenMode_Checked"/>
                           <RadioButton x:Name="OpenClickMode" Style="{StaticResource Segment}" GroupName="OpenMode" Content="Только по клику" Checked="OpenMode_Checked"/>
+                        </StackPanel>
+                      </Border>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,8">
+                      <TextBlock Text="Закрытие острова" FontSize="12.5" VerticalAlignment="Center"/>
+                      <Border Background="{DynamicResource TileBg}" CornerRadius="13" Padding="2" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal">
+                          <RadioButton x:Name="CloseHoverMode" Style="{StaticResource Segment}" GroupName="CloseMode" Content="При отведении курсора" Checked="CloseMode_Checked"/>
+                          <RadioButton x:Name="CloseClickMode" Style="{StaticResource Segment}" GroupName="CloseMode" Content="Кликом вне острова" Checked="CloseMode_Checked"/>
                         </StackPanel>
                       </Border>
                     </DockPanel>
@@ -1372,6 +1424,8 @@
                     <CheckBox x:Name="LevelsSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Показывать громкость и яркость рядом с островом"/>
                     <CheckBox x:Name="ProgressSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Копирование, распаковка и другие долгие задачи — на острове"/>
                     <CheckBox x:Name="KaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Слова песни прямо в острове (караоке)"/>
+                    <CheckBox x:Name="KaraokePrioritySwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
+                              Content="Приоритет караоке (аудио-фокус поверх других активностей)"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>
@@ -1572,6 +1626,12 @@
                     <CheckBox x:Name="AutoUpdateSwitch" Style="{StaticResource Switch}" Margin="0,10,0,0" Click="AutoUpdate_Click"
                               Content="Проверять обновления автоматически"/>
                   </StackPanel>
+                </Border>
+                <Border x:Name="VpnSettingsTile" Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel x:Name="VpnSettingsHost"/>
+                </Border>
+                <Border x:Name="ConfigsTile" Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel x:Name="ConfigsHost"/>
                 </Border>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>

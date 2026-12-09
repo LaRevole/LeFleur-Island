@@ -49,6 +49,7 @@ public partial class MainWindow
         var brush = new SolidColorBrush(badge);
         brush.Freeze();
         _dayCard.Show(AlarmCardPlace(), glyph, brush, title, text, onClick, ms, buttons, under: true, sticky: sticky);
+        _dayCard.SetInvulnerable(_invulnerable, InvulnerableAlpha);
     }
 
     private void ShowMorningCard(DateTime now)

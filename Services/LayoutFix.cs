@@ -100,6 +100,31 @@ public static class LayoutFix
     /// <summary>Delete <see cref="Delete"/> characters before the caret and type <see cref="Text"/>; <see cref="Typed"/> was meant as <see cref="Meant"/>.</summary>
     public sealed record Fix(int Delete, string Text, string Typed, string Meant, string Word, Layout To);
 
+    /// <summary>T9 typo replacement within the same layout.</summary>
+    public sealed record TypoFix(int Delete, string Text, string Typed, string Meant, string Word);
+
+    public static TypoFix? DecideTypo(
+        IReadOnlyList<Key> keys,
+        Layout typed,
+        Func<Layout, string, bool> isWord,
+        Func<Layout, string, string?> suggestWord,
+        IReadOnlySet<string>? keep = null)
+    {
+        var words = Words(keys);
+        if (words.Count == 0) return null;
+        var (s0, e0) = words[0];
+        var raw = typed.Type(keys, s0, e0);
+        if (raw == null || raw.Any(char.IsDigit)) return null;
+        var (from, to) = CoreSpan(raw);
+        var core = raw[from..to];
+        if (core.Length < 4 || !Plain(core) || keep?.Contains(core) == true) return null;
+        if (IsWord(typed, core, isWord)) return null;
+        var corrected = suggestWord(typed, core);
+        if (string.IsNullOrEmpty(corrected) || corrected == core) return null;
+        var meant = raw[..from] + corrected + raw[to..];
+        return new TypoFix(e0 - s0 + 1, meant + " ", raw, meant, core);
+    }
+
     // one-letter words: a spell checker takes any letter for one
     private static readonly Dictionary<string, string> OneLetter = new()
     {

@@ -138,7 +138,8 @@ public partial class MainWindow
             if (_lastMedia?.IsPlaying == true)
             {
                 string? karaoke = _settings.Karaoke && !NoKaraokeHere && _currentLyrics?.Synced == true && LyricCur.Text is { Length: > 0 } line && line != "♪" ? line : null;   // the whole line: the island grows to fit it
-                lives.Add(("music", null, karaoke, -1, ringBrush));   // the cover, the equaliser and the eyes
+                if (_settings.KaraokePriority && karaoke != null) lives.Insert(0, ("music", null, karaoke, -1, ringBrush));
+                else lives.Add(("music", null, karaoke, -1, ringBrush));   // the cover, the equaliser and the eyes
             }
             if (_sleep.Active) lives.Add(("sleep", "", SleepPillText(), SleepProgress(), _sleepBrush));
         }
@@ -264,12 +265,75 @@ public partial class MainWindow
         return g;
     }
 
+    /// <summary>Clockwise perimeter arc starting at 12 o'clock along a circle or rounded-square cover.</summary>
+    internal static Geometry RoundedRingGeometry(double size, double cornerRadius, double thickness, double fraction)
+    {
+        fraction = Math.Clamp(fraction, 0, 1);
+        if (cornerRadius >= size / 2 - 0.5)
+            return fraction >= 0.9999 ? FullCircleGeometry(size, thickness) : RingGeometry(size, thickness, fraction);
+
+        double pad = thickness / 2;
+        double left = pad, top = pad, right = size - pad, bottom = size - pad;
+        double w = Math.Max(1, right - left), h = Math.Max(1, bottom - top);
+        double r = Math.Clamp(cornerRadius - pad, 1, Math.Min(w, h) / 2);
+        double straightX = Math.Max(0, w - 2 * r), straightY = Math.Max(0, h - 2 * r);
+        double halfTop = straightX / 2;
+        double arcLen = Math.PI * r / 2;
+        double total = 2 * straightX + 2 * straightY + 4 * arcLen;
+        double rem = fraction * total;
+
+        var fig = new PathFigure { StartPoint = new Point(size / 2, top), IsClosed = fraction >= 0.9999 };
+        Point cur = fig.StartPoint;
+
+        void Line(double dx, double dy, double len)
+        {
+            if (rem <= 0 || len <= 0) return;
+            double take = Math.Min(rem, len) / len;
+            cur = new Point(cur.X + dx * take, cur.Y + dy * take);
+            fig.Segments.Add(new LineSegment(cur, true));
+            rem -= len * take;
+        }
+        void Corner(double cx, double cy, double a0, double a1)
+        {
+            if (rem <= 0) return;
+            double take = Math.Min(rem, arcLen) / arcLen;
+            double ang = a0 + (a1 - a0) * take;
+            cur = new Point(cx + r * Math.Cos(ang), cy + r * Math.Sin(ang));
+            fig.Segments.Add(new ArcSegment(cur, new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            rem -= arcLen * take;
+        }
+
+        Line(halfTop, 0, halfTop);
+        Corner(right - r, top + r, -Math.PI / 2, 0);
+        Line(0, straightY, straightY);
+        Corner(right - r, bottom - r, 0, Math.PI / 2);
+        Line(-straightX, 0, straightX);
+        Corner(left + r, bottom - r, Math.PI / 2, Math.PI);
+        Line(0, -straightY, straightY);
+        Corner(left + r, top + r, Math.PI, Math.PI * 1.5);
+        Line(halfTop, 0, halfTop);
+
+        var g = new PathGeometry([fig]);
+        g.Freeze();
+        return g;
+    }
+
+    private static Geometry FullCircleGeometry(double size, double thickness)
+    {
+        double r = (size - thickness) / 2, c = size / 2;
+        var g = new EllipseGeometry(new Point(c, c), r, r);
+        g.Freeze();
+        return g;
+    }
+
     // ================================================================ every second
 
     private async Task SlowTick()
     {
         NewYearMinute();
         if (_slowCount % 15 == 7) WatchMemory();
+        if (_slowCount % 60 == 45 && _mode == Mode.Compact && !Morphing && _musicWeb == null && _chat == null && !_gameFront && !_gameMode)
+            Native.TrimWorkingSet(collectGc: false);
         CheckAlarms();
         WatchDay();
         WatchSleepTimer();
@@ -280,7 +344,7 @@ public partial class MainWindow
         FocusMode.Tick();
         UiStep("slow tick");
         // the Downloads folder can sit on a sleeping or network drive: never wait for it on the UI thread
-        if (!_downloadsBusy)
+        if (_settings.WatchDownloads && !_downloadsBusy)
         {
             _downloadsBusy = true;
             _ = Task.Run(() => { try { _downloads.Poll(); } catch (Exception ex) { Log.Error("downloads: poll", ex); } }).ContinueWith(_ => _downloadsBusy = false);
@@ -363,7 +427,7 @@ public partial class MainWindow
         bool systemVisible = _mode == Mode.Expanded && TabSystem.IsChecked == true;
         // the pill's own line shows the load or the temperatures: read them for it too (the sensors every few seconds)
         bool pillTemps = PillWants("cputemp", "gputemp") && _slowCount % 4 == 0;
-        if ((_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
+        if (_settings.HardwareMonitor && (_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
         {
             _statsBusy = true;
             await Task.Run(_stats.Sample);
@@ -498,31 +562,42 @@ public partial class MainWindow
 
     private async Task RefreshSystemAsync(bool full)
     {
-        if (_stats.Last == null && !_statsBusy)
+        if (!_settings.HardwareMonitor && _demoMedia == null)
         {
-            // first sample can take seconds (perf counters warm up) - don't hold the tab for it
-            _statsBusy = true;
-            _ = Task.Run(_stats.Sample).ContinueWith(_ => _statsBusy = false);
+            CpuText.Text = GpuText.Text = RamText.Text = "—";
+            CpuBar.ScaleX = GpuBar.ScaleX = RamBar.ScaleX = 0;
+            CpuSensorText.Text = L.T("Мониторинг ЦП/GPU отключён в настройках");
+            CpuSensorText.Visibility = Visibility.Visible;
+            GpuSensorText.Visibility = Visibility.Collapsed;
         }
-        // README screenshots: calm made-up numbers instead of the real machine
-        var stats = _demoMedia != null ? new SystemStats.Snapshot(23, 41, 54, 8.6, 16, "GeForce RTX 4060") : _stats.Last;
-        if (stats is { } s)
+        else
         {
-            CpuText.Text = $"{s.Cpu:0}%";
-            CpuBar.ScaleX = s.Cpu / 100;
-            GpuText.Text = $"{s.Gpu:0}%";
-            GpuBar.ScaleX = s.Gpu / 100;
-            GpuCaption.Text = string.IsNullOrEmpty(s.GpuName) ? L.T("ВИДЕОКАРТА") : s.GpuName.ToUpperInvariant();
-            // temperatures and fans (made-up ones for screenshots): the card's from Windows, the processor's from a
-            // hardware monitor if one runs
-            var sensors = _demoMedia != null ? new HardwareSensors.Reading(48, 1150, 41, 980, true) : _sensors;
-            if (sensors?.GpuFan > 0) _gpuFanSeen = true;
-            CpuSensorText.Text = sensors == null ? "" : SensorLine(sensors.CpuTemp, sensors.CpuFan, true);
-            GpuSensorText.Text = sensors == null ? "" : SensorLine(sensors.GpuTemp, sensors.GpuFan, _gpuFanSeen || sensors.FromMonitorApp);
-            CpuSensorText.Visibility = CpuSensorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            GpuSensorText.Visibility = GpuSensorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            RamText.Text = L.F("{0:0.0} / {1:0} ГБ", s.RamUsedGb, s.RamTotalGb);
-            RamBar.ScaleX = s.Ram / 100;
+            if (_stats.Last == null && !_statsBusy)
+            {
+                // first sample can take seconds (perf counters warm up) - don't hold the tab for it
+                _statsBusy = true;
+                _ = Task.Run(_stats.Sample).ContinueWith(_ => _statsBusy = false);
+            }
+            // README screenshots: calm made-up numbers instead of the real machine
+            var stats = _demoMedia != null ? new SystemStats.Snapshot(23, 41, 54, 8.6, 16, "GeForce RTX 4060") : _stats.Last;
+            if (stats is { } s)
+            {
+                CpuText.Text = $"{s.Cpu:0}%";
+                CpuBar.ScaleX = s.Cpu / 100;
+                GpuText.Text = $"{s.Gpu:0}%";
+                GpuBar.ScaleX = s.Gpu / 100;
+                GpuCaption.Text = string.IsNullOrEmpty(s.GpuName) ? L.T("ВИДЕОКАРТА") : s.GpuName.ToUpperInvariant();
+                // temperatures and fans (made-up ones for screenshots): the card's from Windows, the processor's from a
+                // hardware monitor if one runs
+                var sensors = _demoMedia != null ? new HardwareSensors.Reading(48, 1150, 41, 980, true) : _sensors;
+                if (sensors?.GpuFan > 0) _gpuFanSeen = true;
+                CpuSensorText.Text = sensors == null ? "" : SensorLine(sensors.CpuTemp, sensors.CpuFan, true);
+                GpuSensorText.Text = sensors == null ? "" : SensorLine(sensors.GpuTemp, sensors.GpuFan, _gpuFanSeen || sensors.FromMonitorApp);
+                CpuSensorText.Visibility = CpuSensorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                GpuSensorText.Visibility = GpuSensorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                RamText.Text = L.F("{0:0.0} / {1:0} ГБ", s.RamUsedGb, s.RamTotalGb);
+                RamBar.ScaleX = s.Ram / 100;
+            }
         }
 
         RefreshMixer();
@@ -566,8 +641,36 @@ public partial class MainWindow
         }
     }
 
+    private bool? _lastObservedMicMuted, _lastObservedSoundMuted;
+    private long _selfMicToggleAt, _selfSoundToggleAt;
+
     private void OnAudioMuteStateChanged()
     {
+        bool? mic = _audio.CachedMicMuted;
+        bool? snd = _audio.CachedSoundMuted;
+        long now = Environment.TickCount64;
+
+        if (_lastObservedMicMuted != null && mic != null && mic != _lastObservedMicMuted && now - _selfMicToggleAt > 450)
+        {
+            ShowKeyPill(
+                mic == true ? "\uEC54" : "\uE720",
+                mic == true ? L.T("Микрофон выключен") : L.T("Микрофон включён"),
+                null,
+                mic == true ? Color.FromRgb(0xFF, 0x45, 0x3A) : Color.FromRgb(0x30, 0xD1, 0x58),
+                kind: "mic");
+        }
+        if (_lastObservedSoundMuted != null && snd != null && snd != _lastObservedSoundMuted && now - _selfSoundToggleAt > 450)
+        {
+            ShowKeyPill(
+                snd == true ? "\uE74F" : "\uE767",
+                snd == true ? L.T("Звук выключен") : L.T("Звук включён"),
+                null,
+                snd == true ? Color.FromRgb(0xFF, 0x45, 0x3A) : Color.FromRgb(0x30, 0xD1, 0x58),
+                kind: "sound");
+        }
+        _lastObservedMicMuted = mic;
+        _lastObservedSoundMuted = snd;
+
         UpdateMicMuteBadge();
         UpdateDiscordPill();
         if (SystemPage.IsVisible)
@@ -587,6 +690,8 @@ public partial class MainWindow
             return;
         }
         bool muted = !current;
+        _selfMicToggleAt = Environment.TickCount64;
+        _lastObservedMicMuted = muted;
         _audio.MicMuted = muted;
         ShowKeyPill(
             muted ? "\uEC54" : "\uE720",
@@ -607,6 +712,8 @@ public partial class MainWindow
             return;
         }
         bool muted = !current;
+        _selfSoundToggleAt = Environment.TickCount64;
+        _lastObservedSoundMuted = muted;
         _audio.SoundMuted = muted;
         ShowKeyPill(
             muted ? "\uE74F" : "\uE767",

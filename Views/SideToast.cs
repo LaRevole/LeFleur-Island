@@ -94,18 +94,26 @@ public sealed class SideToast : Window
         };
     }
 
-    /// <summary>Matches the island's invulnerability mode: custom opacity and mouse pass-through.</summary>
+    public bool IsInteractive => _action != null || _buttons.Children.Count > 0;
+
+    /// <summary>Matches the island's invulnerability mode (translucent and click-through).</summary>
     public void SetInvulnerable(bool on, double opacity = 0.80)
     {
         _invulnerable = on;
         _invulnerableOpacity = Math.Clamp(opacity, 0.2, 1.0);
+        ApplyInvulnerableVisual();
+    }
+
+    private void ApplyInvulnerableVisual()
+    {
+        bool active = _invulnerable;
         var h = new WindowInteropHelper(this).Handle;
         if (h != IntPtr.Zero)
         {
             int ex = Native.GetWindowLong(h, Native.GWL_EXSTYLE);
-            Native.SetWindowLong(h, Native.GWL_EXSTYLE, on ? ex | 0x20 : ex & ~0x20);
+            Native.SetWindowLong(h, Native.GWL_EXSTYLE, active ? ex | 0x20 : ex & ~0x20);
         }
-        if (_shown) BeginAnimation(OpacityProperty, new DoubleAnimation(on ? _invulnerableOpacity : 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 160)));
+        if (_shown) BeginAnimation(OpacityProperty, new DoubleAnimation(active ? _invulnerableOpacity : 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 160)));
     }
 
     /// <summary>
@@ -174,7 +182,9 @@ public sealed class SideToast : Window
 
         bool again = _shown;
         _shown = true;
-        BeginAnimation(OpacityProperty, new DoubleAnimation(_invulnerable ? _invulnerableOpacity : 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 180)));
+        ApplyInvulnerableVisual();
+        bool activeInvuln = _invulnerable && !IsInteractive;
+        BeginAnimation(OpacityProperty, new DoubleAnimation(activeInvuln ? _invulnerableOpacity : 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 180)));
         var pop = new DoubleAnimation(again ? 1.06 : 0.7, 1, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 380))
         { EasingFunction = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut } };
         _scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);

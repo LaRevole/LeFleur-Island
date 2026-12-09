@@ -134,15 +134,17 @@ public static class ControlCenter
     private static readonly string[] VpnApps =
         ["Happ", "Hiddify", "v2rayN", "AmneziaVPN", "Amnezia", "Outline", "WireGuard", "NekoRay", "Nekobox", "Throne",
          "Clash Verge", "Karing", "Streisand", "Proton VPN", "Windscribe", "Mullvad VPN", "Cloudflare WARP"];
-    private static (string Name, string Path)? _vpnApp;
+    private static List<(string Name, string Path)>? _vpnAppsCache;
     private static DateTime _vpnAppAt;
 
-    /// <summary>An installed VPN client found by its Start-menu shortcut (re-checked every minute).</summary>
-    public static (string Name, string Path)? VpnApp()
+    public static void InvalidateVpnCache() => _vpnAppAt = DateTime.MinValue;
+
+    /// <summary>All installed VPN clients found by their Start-menu or Desktop shortcuts (re-checked every minute).</summary>
+    public static IReadOnlyList<(string Name, string Path)> VpnAppsDetected()
     {
-        if (DateTime.UtcNow - _vpnAppAt < TimeSpan.FromMinutes(1)) return _vpnApp;
+        if (_vpnAppsCache != null && DateTime.UtcNow - _vpnAppAt < TimeSpan.FromMinutes(1)) return _vpnAppsCache;
         _vpnAppAt = DateTime.UtcNow;
-        _vpnApp = null;
+        var found = new List<(string Name, string Path)>();
         try
         {
             var roots = new[] { Environment.GetFolderPath(Environment.SpecialFolder.Programs),
@@ -155,11 +157,31 @@ public static class ControlCenter
             {
                 var hit = links.FirstOrDefault(l => Path.GetFileNameWithoutExtension(l).StartsWith(app, StringComparison.OrdinalIgnoreCase)
                                                     && !Path.GetFileNameWithoutExtension(l).Contains("uninstall", StringComparison.OrdinalIgnoreCase));
-                if (hit != null) { _vpnApp = (app, hit); break; }
+                if (hit != null && found.All(x => !x.Path.Equals(hit, StringComparison.OrdinalIgnoreCase)))
+                    found.Add((app, hit));
             }
         }
         catch (Exception ex) { Log.Write("vpn: find app: " + ex.GetType().Name + ": " + ex.Message); }
-        return _vpnApp;
+        _vpnAppsCache = found;
+        return found;
+    }
+
+    public static IReadOnlyList<(string Name, string Path)> VpnAppsCached() => _vpnAppsCache ?? [];
+
+    /// <summary>The user's chosen VPN client (if set and present), otherwise the first auto-detected installed client.</summary>
+    public static (string Name, string Path)? VpnApp() => VpnApp(VpnAppsDetected());
+
+    public static (string Name, string Path)? VpnApp(IReadOnlyList<(string Name, string Path)> detected)
+    {
+        var customPath = Settings.Current.VpnAppPath;
+        if (!string.IsNullOrWhiteSpace(customPath) && (File.Exists(customPath) || Directory.Exists(customPath)))
+        {
+            var name = !string.IsNullOrWhiteSpace(Settings.Current.VpnAppName)
+                ? Settings.Current.VpnAppName
+                : Path.GetFileNameWithoutExtension(customPath);
+            return (name, customPath);
+        }
+        return detected.Count > 0 ? detected[0] : null;
     }
 
     public static void OpenVpnApp(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });

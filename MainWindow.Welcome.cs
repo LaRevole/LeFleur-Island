@@ -48,7 +48,7 @@ public partial class MainWindow
     // ------------------------------------------------------------------ the card under the island
 
     /// <summary>A small rounded window under the island: a title, a body, a row of buttons.</summary>
-    private (Window Win, StackPanel Body, StackPanel Buttons, TextBlock Title) OpenCard(double width, bool allowInvulnerable = true)
+    private (Window Win, StackPanel Body, StackPanel Buttons, TextBlock Title) OpenCard(double width, bool allowInvulnerable = false)
     {
         _card?.Close();
         _cardAllowInvulnerable = allowInvulnerable;

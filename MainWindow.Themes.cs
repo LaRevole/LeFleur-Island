@@ -197,7 +197,7 @@ public partial class MainWindow
             Title = L.T("Фото для острова"),
             Filter = L.T("Изображения") + "|*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif",
         };
-        if (dlg.ShowDialog(this) != true) return;
+        if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
         try
         {
             // keep our own small copy: the original can move or be deleted

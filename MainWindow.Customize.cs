@@ -198,7 +198,9 @@ public partial class MainWindow
 
     /// <summary>The page tabs the way the user arranged them (hidden ones left out).</summary>
     private RadioButton[] PageTabs => _pageTabs ??= OrderedTabs()
-        .Where(t => (_settings.WidgetsEnabled || t != TabWidgets) && (!_settings.HiddenTabs.Contains(t.Name) || t == TabHome))
+        .Where(t => (_settings.WidgetsEnabled || t != TabWidgets)
+                 && (!_settings.MergeTimerCalendar || t != TabCalendar)
+                 && (!_settings.HiddenTabs.Contains(t.Name) || t == TabHome))
         .ToArray();
 
     private List<RadioButton> OrderedTabs()
@@ -427,22 +429,38 @@ public partial class MainWindow
                 _settings.Save();
                 BuildHome();
             })));
-        var tabs = OrderedTabs()
-            .Where(t => _settings.WidgetsEnabled || t != TabWidgets)
-            .Select(t => new StripItem(t.Name, (string)t.Content, !_settings.HiddenTabs.Contains(t.Name) || t == TabHome, t == TabHome));
-        IslandHost.Children.Add(SettingsTile(L.T("ВКЛАДКИ"),
-            SettingsHint(L.T("Перетащите, чтобы поменять порядок. Нажмите, чтобы скрыть вкладку или вернуть её.")),
-            ReorderStrip(tabs, state =>
+        var tabsHost = new StackPanel();
+        void FillTabsStrip()
+        {
+            tabsHost.Children.Clear();
+            var tabs = OrderedTabs()
+                .Where(t => (_settings.WidgetsEnabled || t != TabWidgets) && (!_settings.MergeTimerCalendar || t != TabCalendar))
+                .Select(t => new StripItem(t.Name, (string)t.Content, !_settings.HiddenTabs.Contains(t.Name) || t == TabHome, t == TabHome));
+            tabsHost.Children.Add(ReorderStrip(tabs, state =>
             {
                 var order = state.Select(s => s.Id).ToList();
                 if (!_settings.WidgetsEnabled && !order.Contains(nameof(TabWidgets))) order.Add(nameof(TabWidgets));
+                if (_settings.MergeTimerCalendar && !order.Contains(nameof(TabCalendar))) order.Add(nameof(TabCalendar));
                 var hidden = state.Where(s => !s.On).Select(s => s.Id).ToList();
                 if (!_settings.WidgetsEnabled && _settings.HiddenTabs.Contains(nameof(TabWidgets))) hidden.Add(nameof(TabWidgets));
+                if (_settings.MergeTimerCalendar && _settings.HiddenTabs.Contains(nameof(TabCalendar))) hidden.Add(nameof(TabCalendar));
                 _settings.TabOrder = order;
                 _settings.HiddenTabs = hidden;
                 _settings.Save();
                 ApplyTabLayout();
-            })));
+            }));
+        }
+        FillTabsStrip();
+        IslandHost.Children.Add(SettingsTile(L.T("ВКЛАДКИ"),
+            SettingsHint(L.T("Перетащите, чтобы поменять порядок. Нажмите, чтобы скрыть вкладку или вернуть её.")),
+            SettingsSwitch(L.T("Объединить «Таймер» и «Календарь» во вкладку «Время»"), () => _settings.MergeTimerCalendar, v =>
+            {
+                _settings.MergeTimerCalendar = v;
+                ApplyTimerCalendarMerge();
+                ApplyTabLayout();
+                FillTabsStrip();
+            }),
+            tabsHost));
         if (_settings.WidgetsEnabled)
         {
             var widgets = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Изменить виджеты"), Padding = new Thickness(14, 7, 14, 7), HorizontalAlignment = HorizontalAlignment.Left };

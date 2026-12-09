@@ -127,24 +127,24 @@ public partial class MainWindow
     /// </summary>
     private string? PickPath(bool folder, string title, string filter = "")
     {
-        bool was = _pinnedOpen;
-        _pinnedOpen = true;
         try
         {
-            if (folder)
+            return RunWithModalDialog(() =>
             {
-                var d = new Microsoft.Win32.OpenFolderDialog { Title = title };
-                return d.ShowDialog(this) == true ? d.FolderName : null;
-            }
-            var f = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, DereferenceLinks = true };
-            return f.ShowDialog(this) == true ? f.FileName : null;
+                if (folder)
+                {
+                    var d = new Microsoft.Win32.OpenFolderDialog { Title = title };
+                    return d.ShowDialog() == true ? d.FolderName : null;
+                }
+                var f = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, DereferenceLinks = true };
+                return f.ShowDialog() == true ? f.FileName : null;
+            });
         }
         catch (Exception ex)
         {
             Log.Write("pick a path: " + ex.Message);
             return null;
         }
-        finally { _pinnedOpen = was; }
     }
 
     private void AddApp(string name, List<string> list, Action rebuild)

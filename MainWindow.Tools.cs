@@ -40,9 +40,20 @@ public partial class MainWindow
         RenderTimer();
     }
 
+    private bool _timerRendering;
+
     private void TimerMode_Checked(object sender, RoutedEventArgs e)
     {
-        if (TimerPresets == null) return; // XAML still loading
+        if (_timerRendering || TimerPresets == null) return; // XAML still loading or programmatic sync
+        bool showCal = _settings.MergeTimerCalendar && TimerModeCalendar.IsChecked == true;
+        TimerMainCard.Visibility = showCal ? Visibility.Collapsed : Visibility.Visible;
+        TimerCalendarHost.Visibility = showCal ? Visibility.Visible : Visibility.Collapsed;
+        if (showCal)
+        {
+            RenderCalendar();
+            Remeasure();
+            return;
+        }
         var kind = TimerModePomodoro.IsChecked == true ? TimerKind.Pomodoro
                  : TimerModeStopwatch.IsChecked == true ? TimerKind.Stopwatch : TimerKind.Timer;
         if (_timer.Kind != kind)
@@ -58,13 +69,65 @@ public partial class MainWindow
     private void RenderTimer()
     {
         if (TimerPresets == null) return;
+        if (_settings.MergeTimerCalendar && TimerModeCalendar.IsChecked == true)
+        {
+            TimerMainCard.Visibility = Visibility.Collapsed;
+            TimerCalendarHost.Visibility = Visibility.Visible;
+            RenderCalendar();
+            return;
+        }
+        TimerMainCard.Visibility = Visibility.Visible;
+        TimerCalendarHost.Visibility = Visibility.Collapsed;
         var kind = _timer.Kind;
-        (kind == TimerKind.Pomodoro ? TimerModePomodoro : kind == TimerKind.Stopwatch ? TimerModeStopwatch : TimerModeTimer).IsChecked = true;
+        _timerRendering = true;
+        try { (kind == TimerKind.Pomodoro ? TimerModePomodoro : kind == TimerKind.Stopwatch ? TimerModeStopwatch : TimerModeTimer).IsChecked = true; }
+        finally { _timerRendering = false; }
         TimerPresets.Visibility = kind == TimerKind.Timer ? Visibility.Visible : Visibility.Collapsed;
         TimerCustomRow.Visibility = kind == TimerKind.Timer ? Visibility.Visible : Visibility.Collapsed;
         PomodoroFocusSwitch.Visibility = kind == TimerKind.Pomodoro ? Visibility.Visible : Visibility.Collapsed;
         UpdateTimerPage();
         Remeasure();
+    }
+
+    internal void ApplyTimerCalendarMerge()
+    {
+        if (TimerPresets == null || CalendarContent == null) return;
+        bool merged = _settings.MergeTimerCalendar;
+        TimerModeCalendar.Visibility = merged ? Visibility.Visible : Visibility.Collapsed;
+        TabTimer.Content = merged ? L.T("Время") : L.T("Таймер");
+
+        if (merged)
+        {
+            if (CalendarContent.Parent is Panel old && old != TimerCalendarHost)
+            {
+                old.Children.Remove(CalendarContent);
+                TimerCalendarHost.Children.Add(CalendarContent);
+            }
+            if (TabCalendar.IsChecked == true)
+            {
+                TimerModeCalendar.IsChecked = true;
+                TabTimer.IsChecked = true;
+            }
+        }
+        else
+        {
+            if (CalendarContent.Parent is Panel old && old != CalendarPage)
+            {
+                old.Children.Remove(CalendarContent);
+                CalendarPage.Children.Add(CalendarContent);
+            }
+            if (TimerModeCalendar.IsChecked == true)
+            {
+                _timerRendering = true;
+                try
+                {
+                    (_timer.Kind == TimerKind.Pomodoro ? TimerModePomodoro : _timer.Kind == TimerKind.Stopwatch ? TimerModeStopwatch : TimerModeTimer).IsChecked = true;
+                }
+                finally { _timerRendering = false; }
+            }
+            TimerMainCard.Visibility = Visibility.Visible;
+            TimerCalendarHost.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void UpdateTimerPage()
@@ -191,7 +254,7 @@ public partial class MainWindow
     private async Task OnClipboardChanged()
     {
         UiStep("clipboard");
-        if (_suppressClipboard) return;
+        if (_suppressClipboard || !_settings.ClipboardHistory) return;
         if (IsPrivateClip()) return;
         _copiedAt = DateTime.Now;   // the smart island opens on the clipboard right after you copy
         ClipItem? item = null;
@@ -204,7 +267,7 @@ public partial class MainWindow
                     var t = Clipboard.GetText();
                     if (!string.IsNullOrWhiteSpace(t) && t.Length < 200_000) item = new ClipItem(t, null, null, DateTime.Now);
                 }
-                else if (Clipboard.ContainsImage())
+                else if (_settings.ClipboardImages && Clipboard.ContainsImage())
                 {
                     var img = Clipboard.GetImage();
                     if (img != null)

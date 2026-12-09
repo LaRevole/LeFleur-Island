@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.4.0 update](#fork-additions-240)
+- [Fork additions & v2.4.1 update](#fork-additions-241)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,18 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-240"></a>
-## Fork additions & v2.4.0 update
+<a id="fork-additions-241"></a>
+## Fork additions & v2.4.1 update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.4.0` — Atelier, Outfits, live pill tokens, automatic keyboard layout fix, morning/evening cards, 1-click audio output switcher, sleep timer, notification rules & edge flash, settings search, gestures, pin open, quieter nights, marquee, tile reordering, hardware temperatures/fans, beat-synced bars, Antigravity hooks, and Windows Composition snowfall/garland glows) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.4.1`:**
+    - **Yandex Music "My Wave" Seek & Track Progress Ring:** DOM/media seek slider directly inside the Music mini-bar above the embedded website, plus a matching duration outline around the compact mini-cover (with a note fallback when a track has no cover art).
+    - **Karaoke Priority & Sticky Audio Focus:** locks media focus onto the active playing player/site so transient sounds never steal lyrics/karaoke, plus clickable player switching in the Music tab (`TrackSource`) and reliable background `AimpRemote` track updates.
+    - **1-Click Configuration Profiles & Explorer Dialog Safety:** save/load/export/import complete `.json` configurations in one click; the expanded island temporarily collapses and yields `Topmost` while Windows Explorer open/save dialogs are active.
+    - **Daily Controls & Ergonomics:** optional **Timer + Calendar → Time** tab merge, **Close on click outside** mode toggle, **VPN app selector** (Settings & VPN tile context menu), `Fn+F5` external mute notifications, invulnerability exemption for large modal cards (keeping mini Discord pill & side toasts click-through), **System T9 typo autocorrect**, and **long-Backspace undo** (restoring words like `Pause`).
+    - **RAM & CPU Optimization Suite:** throttled karaoke frame rate, optional `60 FPS` animation cap, `EvenOdd` shadow clipping (no per-frame CSG tessellation), suspended `BitmapCache` while morphing, tab-switch debounce, `AudioService` COM leak fixes, live RAM readout with a **Clear RAM cache** button, and configurable toggles for clipboard history/images, Downloads watcher, PDH hardware monitor, and collapse memory trimming.
   - **Atoll v2.4.0 Upstream Sync (`v2.4.0`):**
     - **The Atelier & Outfits (`Alt+click`):** live customization of clock (any installed font, size, weight, colour, custom pattern, blinking colon, rolling digits), cover (square, rounded, circle, spinning vinyl record, cover-colored accent), pill, character, right side, tabs, and tiles with `Ctrl+Z` undo / Reset; save full looks as **Outfits** with export/import and automatic app/hour rules.
     - **Live Pill Tokens & Quieter Nights:** custom clock line with `{weather}`, `{cpu}`, `{gpu}`, `{ram}`, `{cputemp}`, `{gputemp}`, `{meeting}`, `{net}`, `{song}`, `{unread}` (auto-collapsing empty separators), plus dimmed/quieter folded island between `23:00–07:00`.

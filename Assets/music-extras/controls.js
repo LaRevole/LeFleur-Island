@@ -481,13 +481,18 @@
                 if (bl !== null && (liked === null || (liked === false && bl === true))) liked = bl;
             }
 
+            var timeline = readSiteTimeline(site);
             var payload = {
                 type: 'music-controls',
                 site: site,
                 liked: liked,
                 repeat: repeat,
                 shuffle: shuffle,
-                volume: readSiteVolume(site)
+                volume: readSiteVolume(site),
+                position: timeline ? timeline.position : null,
+                duration: timeline ? timeline.duration : null,
+                playing: timeline ? timeline.playing : null,
+                canSeek: timeline ? timeline.canSeek : false
             };
             var json = JSON.stringify(payload);
             if (force || json !== lastJson) {
@@ -729,6 +734,123 @@
         return acted;
     }
 
+    var SEEK_SLIDERS = {
+        yandex: [
+            '[class*="PlayerBar" i] [data-test-id="TIMECODE_SLIDER"]',
+            '[class*="PlayerBar" i] [data-test-id*="PROGRESS" i] [role="slider"]',
+            '[class*="PlayerBar" i] [class*="Progress" i] [role="slider"]',
+            '[class*="PlayerBar" i] [class*="Progress" i] input[type="range"]',
+            '[class*="PlayerBar" i] [class*="Slider" i] input[type="range"]'
+        ]
+    };
+
+    function parseClockText(text) {
+        if (!text) return null;
+        var m = String(text).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+        if (!m) return null;
+        if (m[3] !== undefined) return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
+        return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    }
+
+    function findSeekSlider(site) {
+        var list = SEEK_SLIDERS[site] || [];
+        for (var i = 0; i < list.length; i++) {
+            try {
+                var els = document.querySelectorAll(list[i]);
+                for (var j = 0; j < els.length; j++) {
+                    var el = els[j];
+                    if (!el) continue;
+                    var cls = (typeof el.className === 'string' ? el.className : '').toLowerCase();
+                    var lbl = labelOf(el);
+                    if (cls.indexOf('volume') >= 0 || lbl.indexOf('громк') >= 0 || lbl.indexOf('volume') >= 0) continue;
+                    if (el.offsetParent !== null || el.getClientRects().length > 0) return el;
+                }
+            } catch (e) {}
+        }
+        return null;
+    }
+
+    function readSiteTimeline(site) {
+        var el = findMediaElement();
+        var slider = findSeekSlider(site);
+        var pos = null, dur = null, playing = el ? !el.paused : null;
+        if (el && isFinite(el.duration) && el.duration > 0 && el.duration < 86400) {
+            dur = el.duration;
+            pos = isFinite(el.currentTime) ? el.currentTime : 0;
+        }
+        if (slider) {
+            var maxAttr = parseFloat(slider.max || slider.getAttribute('aria-valuemax') || '0');
+            var minAttr = parseFloat(slider.min || slider.getAttribute('aria-valuemin') || '0');
+            var nowAttr = parseFloat(slider.tagName === 'INPUT' ? slider.value : (slider.getAttribute('aria-valuenow') || '0'));
+            if (dur === null && isFinite(maxAttr) && maxAttr > 1) {
+                dur = maxAttr;
+                pos = isFinite(nowAttr) ? Math.max(0, Math.min(dur, nowAttr)) : 0;
+            }
+            if (site === 'yandex' && (dur === null || dur <= 0) && isFinite(maxAttr) && maxAttr > minAttr) {
+                try {
+                    var bar2 = document.querySelector('[class*="PlayerBar" i]') || document;
+                    var times2 = bar2.querySelectorAll('[class*="Timecode" i], [data-test-id*="TIME" i], time');
+                    var parsed2 = [];
+                    for (var k = 0; k < times2.length; k++) {
+                        var sec2 = parseClockText(times2[k].textContent);
+                        if (sec2 !== null) parsed2.push(sec2);
+                    }
+                    if (parsed2.length >= 2 && parsed2[1] > 0) {
+                        dur = parsed2[1];
+                        pos = isFinite(nowAttr) ? Math.max(0, Math.min(1, (nowAttr - minAttr) / (maxAttr - minAttr))) * dur : parsed2[0];
+                    }
+                } catch (e) {}
+            }
+        }
+        if (site === 'yandex' && (dur === null || dur <= 0)) {
+            try {
+                var bar = document.querySelector('[class*="PlayerBar" i]') || document;
+                var times = bar.querySelectorAll('[class*="Timecode" i], [data-test-id*="TIME" i], time');
+                var parsed = [];
+                for (var i = 0; i < times.length; i++) {
+                    var sec = parseClockText(times[i].textContent);
+                    if (sec !== null) parsed.push(sec);
+                }
+                if (parsed.length >= 2 && parsed[1] > 0) {
+                    pos = parsed[0];
+                    dur = parsed[1];
+                }
+            } catch (e) {}
+        }
+        if (dur === null || dur <= 0) return null;
+        var canSeek = Boolean(slider) || Boolean(el && ((el.seekable && el.seekable.length > 0) || isFinite(el.duration)));
+        return {
+            position: Math.round(Math.max(0, Math.min(dur, pos || 0)) * 10) / 10,
+            duration: Math.round(dur * 10) / 10,
+            playing: playing,
+            canSeek: canSeek
+        };
+    }
+
+    function seekSite(seconds) {
+        var sec = Number(seconds);
+        if (!isFinite(sec) || sec < 0) return false;
+        var site = detectSite();
+        var timeline = readSiteTimeline(site);
+        var dur = timeline ? timeline.duration : 0;
+        var targetSec = dur > 0 ? Math.max(0, Math.min(dur, sec)) : sec;
+        var acted = false;
+        var slider = findSeekSlider(site);
+        if (slider && dur > 0) {
+            acted = setDomSliderVolume(slider, Math.max(0, Math.min(1, targetSec / dur)));
+        }
+        var el = findMediaElement();
+        if (el && isFinite(el.duration) && el.duration > 0) {
+            try {
+                el.currentTime = Math.max(0, Math.min(el.duration, targetSec));
+                acted = true;
+            } catch (e) {}
+        }
+        window.__islandMusic.lastInfo = 'site=' + site + ', kind=seek, sec=' + targetSec.toFixed(1) + ', acted=' + acted;
+        if (acted) setTimeout(function () { sync(true); }, 120);
+        return acted;
+    }
+
     window.__islandMusic = {
         lastInfo: '',
         findVkToolbar: findVkToolbarContainer,
@@ -737,11 +859,12 @@
         cycleRepeat: function () { return clickKind('repeat'); },
         toggleShuffle: function () { return clickKind('shuffle'); },
         getVolume: function () { return readSiteVolume(detectSite()); },
-        setVolume: setSiteVolume
+        setVolume: setSiteVolume,
+        seek: seekSite
     };
 
     document.addEventListener('click', function () { setTimeout(sync, 160); }, true);
-    setInterval(sync, 1800);
+    setInterval(sync, 900);
     setTimeout(function () { sync(true); }, 900);
     setTimeout(function () { sync(true); }, 2500);
 })();

@@ -17,8 +17,12 @@ public partial class MainWindow
     /// <summary>On as the setting says; resting while a game or another full-screen program is in front, and in test runs.</summary>
     private void SyncLayoutFix()
     {
-        bool want = _settings.LayoutFix && !IsToolRun && !Settings.ReadOnly && !_fullscreenFront;
-        if (want == (_fixer?.Running == true)) return;
+        bool want = (_settings.LayoutFix || _settings.AutoCorrectT9) && !IsToolRun && !Settings.ReadOnly && !_fullscreenFront;
+        if (want == (_fixer?.Running == true))
+        {
+            if (_fixer != null) { _fixer.FixLayout = _settings.LayoutFix; _fixer.AutoCorrect = _settings.AutoCorrectT9; _fixer.UndoOnLongBackspace = _settings.LayoutFixUndoOnLongBackspace; }
+            return;
+        }
         if (!want) { _fixer!.Stop(); return; }
         if (_fixer == null)
         {
@@ -27,12 +31,18 @@ public partial class MainWindow
             _fixer.Undone += word => Dispatcher.BeginInvoke(() => KeepAsTyped(word));
             PassFixLists();
         }
+        _fixer.FixLayout = _settings.LayoutFix;
+        _fixer.AutoCorrect = _settings.AutoCorrectT9;
+        _fixer.UndoOnLongBackspace = _settings.LayoutFixUndoOnLongBackspace;
         _fixer.Start();
     }
 
     private void PassFixLists()
     {
         if (_fixer == null) return;
+        _fixer.FixLayout = _settings.LayoutFix;
+        _fixer.AutoCorrect = _settings.AutoCorrectT9;
+        _fixer.UndoOnLongBackspace = _settings.LayoutFixUndoOnLongBackspace;
         _fixer.SkipApps = ListItems(_settings.LayoutFixApps).Select(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a[..^4] : a);
         _fixer.Keep = new HashSet<string>(ListItems(_settings.LayoutFixKeep), StringComparer.OrdinalIgnoreCase);
     }
@@ -78,9 +88,11 @@ public partial class MainWindow
         keep.IsVisibleChanged += (_, _) => { if (keep.IsVisible) keep.Text = _settings.LayoutFixKeep; };   // words put back meanwhile
         var status = SettingsHint("");
         status.IsVisibleChanged += (_, _) => { if (status.IsVisible) status.Text = LayoutFixStatus(); };
-        return SettingsTile(L.T("РАСКЛАДКА"),
-            SettingsSwitch(L.T("Исправлять слова, набранные не в той раскладке"), () => _settings.LayoutFix, v => _settings.LayoutFix = v),
-            SettingsHint(L.T("«ghbdtn» станет «привет», «руддщ» — «hello»: после пробела остров перепечатает слово и переключит раскладку. Вернуть как было — щелчок по подсказке у острова или клавиша Pause; такое слово больше не исправляется.")),
+        return SettingsTile(L.T("РАСКЛАДКА И Т9"),
+            SettingsSwitch(L.T("Исправлять слова, набранные не в той раскладке"), () => _settings.LayoutFix, v => { _settings.LayoutFix = v; SyncLayoutFix(); }),
+            SettingsSwitch(L.T("Т9: исправлять опечатки в словах по словарю"), () => _settings.AutoCorrectT9, v => { _settings.AutoCorrectT9 = v; SyncLayoutFix(); }),
+            SettingsSwitch(L.T("Возвращать слово долгим Backspace (как Pause)"), () => _settings.LayoutFixUndoOnLongBackspace, v => { _settings.LayoutFixUndoOnLongBackspace = v; PassFixLists(); }),
+            SettingsHint(L.T("«ghbdtn» станет «привет», а при включённом Т9 опечатка «преивт» станет «привет» после пробела. Вернуть как было — щелчок по подсказке у острова, клавиша Pause или долгое нажатие Backspace; такое слово больше не исправляется.")),
             status,
             Label(L.T("Не исправлять в программах")), AtelierPlaceholder(apps, "telegram, code"),
             Label(L.T("Не исправлять слова")), AtelierPlaceholder(keep, "ghbdtn, yfcnz"));

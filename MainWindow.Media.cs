@@ -24,25 +24,31 @@ public partial class MainWindow
 
     private async Task InitMediaAsync()
     {
+        _media.StickyFocus = _settings.KaraokePriority;
         _media.Changed += () => Dispatcher.BeginInvoke(UpdateMediaUi);
         ArtRecord.Toggled += () => { ResumeEmbeddedMusicIfNeeded(); _ = _media.TogglePlayPause(); };
-        SeekSlider.Format = v => _lastMedia is { } sm && sm.Duration > TimeSpan.Zero ? FormatTime(TimeSpan.FromSeconds(v * sm.Duration.TotalSeconds)) : "0:00";
-        SeekSlider.Released += v =>
+        void WireSeekSlider(Views.JellySlider slider, System.Windows.Controls.TextBlock elapsed, System.Windows.Controls.TextBlock remaining)
         {
-            if (_lastMedia is not { } sm || sm.Duration <= TimeSpan.Zero) return;
-            var to = TimeSpan.FromSeconds(sm.Duration.TotalSeconds * v);
-            // pictures and tests: the demo song moves, the user's real player is left alone
-            if (_demoMedia != null) { _demoMedia = _demoMedia with { Position = to, PositionUpdatedAt = DateTimeOffset.Now }; UpdateMediaUi(); return; }
-            _ = _media.Seek(to);
-        };
-        // while the thumb is held, the time on the left is where the song will jump to
-        SeekSlider.ValueChanged += (_, e) =>
-        {
-            if (!SeekSlider.IsDragging || _lastMedia is not { } sm || sm.Duration <= TimeSpan.Zero) return;
-            var at = TimeSpan.FromSeconds(e.NewValue * sm.Duration.TotalSeconds);
-            Elapsed.Text = FormatTime(at);
-            Remaining.Text = "-" + FormatTime(sm.Duration - at);
-        };
+            slider.Format = v => EffectiveMediaTimeline(_lastMedia) is { Duration.TotalSeconds: > 0 } tl ? FormatTime(TimeSpan.FromSeconds(v * tl.Duration.TotalSeconds)) : "0:00";
+            slider.Released += v =>
+            {
+                if (EffectiveMediaTimeline(_lastMedia) is not { Duration: var dur } || dur <= TimeSpan.Zero) return;
+                var to = TimeSpan.FromSeconds(dur.TotalSeconds * v);
+                // pictures and tests: the demo song moves, the user's real player is left alone
+                if (_demoMedia != null) { _demoMedia = _demoMedia with { Position = to, PositionUpdatedAt = DateTimeOffset.Now }; UpdateMediaUi(); return; }
+                _ = SeekMediaAsync(to);
+            };
+            // while the thumb is held, the time on the left is where the song will jump to
+            slider.ValueChanged += (_, e) =>
+            {
+                if (!slider.IsDragging || EffectiveMediaTimeline(_lastMedia) is not { Duration: var dur } || dur <= TimeSpan.Zero) return;
+                var at = TimeSpan.FromSeconds(e.NewValue * dur.TotalSeconds);
+                elapsed.Text = FormatTime(at);
+                remaining.Text = "-" + FormatTime(dur - at);
+            };
+        }
+        WireSeekSlider(SeekSlider, Elapsed, Remaining);
+        WireSeekSlider(BarSeekSlider, BarElapsed, BarRemaining);
         VolumeSlider.Released += v => CommitVolume((float)v, forceWeb: true);
         Safely("music player", InitMusicPlayer);
         try { await _media.InitAsync(); } catch { /* media API unavailable */ }
@@ -77,7 +83,7 @@ public partial class MainWindow
 
         TrackTitle.Text = HomeTrack.Text = BarTitle.Text = hasTrack ? (m!.Title.Length > 0 ? m.Title : L.T("Без названия")) : L.T("Ничего не играет");
         TrackArtist.Text = HomeArtist.Text = BarArtist.Text = hasTrack ? m!.Artist : L.T("Включите музыку в любом плеере");
-        TrackSource.Text = hasTrack ? m!.SourceApp : "";
+        TrackSource.Text = hasTrack ? (_settings.KaraokePriority ? "🔒 " + m!.SourceApp : m!.SourceApp) : "";
 
         // equaliser, glow, art brush and character accents update only when the cover bitmap changes
         if (!ReferenceEquals(m?.Art, _lastArt) || !_artCoverSynced)
@@ -90,6 +96,7 @@ public partial class MainWindow
                 brush.Freeze();
                 MiniArt.Background = HomeArt.Background = BarArt.Background = brush;
                 HomeArtPlaceholder.Visibility = Visibility.Collapsed;
+                MiniArtPlaceholder.Visibility = Visibility.Collapsed;
             }
             else
             {
@@ -97,6 +104,7 @@ public partial class MainWindow
                 HomeArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
                 BarArt.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ChipBg");
                 HomeArtPlaceholder.Visibility = Visibility.Visible;
+                MiniArtPlaceholder.Visibility = Visibility.Visible;
             }
             ArtRecord.SetCover(_lastArt);
             _albumColor = _lastArt != null ? DominantColor(_lastArt) : null;
@@ -107,6 +115,8 @@ public partial class MainWindow
                 if (eqBrush != null) bar.Fill = eqBrush;
                 else bar.SetResourceReference(Shape.FillProperty, "Accent");
             }
+            if (eqBrush != null) MiniArtRing.Stroke = eqBrush;
+            else MiniArtRing.SetResourceReference(Shape.StrokeProperty, "Accent");
         }
 
         ArtRecord.SetPlaying(playing);
@@ -158,11 +168,81 @@ public partial class MainWindow
         UpdateLyricLine();
     }
 
+    private string _lastMiniArtRingKey = "";
+
+    private (TimeSpan Position, TimeSpan Duration)? EffectiveMediaTimeline(MediaSnapshot? m)
+    {
+        if (m != null && m.Duration > TimeSpan.Zero) return (m.CurrentPosition, m.Duration);
+        if (_demoMedia == null && EmbeddedMusicControlsActive && EffectiveWebTimeline() is { } web) return web;
+        return null;
+    }
+
+    private async Task SeekMediaAsync(TimeSpan to)
+    {
+        if (_demoMedia == null && EmbeddedMusicControlsActive)
+        {
+            await SeekWebMusicAsync(to);
+            if (_lastMedia is { Duration.TotalSeconds: > 0 }) await _media.Seek(to);
+            return;
+        }
+        await _media.Seek(to);
+    }
+
+    private void TrackSource_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _media.ChooseNext();
+        UpdateMediaUi();
+        Kick(1.5);
+    }
+
+    private void UpdateMiniArtRing(double frac, bool hasDuration)
+    {
+        bool show = MiniArt.Visibility == Visibility.Visible && hasDuration;
+        var vis = show ? Visibility.Visible : Visibility.Collapsed;
+        if (MiniArtTrack.Visibility != vis) MiniArtTrack.Visibility = MiniArtRing.Visibility = vis;
+        if (!show) { _lastMiniArtRingKey = ""; return; }
+
+        double w = (double.IsNaN(MiniArt.Width) || MiniArt.Width <= 0 ? 22 : MiniArt.Width) + 5;
+        double cr = MiniArt.CornerRadius.TopLeft + 2.5;
+        int step = Math.Clamp((int)Math.Round(frac * 200), 1, 200);
+        string key = $"{w:0.#}:{cr:0.#}:{step}";
+        if (key == _lastMiniArtRingKey) return;
+        _lastMiniArtRingKey = key;
+
+        MiniArtTrack.Width = MiniArtTrack.Height = MiniArtRing.Width = MiniArtRing.Height = w;
+        if (MiniArtTrack.Data == null || Math.Abs(MiniArtTrack.Data.Bounds.Width - w) > 0.5)
+            MiniArtTrack.Data = RoundedRingGeometry(w, cr, 1.8, 1.0);
+        MiniArtRing.Data = RoundedRingGeometry(w, cr, 1.8, step / 200.0);
+    }
+
     private void UpdateProgress()
     {
-        if (_mode != Mode.Expanded || TabMusic.IsChecked != true || MusicSiteShown) return;
-        var m = _lastMedia;
-        if (m == null || m.Duration <= TimeSpan.Zero)
+        var timeline = EffectiveMediaTimeline(_lastMedia);
+        bool hasDuration = timeline is { Duration.TotalSeconds: > 0 };
+        double frac = hasDuration ? Math.Clamp(timeline!.Value.Position.TotalSeconds / timeline.Value.Duration.TotalSeconds, 0, 1) : 0;
+
+        UpdateMiniArtRing(frac, hasDuration);
+
+        if (_mode != Mode.Expanded || TabMusic.IsChecked != true) return;
+        if (MusicSiteShown)
+        {
+            bool showBarSeek = hasDuration && (_musicSite?.Id == "yandex" || EmbeddedMusicControlsActive);
+            var wantBarVis = showBarSeek ? Visibility.Visible : Visibility.Collapsed;
+            if (BarSeekRow.Visibility != wantBarVis)
+            {
+                BarSeekRow.Visibility = wantBarVis;
+                RemeasureMusic();
+            }
+            if (showBarSeek && !BarSeekSlider.IsDragging)
+            {
+                BarSeekSlider.Value = frac;
+                BarElapsed.Text = FormatTime(timeline!.Value.Position);
+                BarRemaining.Text = "-" + FormatTime(timeline.Value.Duration - timeline.Value.Position);
+            }
+            return;
+        }
+        if (!hasDuration)
         {
             if (!SeekSlider.IsDragging) SeekSlider.Value = 0;
             ArtRecord.SetProgress(0);
@@ -170,13 +250,13 @@ public partial class MainWindow
             Remaining.Text = "-0:00";
             return;
         }
-        var pos = m.CurrentPosition;
-        double frac = pos.TotalSeconds / m.Duration.TotalSeconds;
+        var pos = timeline!.Value.Position;
+        var dur = timeline.Value.Duration;
         ArtRecord.SetProgress(frac);
         if (SeekSlider.IsDragging) return;   // the thumb is held: the times show where the song will jump to
-        SeekSlider.Value = Math.Clamp(frac, 0, 1);
+        SeekSlider.Value = frac;
         Elapsed.Text = FormatTime(pos);
-        Remaining.Text = "-" + FormatTime(m.Duration - pos);
+        Remaining.Text = "-" + FormatTime(dur - pos);
     }
 
     private static string FormatTime(TimeSpan t) =>
@@ -431,7 +511,7 @@ public partial class MainWindow
         var to = lineTime - TimeSpan.FromMilliseconds(LyricsShiftMs);
         if (to < TimeSpan.Zero) to = TimeSpan.Zero;
         if (Settings.ReadOnly || _demoMedia != null) { if (_lastMedia != null) _lastMedia = _lastMedia with { Position = to, PositionUpdatedAt = DateTimeOffset.Now }; }
-        else _ = _media.Seek(to);
+        else _ = SeekMediaAsync(to);
         _lyricsClock.Seeked(to, System.Diagnostics.Stopwatch.GetTimestamp());
         UpdateLyricLine();
         TickMusicLyrics();

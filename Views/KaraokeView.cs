@@ -29,6 +29,7 @@ public sealed class KaraokeView : FrameworkElement
     private double _positionAt;
     private bool _playing;
     private bool _ticking;
+    private double _lastDrawAt = -1;
     /// <summary>How long each character takes (pauses at dashes and commas), and the width sung after k characters.</summary>
     private double[] _weights = [];
     private double[] _prefix = [0];
@@ -123,6 +124,7 @@ public sealed class KaraokeView : FrameworkElement
             }
         }
         _changedAt = _clock.Elapsed.TotalSeconds;
+        _lastDrawAt = -1;
         _start = start;
         // the light fills the time to the next line (the singing does), with pauses at dashes and commas;
         // earlier it ran at a fixed letter speed and finished before the singer (seen on a photo of the island)
@@ -138,6 +140,7 @@ public sealed class KaraokeView : FrameworkElement
         _position = position;
         _positionAt = _clock.Elapsed.TotalSeconds;
         _playing = playing;
+        _lastDrawAt = -1;
         Hook();
     }
 
@@ -177,6 +180,11 @@ public sealed class KaraokeView : FrameworkElement
 
     private void OnFrame(object? sender, EventArgs e)
     {
+        double now = _clock.Elapsed.TotalSeconds;
+        // Run 60 fps only during the initial line-entry spring, then 30 fps (18 fps under LowOverhead) to avoid 120 Hz layered repaints.
+        double minStep = (now - _changedAt) < 0.42 ? (1.0 / 60.0) : (LowOverhead ? (1.0 / 18.0) : (1.0 / 30.0));
+        if (_lastDrawAt >= 0 && now - _lastDrawAt < minStep && !Still) return;
+        _lastDrawAt = now;
         long t0 = Stopwatch.GetTimestamp();
         Step();
         Spent?.Invoke("frame: karaoke", Stopwatch.GetTimestamp() - t0);

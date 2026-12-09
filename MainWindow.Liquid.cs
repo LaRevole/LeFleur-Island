@@ -579,7 +579,7 @@ public partial class MainWindow
         });
 
         // content comes into focus: a light blur first, sharp at rest (light: a big blur over a page costs frames)
-        if (Lite) { el.Effect = null; return; }
+        if (Lite || _rapidTabSwitch) { el.Effect = null; return; }
         var blur = new BlurEffect { Radius = 8, RenderingBias = RenderingBias.Performance };
         el.Effect = blur;
         var unblur = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(300))
@@ -617,6 +617,7 @@ public partial class MainWindow
         st.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
         st.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
         if (Lite) { el.Effect = null; return; }
+        if (Lite || Services.Motion.Reduced || _rapidTabSwitch) { el.Effect = null; return; }
         var blur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
         el.Effect = blur;
         blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(0, 6, TimeSpan.FromMilliseconds(140)) { EasingFunction = CssEase });
@@ -668,6 +669,7 @@ public partial class MainWindow
             st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, dur));
             st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, dur));
         }
+        if (Lite || Services.Motion.Reduced || _rapidTabSwitch) { el.Effect = null; return; }
         var blur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
         el.Effect = blur;
         blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(0, 14, dur));

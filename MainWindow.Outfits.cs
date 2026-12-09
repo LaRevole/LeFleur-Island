@@ -222,7 +222,7 @@ public partial class MainWindow
     {
         if (_settings.Outfits.Count == 0) { ShowToast("", L.T("Образов пока нет"), L.T("Сначала сохраните хотя бы один"), ms: 3000); return; }
         var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "atoll-outfits.json", Filter = "LeFleur Island / Atoll (*.json)|*.json" };
-        if (dlg.ShowDialog(this) != true) return;
+        if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
         try
         {
             File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(_settings.Outfits.Select(o => OutfitForFile(o)).ToList(), new JsonSerializerOptions { WriteIndented = true }));
@@ -239,7 +239,7 @@ public partial class MainWindow
     private bool ImportOutfits()
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "LeFleur Island / Atoll (*.json)|*.json" };
-        if (dlg.ShowDialog(this) != true) return false;
+        if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return false;
         try
         {
             if (new FileInfo(dlg.FileName).Length > 2_000_000) throw new InvalidDataException(L.T("Файл слишком большой"));

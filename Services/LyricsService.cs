@@ -40,6 +40,12 @@ public sealed partial class LyricsService
         _http = http ?? SharedHttp;
     }
 
+    private void CachePut(string key, Lyrics? value)
+    {
+        if (_cache.Count >= 120 && !_cache.ContainsKey(key)) _cache.Clear();
+        _cache[key] = value;
+    }
+
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
@@ -72,7 +78,7 @@ public sealed partial class LyricsService
             {
                 cachedLyrics = disk.Lyrics;
                 cacheNegativeHit = disk.Hit && disk.Lyrics == null;
-                _cache[cacheKey] = cachedLyrics;
+                CachePut(cacheKey, cachedLyrics);
             }
             if (cachedLyrics is { Synced: true }) return cachedLyrics;
         }
@@ -85,7 +91,7 @@ public sealed partial class LyricsService
             {
                 if (hasMeta)
                 {
-                    _cache[cacheKey] = fromTrack;
+                    CachePut(cacheKey, fromTrack);
                     ToDisk(cacheKey, fromTrack);
                 }
                 if (MusicWebExtras.Debug)
@@ -143,7 +149,7 @@ public sealed partial class LyricsService
                 if (synced != null) result = synced;
             }
 
-            _cache[cacheKey] = result;
+            CachePut(cacheKey, result);
             ToDisk(cacheKey, result);
             if (MusicWebExtras.Debug)
                 Log.Write($"lyrics: {artist} — {title} (dur {(int)duration.TotalSeconds}): " +

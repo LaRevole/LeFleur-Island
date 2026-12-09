@@ -88,4 +88,12 @@ public class AimpRemoteTests
         Assert.NotNull(info);
         Assert.False(info!.Active);
     }
+
+    [Fact]
+    public void TrackKeyOf_DetectsChangesAcrossTracks()
+    {
+        var t1 = AimpRemote.ParseRemoteFileInfo(BuildRemoteBuffer(true, 180000, "Album A", "Artist", "2024", @"D:\Music\01.mp3", "", "Track 1"))!;
+        var t2 = AimpRemote.ParseRemoteFileInfo(BuildRemoteBuffer(true, 200000, "Album A", "Artist", "2024", @"D:\Music\02.mp3", "", "Track 2"))!;
+        Assert.NotEqual(AimpRemote.TrackKeyOf(t1), AimpRemote.TrackKeyOf(t2));
+    }
 }

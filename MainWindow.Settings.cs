@@ -90,7 +90,10 @@ public partial class MainWindow
         }
 
         BuildLayoutPage();
+        ApplyTimerCalendarMerge();
         ApplyTabLayout();
+        BuildVpnSettingsUi();
+        BuildConfigsUi();
         BuildCharacterGallery();
         BuildSettingsNav();
         InitSettingsSearch();
@@ -202,6 +205,14 @@ public partial class MainWindow
         ShotRevealSwitch.IsChecked = _settings.ScreenshotReveal;
         ScaleSlider.Value = Math.Clamp(_settings.IslandScale, 80, 130);
         LiteSwitch.IsChecked = Lite;
+        Cap60FpsSwitch.IsChecked = _settings.Cap60Fps;
+        ClipboardHistorySwitch.IsChecked = _settings.ClipboardHistory;
+        ClipboardImagesSwitch.IsChecked = _settings.ClipboardImages;
+        ClipboardImagesSwitch.IsEnabled = _settings.ClipboardHistory;
+        DownloadsWatchSwitch.IsChecked = _settings.WatchDownloads;
+        HardwareMonitorSwitch.IsChecked = _settings.HardwareMonitor;
+        AggressiveTrimSwitch.IsChecked = _settings.AggressiveMemoryTrim;
+        UpdatePerfStatusText();
         if (OpenHotkeyBox.Items.Count == 0)
         {
             foreach (var h in OpenHotkeys) OpenHotkeyBox.Items.Add(h.Name);
@@ -249,6 +260,8 @@ public partial class MainWindow
         DonateButton.Visibility = DonateUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshFpsAccess();
         KaraokeSwitch.IsChecked = _settings.Karaoke;
+        KaraokePrioritySwitch.IsChecked = _settings.KaraokePriority;
+        KaraokePrioritySwitch.IsEnabled = true;
         NotifySwitch.IsChecked = _settings.MirrorNotifications;
         RefreshNotifyHint();
         NotifyAllSwitch.IsChecked = _settings.MirrorAllApps;
@@ -260,6 +273,8 @@ public partial class MainWindow
         HomeAppsChip.IsChecked = _settings.HomeApps;
         OpenHoverMode.IsChecked = _settings.ExpandOnHover;
         OpenClickMode.IsChecked = !_settings.ExpandOnHover;
+        CloseHoverMode.IsChecked = _settings.CollapseOnMouseLeave;
+        CloseClickMode.IsChecked = !_settings.CollapseOnMouseLeave;
         WheelTabsSwitch.IsChecked = _settings.WheelSwitchesTabs;
         YieldSwitch.IsChecked = _settings.YieldToCursor;
         PlacePerAppSwitch.IsChecked = _settings.PlacePerApp;
@@ -273,6 +288,8 @@ public partial class MainWindow
         RefreshClaudeHooksUi();
         RefreshCodexHooksUi();
         RefreshAntigravityHooksUi();
+        RefreshVpnSettingsUi();
+        RefreshConfigsUi();
         _settingsLoading = false;
     }
 
@@ -347,6 +364,13 @@ public partial class MainWindow
         _settings.Save();
     }
 
+    private void CloseMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_settingsLoading) return;
+        _settings.CollapseOnMouseLeave = CloseHoverMode.IsChecked == true;
+        _settings.Save();
+    }
+
     private void WidgetsEnabled_Click(object sender, RoutedEventArgs e)
     {
         if (_settingsLoading) return;
@@ -359,6 +383,7 @@ public partial class MainWindow
         if (sender == FullscreenSwitch && FullscreenSwitch.IsChecked == true) GameStatsSwitch.IsChecked = false;
         if (sender == GameStatsSwitch && GameStatsSwitch.IsChecked == true) FullscreenSwitch.IsChecked = false;
         _settings.ExpandOnHover = OpenHoverMode.IsChecked == true;
+        _settings.CollapseOnMouseLeave = CloseHoverMode.IsChecked == true;
         _settings.WheelSwitchesTabs = WheelTabsSwitch.IsChecked == true;
         _settings.YieldToCursor = YieldSwitch.IsChecked == true;
         if (_settings.PlacePerApp != (PlacePerAppSwitch.IsChecked == true))
@@ -393,6 +418,9 @@ public partial class MainWindow
         }
         _settings.ScreenshotReveal = ShotRevealSwitch.IsChecked == true;
         _settings.Karaoke = KaraokeSwitch.IsChecked == true;
+        _settings.KaraokePriority = KaraokePrioritySwitch.IsChecked == true;
+        _media.StickyFocus = _settings.KaraokePriority;
+        KaraokePrioritySwitch.IsEnabled = true;
         _settings.MirrorNotifications = NotifySwitch.IsChecked == true;
         RefreshNotifyHint();
         _settings.MirrorAllApps = NotifyAllSwitch.IsChecked == true;
@@ -570,6 +598,54 @@ public partial class MainWindow
         UpdateShape(false);
     }
 
+    private void Opt_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsLoading) return;
+        _settings.Cap60Fps = Cap60FpsSwitch.IsChecked == true;
+        _settings.ClipboardHistory = ClipboardHistorySwitch.IsChecked == true;
+        _settings.ClipboardImages = ClipboardImagesSwitch.IsChecked == true;
+        ClipboardImagesSwitch.IsEnabled = _settings.ClipboardHistory;
+        _settings.WatchDownloads = DownloadsWatchSwitch.IsChecked == true;
+        _settings.HardwareMonitor = HardwareMonitorSwitch.IsChecked == true;
+        _settings.AggressiveMemoryTrim = AggressiveTrimSwitch.IsChecked == true;
+        _settings.Save();
+
+        if (!_settings.ClipboardHistory) _clips.Clear();
+        else if (!_settings.ClipboardImages) _clips.RemoveAll(c => c.Image != null);
+        RenderClipboard();
+
+        if (_settings.AggressiveMemoryTrim) Native.TrimWorkingSet(collectGc: true);
+        UpdatePerfStatusText();
+        UpdateLive();
+    }
+
+    private void UpdatePerfStatusText()
+    {
+        if (PerfStatusText == null) return;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetCurrentProcess();
+            long privMb = p.PrivateMemorySize64 / 1048576;
+            long managedMb = GC.GetTotalMemory(false) / 1048576;
+            PerfStatusText.Text = L.F("Сейчас в памяти: ~{0} МБ ОЗУ (управляемой {1} МБ)", privMb, managedMb);
+        }
+        catch { PerfStatusText.Text = ""; }
+    }
+
+    private void TrimMemory_Click(object sender, RoutedEventArgs e)
+    {
+        long before = 0;
+        try { using var p = System.Diagnostics.Process.GetCurrentProcess(); before = p.PrivateMemorySize64 / 1048576; } catch { }
+        CompactFrostBuffers();
+        if (_musicWeb?.CoreWebView2 != null) WebViewHelper.TrimProcesses(_musicWeb.CoreWebView2, force: true);
+        if (_chat?.CoreWebView2 != null) WebViewHelper.TrimProcesses(_chat.CoreWebView2, force: true);
+        Native.TrimWorkingSet(collectGc: true);
+        long after = before;
+        try { using var p = System.Diagnostics.Process.GetCurrentProcess(); after = p.PrivateMemorySize64 / 1048576; } catch { }
+        UpdatePerfStatusText();
+        ShowToast("\uE74D", L.T("Кэш памяти очищен"), $"{before} МБ → {after} МБ");
+    }
+
     private void Autostart_Click(object sender, RoutedEventArgs e)
     {
         try { Autostart.Set(AutostartSwitch.IsChecked == true); }
@@ -606,5 +682,290 @@ public partial class MainWindow
         if (key == _settings.GeminiVoiceApiKey) return;
         _settings.GeminiVoiceApiKey = key;
         _settings.Save();
+    }
+
+    // ------------------------------------------------------------------ VPN app selector & config profiles
+
+    private ComboBox? _vpnCombo;
+    private TextBlock? _vpnStatusText;
+    private TextBox? _configNameBox;
+    private StackPanel? _configListPanel;
+
+    private void BuildVpnSettingsUi()
+    {
+        VpnSettingsHost.Children.Clear();
+        VpnSettingsHost.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("VPN-ПРИЛОЖЕНИЕ"), Margin = new Thickness(0, 0, 0, 10) });
+
+        var row = new DockPanel();
+        var browse = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Выбрать файл…"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(browse, Dock.Right);
+        browse.Click += (_, _) => PickCustomVpnApp();
+
+        _vpnCombo = new ComboBox { Style = (Style)FindResource("SoftCombo"), MinWidth = 220 };
+        _vpnCombo.SelectionChanged += (_, _) =>
+        {
+            if (_settingsLoading || _vpnCombo.SelectedItem is not ComboBoxItem item) return;
+            var (name, path) = ((string Name, string Path))item.Tag;
+            SetVpnApp(name, path);
+        };
+
+        row.Children.Add(browse);
+        row.Children.Add(_vpnCombo);
+        VpnSettingsHost.Children.Add(row);
+
+        _vpnStatusText = new TextBlock { Style = (Style)FindResource("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        VpnSettingsHost.Children.Add(_vpnStatusText);
+        RefreshVpnSettingsUi();
+    }
+
+    private int _vpnRefreshGen;
+
+    internal void RefreshVpnSettingsUi()
+    {
+        if (_vpnCombo == null || _vpnStatusText == null) return;
+        int gen = ++_vpnRefreshGen;
+        PopulateVpnCombo(ControlCenter.VpnAppsCached());
+        _ = Task.Run(ControlCenter.VpnAppsDetected).ContinueWith(t =>
+        {
+            if (t.IsFaulted) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (gen == _vpnRefreshGen) PopulateVpnCombo(t.Result);
+            });
+        });
+    }
+
+    private void PopulateVpnCombo(IReadOnlyList<(string Name, string Path)> detected)
+    {
+        if (_vpnCombo == null || _vpnStatusText == null) return;
+        bool wasLoading = _settingsLoading;
+        _settingsLoading = true;
+        try
+        {
+            _vpnCombo.Items.Clear();
+            var autoItem = new ComboBoxItem { Content = L.T("Автовыбор"), Tag = ("", "") };
+            _vpnCombo.Items.Add(autoItem);
+            ComboBoxItem? selected = string.IsNullOrWhiteSpace(_settings.VpnAppPath) ? autoItem : null;
+
+            foreach (var (name, path) in detected)
+            {
+                var item = new ComboBoxItem { Content = name, Tag = (name, path) };
+                _vpnCombo.Items.Add(item);
+                if (selected == null && string.Equals(_settings.VpnAppPath, path, StringComparison.OrdinalIgnoreCase))
+                    selected = item;
+            }
+
+            if (selected == null && !string.IsNullOrWhiteSpace(_settings.VpnAppPath))
+            {
+                var name = !string.IsNullOrWhiteSpace(_settings.VpnAppName) ? _settings.VpnAppName : System.IO.Path.GetFileNameWithoutExtension(_settings.VpnAppPath);
+                selected = new ComboBoxItem { Content = $"{name} ({System.IO.Path.GetFileName(_settings.VpnAppPath)})", Tag = (name, _settings.VpnAppPath) };
+                _vpnCombo.Items.Add(selected);
+            }
+
+            _vpnCombo.SelectedItem = selected ?? autoItem;
+            var resolved = ControlCenter.VpnApp(detected);
+            _vpnStatusText.Text = string.IsNullOrWhiteSpace(_settings.VpnAppPath)
+                ? (resolved is { } r ? L.F("Сейчас используется: {0}.", r.Name) : L.T("Установленные VPN-клиенты из списка не найдены — выберите вручную или используйте встроенный VPN Windows."))
+                : L.F("Выбрано: {0}", _settings.VpnAppPath);
+        }
+        finally { _settingsLoading = wasLoading; }
+    }
+
+    private void BuildConfigsUi()
+    {
+        ConfigsHost.Children.Clear();
+        ConfigsHost.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("КОНФИГУРАЦИИ"), Margin = new Thickness(0, 0, 0, 8) });
+        ConfigsHost.Children.Add(SettingsHint(L.T("Сохраняйте и переключайте профили настроек (тема, вкладки, жесты, параметры) или экспортируйте в файл.")));
+
+        var saveRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var saveBtn = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Сохранить профиль"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(saveBtn, Dock.Right);
+        _configNameBox = new TextBox { Style = (Style)FindResource("SoftBox"), Height = 30, MaxLength = 48 };
+        var configNameHost = AtelierPlaceholder(_configNameBox, L.T("Название конфигурации (например, Работа / Игры)"));
+        saveBtn.Click += (_, _) => SaveCurrentConfigProfile();
+        _configNameBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) SaveCurrentConfigProfile(); };
+        saveRow.Children.Add(saveBtn);
+        saveRow.Children.Add(configNameHost);
+        ConfigsHost.Children.Add(saveRow);
+
+        _configListPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        ConfigsHost.Children.Add(_configListPanel);
+
+        var fileRow = new WrapPanel();
+        var exportBtn = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Экспорт в файл…"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
+        exportBtn.Click += (_, _) => ExportConfigToFile();
+        var importBtn = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Импорт из файла…"), Padding = new Thickness(12, 6, 12, 6) };
+        importBtn.Click += (_, _) => ImportConfigFromFile();
+        fileRow.Children.Add(exportBtn);
+        fileRow.Children.Add(importBtn);
+        ConfigsHost.Children.Add(fileRow);
+
+        RefreshConfigsUi();
+    }
+
+    private void RefreshConfigsUi()
+    {
+        if (_configListPanel == null) return;
+        _configListPanel.Children.Clear();
+        var names = Settings.ListSavedConfigs();
+        if (names.Count == 0) return;
+
+        foreach (var name in names)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var del = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE74D", Width = 28, Height = 28, FontSize = 12, ToolTip = L.T("Удалить") };
+            DockPanel.SetDock(del, Dock.Right);
+            del.Click += (_, _) => { _settings.DeleteNamedConfig(name); RefreshConfigsUi(); };
+
+            var apply = new Button { Style = (Style)FindResource("ToolChip"), Content = L.T("Применить"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 4, 0) };
+            DockPanel.SetDock(apply, Dock.Right);
+            apply.Click += (_, _) =>
+            {
+                if (_settings.LoadNamedConfig(name))
+                {
+                    ApplyImportedSettings();
+                    ShowToast("\uE74E", L.T("Конфигурация применена"), name);
+                }
+            };
+
+            var label = new TextBlock { Text = name, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+            row.Children.Add(del);
+            row.Children.Add(apply);
+            row.Children.Add(label);
+            _configListPanel.Children.Add(row);
+        }
+    }
+
+    private void SaveCurrentConfigProfile()
+    {
+        if (_configNameBox == null) return;
+        var saved = _settings.SaveNamedConfig(_configNameBox.Text);
+        if (saved == null) { ShowToast("\uE783", L.T("Введите название конфигурации"), null); return; }
+        _configNameBox.Text = "";
+        RefreshConfigsUi();
+        ShowToast("\uE74E", L.T("Конфигурация сохранена"), saved);
+    }
+
+    /// <summary>
+    /// Temporarily collapses the expanded island and drops Topmost while a system Explorer file/folder dialog
+    /// is open so the island never covers or blocks interaction with the dialog (especially in click-to-close mode).
+    /// </summary>
+    private T RunWithModalDialog<T>(Func<T> show, bool reopenTab = true)
+    {
+        bool wasExpanded = _mode != Mode.Compact;
+        bool wasPinned = _pinnedOpen;
+        var restoreTab = Tabs.FirstOrDefault(t => t.IsChecked == true);
+        _pinnedOpen = false;
+        _expandDelay.Stop();
+        _collapseDelay.Stop();
+        if (wasExpanded) SetMode(Mode.Compact);
+        bool wasTopmost = Topmost;
+        Topmost = false;
+        try { return show(); }
+        finally
+        {
+            Topmost = wasTopmost;
+            if (wasTopmost && _hwnd != IntPtr.Zero && !_hidden) Native.KeepTopmost(_hwnd);
+            if (wasPinned) _pinnedOpen = true;
+            if (wasExpanded && reopenTab && restoreTab != null) OpenTab(restoreTab);
+        }
+    }
+
+    private void ExportConfigToFile()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = L.T("Экспорт конфигурации"),
+            Filter = L.T("Конфигурация LeFleur Island (*.json)|*.json"),
+            FileName = $"lefleur-island-{Updater.Current.ToString(3)}.json",
+        };
+        if (RunWithModalDialog(() => dlg.ShowDialog() == true) != true) return;
+        try
+        {
+            System.IO.File.WriteAllText(dlg.FileName, _settings.ExportConfigJson());
+            ShowToast("\uE74E", L.T("Конфигурация экспортирована"), System.IO.Path.GetFileName(dlg.FileName));
+        }
+        catch (Exception ex) { ShowToast("\uE783", L.T("Не получилось"), ex.Message); }
+    }
+
+    private void ImportConfigFromFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = L.T("Импорт конфигурации"),
+            Filter = L.T("Конфигурация LeFleur Island (*.json)|*.json|Все файлы (*.*)|*.*"),
+        };
+        bool wasExpanded = _mode != Mode.Compact;
+        if (!RunWithModalDialog(() => dlg.ShowDialog() == true, reopenTab: false))
+        {
+            if (wasExpanded) OpenTab(TabSettings);
+            return;
+        }
+        try
+        {
+            var json = System.IO.File.ReadAllText(dlg.FileName);
+            if (!_settings.ImportConfigJson(json))
+            {
+                if (wasExpanded) OpenTab(TabSettings);
+                ShowToast("\uE783", L.T("Не удалось прочитать конфигурацию"), System.IO.Path.GetFileName(dlg.FileName));
+                return;
+            }
+            ApplyImportedSettings();
+            if (wasExpanded) OpenTab(TabSettings);
+            ShowToast("\uE74E", L.T("Конфигурация загружена"), System.IO.Path.GetFileName(dlg.FileName));
+        }
+        catch (Exception ex)
+        {
+            if (wasExpanded) OpenTab(TabSettings);
+            ShowToast("\uE783", L.T("Не получилось"), ex.Message);
+        }
+    }
+
+    private void ApplyImportedSettings()
+    {
+        ControlCenter.InvalidateVpnCache();
+        ApplyTheme();
+        ApplyGlass();
+        ApplyLiquidBlur();
+        ApplyLiquidBrushes();
+        ApplyPhoto();
+        SetupAura();
+        UpdateAuraVisibility();
+        ApplyGarland();
+        ApplyNewYear();
+        ApplySnow();
+        ApplyScene();
+        ApplyAtelier();
+        ApplyDock(animate: false);
+        ApplyEdgeLayout();
+        ApplyLook();
+        ApplyIslandScale();
+        ApplyTimerCalendarMerge();
+        ApplyTabLayout();
+        ApplyTabIconsMode();
+        UpdatePageDots();
+        ApplyChatSize();
+        _media.StickyFocus = _settings.KaraokePriority;
+        SyncVolumeModeChoices();
+        ApplyCaptureExclusion();
+        ApplyPomodoroSettings();
+        SyncWidgetsFromSettings();
+        if (!_settings.ClipboardHistory) _clips.Clear();
+        else if (!_settings.ClipboardImages) _clips.RemoveAll(c => c.Image != null);
+        RenderClipboard();
+        BuildHome();
+        RebuildMusicChips();
+        PassFixLists();
+        SyncLayoutFix();
+        RegisterOpenHotkey();
+        RegisterCommandHotkey();
+        RegisterTranslateHotkey();
+        RegisterInvulnerableHotkey();
+        RegisterMicMuteHotkey();
+        RegisterSoundMuteHotkey();
+        RefreshSettingsPage();
+        UpdateLive();
+        Remeasure();
     }
 }

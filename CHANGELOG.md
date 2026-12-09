@@ -2,6 +2,34 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.4.1 — 2026-12-10
+
+- **Big dialog cards outside invulnerability (mini-pills stay click-through):** large dialog windows ("What's New", Welcome, Translate) remain opaque and clickable during invulnerability mode, while compact Discord mini-pill, side toasts, and key pills follow invulnerability seamlessly.
+- **Native AIMP track-change fix:** `AimpRemote` offloads `WM_AIMP_NOTIFY` / `WM_COPYDATA` art decoding to a serialized background worker, verifies the active track key in shared memory on every poll/drift, and prevents track-change stalls.
+- **Yandex Music "My Wave" seek slider:** added DOM & `<audio>` timeline/seek bridge in `controls.js` plus a live seek bar directly inside the mini player bar above the embedded site.
+- **Mini-cover track progress outline (including coverless tracks):** compact island mini-cover now renders a matching rounded-perimeter/circular duration progress ring colored by the album cover, with a music-note fallback icon when a track has no cover art.
+- **Karaoke priority & sticky audio focus:** `KaraokePriority` keeps karaoke lines above other compact live activities and locks `MediaService` audio focus onto the active playing music/karaoke player across transient sounds; clicking the source label in the Music tab cycles players cleanly.
+- **Fn+F5 / external mute notifications:** changing microphone or output mute externally (e.g., via laptop `Fn+F5` hardware key) pops up the island's status pill.
+- **1-click Configuration profiles & Explorer dialog handling:** save, apply, and delete named configuration presets or export/import full portable `.json` setups (including widgets, themes, glass, outfits, hotkeys, and toggles), temporarily collapsing and un-topmosting the island during Windows Explorer save/open dialogs.
+- **Optional "Time" tab merge & Close mode choice:** merge **Timer** and **Calendar** into a single **Time** tab, and choose in Settings → Behavior whether the expanded island closes on mouse leave or only on a click outside.
+- **VPN app picker:** choose an installed VPN client or custom `.exe`/shortcut in Settings → General or by right-clicking the VPN tile in Control Centre.
+- **T9 autocorrect & long-Backspace undo:** optional system-wide typo correction powered by Windows' spellchecker dictionaries alongside `LayoutFixer`, plus an option to hold `Backspace` to restore the original word like `Pause`.
+- **WPF CPU & RAM optimizations + configurable toggles:** throttled `KaraokeView` redraw cadence (30/60 fps), optional `60 FPS` morph cap (`Cap60Fps`), `EvenOdd` shadow clip geometry, suspended `ShadowHost` `BitmapCache` while morphing, freed expanded `FrostHost` buffers, `AudioService` COM cleanup, `LyricsService` cache cap, tab-switch debounce, live RAM readout + 1-click memory trim button, and dedicated optimization toggles (clipboard history/images, Downloads watcher, PDH hardware monitor, aggressive collapse trim).
+
+### По-русски
+
+- **Крупные диалоги вне неуязвимости:** окна «Что нового», приветствие и переводчик остаются кликабельными в режиме неуязвимости, а мини-остров Discord, боковые уведомления и подсказки клавиш снова уходят под неуязвимость.
+- **Исправлена нативная поддержка AIMP:** `AimpRemote` переносит обработку `WM_AIMP_NOTIFY` и декодирование обложек `WM_COPYDATA` в фоновую очередь и сверяет ключ трека в общей памяти без зависаний на смене треков.
+- **Слайдер трека под «Мою волну» Яндекс Музыки:** чтение длительности и перемотка через DOM/медиа-элемент в `controls.js` плюс живой слайдер в мини-баре над встроенным сайтом.
+- **Обводка длительности трека (включая треки без обложки):** вокруг мини-обложки (или иконки-ноты, если обложки нет) рисуется кольцо/контур прогресса воспроизведения в цвет обложки.
+- **Приоритет караоке и удержание аудио-фокуса:** удерживает активное караоке поверх других активностей и фиксирует аудио-фокус `MediaService` на играющем плеере/сайте даже при появлении других звуков; клик по названию плеера во вкладке «Музыка» переключает источник.
+- **Уведомление отключения от `Fn+F5`:** внешнее переключение микрофона или звука (включая аппаратную клавишу `Fn+F5`) показывает статус-пилюлю у острова.
+- **Конфигурации в 1 клик и удобные окна Проводника:** сохранение/применение профилей и экспорт/импорт `.json` со всеми настройками, причём при открытии Проводника остров временно сворачивается и снимает `Topmost`, чтобы не перекрывать окно выбора файла.
+- **Объединение «Таймер + Календарь» в «Время» и закрытие кликом:** выбор режима закрытия острова (при отведении мыши или только по клику вне острова) и опциональное объединение вкладок в «Время».
+- **Выбор VPN-приложения:** выбор среди установленных VPN или свой `.exe`/ярлык в настройках и по ПКМ на плитке VPN.
+- **Т9 и откат слова долгим `Backspace`:** системное автоисправление опечаток по словарям Windows рядом с исправлением раскладки и опция возврата исходного слова при удержании `Backspace` (как `Pause`).
+- **Оптимизация ОЗУ и ЦП + тумблеры настроек:** ограничение перерисовки караоке (`30/60 fps`) и опция `60 FPS` для морфинга (`Cap60Fps`), отказ от CSG `CombinedGeometry` в пользу `EvenOdd`, отключение `BitmapCache` тени на время анимации, очистка буферов `FrostHost`, фикс COM-утечек `AudioService`, лимит кэша текстов, debounce вкладок, кнопка «Очистить кэш ОЗУ», живой индикатор памяти и тумблеры (история/картинки буфера, загрузки, PDH-датчики, агрессивная очистка при сворачивании).
+
 ## 2.4.0 — 2026-12-08
 
 - **Sync Fork with Atoll v2.4.0 (fork-priority merge):** integrated upstream v2.4.0 features — **Atelier** (Alt+click live customization of clock, cover, pill, character, right side, tabs, and tiles with Undo/Reset), **Outfits** (named island presets with export/import & automatic app/schedule rules), custom pill live tokens (`{weather}`, `{cpu}`, `{gpu}`, `{ram}`, `{cputemp}`, `{gputemp}`, `{meeting}`, `{net}`, `{song}`, `{unread}`), automatic **Keyboard layout fixer** (`LayoutFixer` + `Spelling`), **Morning & evening cards**, 1-click **Sound output switcher**, **Sleep timer**, **Notification rules & edge flash**, **Settings search**, **Gestures**, **Pin open**, **Quieter nights**, **Track title marquee**, **Ctrl+drag tile reordering**, short GPU name + CPU/GPU temperatures/fan speeds, beat-synced visualizer bars, direct track links, **Antigravity hooks**, and Windows Composition snowfall/garland glows — while keeping all **LeFleur Island** features and UI priority intact (`WebViewHelper`, `LocalLikeButton`, `LikedPaths` + internal browser/AIMP playback, `VolumeSliderMode`, `InvulnerableOpacity`, `ExpandOnHover`, `WheelSwitchesTabs`, `WidgetsEnabled`, global sound/mic mute controls, `TabVoice`, `MainWindow.Translate`, `TrackLyrics`).

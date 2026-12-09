@@ -105,7 +105,8 @@ public partial class MainWindow
             };
         }
         _keyClick = onClick;
-        _keyLayer.IsHitTestVisible = onClick != null;
+        _keyLayer.IsHitTestVisible = onClick != null && !_invulnerable;
+        _keyLayer.Opacity = _invulnerable ? InvulnerableAlpha : 1.0;
         _keyPill!.Cursor = onClick != null ? Cursors.Hand : null;
         _keyTimer.Interval = TimeSpan.FromMilliseconds(onClick != null ? 4500 : 1300);
         _keyIcon!.Text = glyph;
