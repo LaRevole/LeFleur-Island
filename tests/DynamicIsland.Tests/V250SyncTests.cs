@@ -87,10 +87,48 @@ public class V250SyncTests : IDisposable
         var match = MusicPlayers.FindTrackInAimpPlaylists(@"C:\Music\Track2.flac", @"C:\Music\Track0.mp3", plsDir);
         Assert.NotNull(match);
         Assert.Equal(plsPath, match!.Value.PlaylistPath);
-        Assert.Equal("DB0CDA7E-0A97-4C76-BC47-0B232F22C776", match.Value.PlaylistId);
+        Assert.Equal("{DB0CDA7E-0A97-4C76-BC47-0B232F22C776}", match.Value.PlaylistId);
         Assert.Equal("Main", match.Value.PlaylistName);
         Assert.Equal(2, match.Value.TargetIndex);
         Assert.Equal(0, match.Value.CurrentIndex);
+        Assert.Equal(3, match.Value.TrackCount);
+    }
+
+    [Fact]
+    public void FindTrackMatchesInAimpPlaylists_PrioritizesActiveIniPlaylist()
+    {
+        var plsDir = Path.Combine(_dir, "PLS_Multi");
+        Directory.CreateDirectory(plsDir);
+        File.WriteAllLines(Path.Combine(plsDir, "Alpha.aimppl4"),
+        [
+            "#-----SUMMARY-----#",
+            "ID={11111111-1111-1111-1111-111111111111}",
+            "Name=Alpha",
+            "#-----CONTENT-----#",
+            @"C:\Music\Shared.mp3|Artist - Shared",
+        ], Encoding.Unicode);
+        File.WriteAllLines(Path.Combine(plsDir, "Musics.aimppl4"),
+        [
+            "#-----SUMMARY-----#",
+            "ID={22222222-2222-2222-2222-222222222222}",
+            "Name=Musics",
+            "#-----CONTENT-----#",
+            @"C:\Music\Other.mp3|Artist - Other",
+            @"C:\Music\Shared.mp3|Artist - Shared",
+        ], Encoding.Unicode);
+        var iniPath = Path.Combine(_dir, "AIMP.ini");
+        File.WriteAllLines(iniPath,
+        [
+            "[Playlist.Manager]",
+            "PlayingStorage={22222222-2222-2222-2222-222222222222}",
+        ], Encoding.Unicode);
+
+        var matches = MusicPlayers.FindTrackMatchesInAimpPlaylists(@"C:\Music\Shared.mp3", aimpPlaylistsDir: plsDir, aimpIniPath: iniPath);
+        Assert.Equal(2, matches.Count);
+        Assert.Equal("Musics", matches[0].PlaylistName);
+        Assert.Equal("{22222222-2222-2222-2222-222222222222}", matches[0].PlaylistId);
+        Assert.Equal(1, matches[0].TargetIndex);
+        Assert.Equal(2, matches[0].TrackCount);
     }
 
     [Fact]
@@ -146,5 +184,21 @@ public class V250SyncTests : IDisposable
         Assert.False(MainWindow.ShouldCloseOnForegroundChange(adminFg, prevFg, own, ownsFg: false, cursorInsideIsland: true));
         Assert.False(MainWindow.ShouldCloseOnForegroundChange(own, prevFg, own, ownsFg: true, cursorInsideIsland: false));
         Assert.False(MainWindow.ShouldCloseOnForegroundChange(prevFg, prevFg, own, ownsFg: false, cursorInsideIsland: false));
+    }
+
+    [Fact]
+    public void AimpPreviousHelpers_ResolveHistoryAndWrapIndex()
+    {
+        var history = new List<string> { @"C:\Music\A.mp3", @"C:\Music\B.mp3", @"C:\Music\C.mp3" };
+        var prev = AimpRemote.FindPreviousInHistory(history, @"C:\Music\C.mp3");
+        Assert.Equal(@"C:\Music\B.mp3", prev);
+
+        AimpRemote.CommitPreviousHistory(history, @"C:\Music\C.mp3", @"C:\Music\B.mp3");
+        Assert.Equal(2, history.Count);
+        Assert.Equal(@"C:\Music\A.mp3", AimpRemote.FindPreviousInHistory(history, @"C:\Music\B.mp3"));
+
+        Assert.Equal(3, AimpRemote.ComputePreviousIndex(4, 10));
+        Assert.Equal(9, AimpRemote.ComputePreviousIndex(0, 10));
+        Assert.Equal(-1, AimpRemote.ComputePreviousIndex(0, 1));
     }
 }

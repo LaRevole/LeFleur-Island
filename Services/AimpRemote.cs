@@ -117,6 +117,8 @@ public sealed class AimpRemote : IDisposable
     private bool _notifyRegistered;
     private AimpTrack? _current;
     private string _trackKey = "";
+    private readonly List<string> _history = new();
+    private const int MaxHistory = 100;
     private int _artGen;
     private int _refreshWorkerQueued;
     private int _pendingFullRefresh;
@@ -378,7 +380,11 @@ public sealed class AimpRemote : IDisposable
         {
             trackChanged = newKey != _trackKey;
             _trackKey = newKey;
-            if (trackChanged) _artGen++;
+            if (trackChanged)
+            {
+                _artGen++;
+                RecordHistoryLocked(info.FileName);
+            }
             var art = trackChanged ? null : _current?.Art;
             _current = new AimpTrack(
                 HasTrack: info.Title.Length > 0 || info.Artist.Length > 0,
@@ -575,6 +581,56 @@ public sealed class AimpRemote : IDisposable
         });
     }
 
+    private void RecordHistoryLocked(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return;
+        if (_history.Count > 0 && SamePath(_history[^1], fileName)) return;
+        _history.Add(fileName);
+        if (_history.Count > MaxHistory)
+            _history.RemoveRange(0, _history.Count - MaxHistory);
+    }
+
+    internal static string? FindPreviousInHistory(IReadOnlyList<string> history, string? currentFile)
+    {
+        for (int i = history.Count - 1; i >= 0; i--)
+        {
+            var entry = history[i];
+            if (string.IsNullOrWhiteSpace(entry)) continue;
+            if (!string.IsNullOrWhiteSpace(currentFile) && SamePath(entry, currentFile)) continue;
+            return entry;
+        }
+        return null;
+    }
+
+    internal static void CommitPreviousHistory(List<string> history, string? leftFile, string? landedFile)
+    {
+        while (history.Count > 0 && !string.IsNullOrWhiteSpace(leftFile) && SamePath(history[^1], leftFile))
+            history.RemoveAt(history.Count - 1);
+        if (!string.IsNullOrWhiteSpace(landedFile) &&
+            (history.Count == 0 || !SamePath(history[^1], landedFile)))
+        {
+            history.Add(landedFile);
+            if (history.Count > MaxHistory)
+                history.RemoveRange(0, history.Count - MaxHistory);
+        }
+    }
+
+    internal static int ComputePreviousIndex(int currentIndex, int trackCount)
+    {
+        if (currentIndex > 0) return currentIndex - 1;
+        return trackCount > 1 ? trackCount - 1 : -1;
+    }
+
+    internal static bool HasSwitchedTrack(string beforeFile, string beforeKey, ParsedRemoteInfo? after)
+    {
+        if (after == null || !after.Active) return false;
+        if (!string.IsNullOrWhiteSpace(beforeFile) && !string.IsNullOrWhiteSpace(after.FileName))
+            return !SamePath(beforeFile, after.FileName);
+        if (!string.IsNullOrEmpty(beforeKey))
+            return TrackKeyOf(after) != beforeKey;
+        return !string.IsNullOrWhiteSpace(after.FileName);
+    }
+
     public TimeSpan ReadLivePosition()
     {
         IntPtr aimp;
@@ -584,53 +640,181 @@ public sealed class AimpRemote : IDisposable
         return TimeSpan.FromMilliseconds(Math.Max(0, ms));
     }
 
+    public async Task<bool> PlayExistingPlaylistTrackAsync(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        IntPtr aimp;
+        AimpTrack? cur;
+        lock (_lock)
+        {
+            aimp = _aimpHwnd;
+            cur = _current;
+        }
+        if (aimp == IntPtr.Zero) return false;
+
+        if (cur != null && SamePath(cur.FileName, filePath))
+            return Play();
+
+        string? curFile = cur?.FileName ?? ReadRemoteFileInfo()?.FileName;
+        var matches = MusicPlayers.FindTrackMatchesInAimpPlaylists(filePath, curFile);
+        foreach (var m in matches)
+        {
+            if (cur is { Shuffle: false } && m.CurrentIndex >= 0)
+            {
+                int delta = m.TargetIndex - m.CurrentIndex;
+                if (Math.Abs(delta) <= 15 && await Task.Run(() => TryStepToFile(delta, filePath)))
+                    return true;
+            }
+            if (await TryPlayPlaylistMatchAsync(aimp, m, m.TargetIndex,
+                    info => info != null && SamePath(info.FileName, filePath)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public async Task PreviousAsync(string? expectedCurrentKey = null)
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
+
         await Task.Run(async () =>
         {
             var before = ReadRemoteFileInfo();
+            string beforeFile = before?.FileName ?? _current?.FileName ?? "";
             string beforeKey = expectedCurrentKey ?? (before != null ? TrackKeyOf(before) : "");
 
             SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
-            await Task.Delay(170);
-            var after = ReadRemoteFileInfo();
-            if (beforeKey.Length > 0 && after != null && TrackKeyOf(after) == beforeKey)
+            var after = await WaitForTrackChangeAsync(beforeFile, beforeKey, timeoutMs: 180);
+            if (after != null)
             {
-                // AIMP may have only jumped to 0:00 (e.g. its built-in restart threshold); send PREV again.
-                SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
-                await Task.Delay(170);
-                after = ReadRemoteFileInfo();
-                if (after != null && TrackKeyOf(after) == beforeKey)
+                CommitBackNavigation(beforeFile, after.FileName);
+                RefreshAll(requestArt: true, preReadInfo: after);
+                return;
+            }
+
+            // AIMP only restarted at 0:00 (common with Shuffle / StarShuffle when queue history is empty).
+            string? histPrev;
+            lock (_lock) histPrev = FindPreviousInHistory(_history, beforeFile);
+            if (!string.IsNullOrWhiteSpace(histPrev))
+            {
+                foreach (var m in MusicPlayers.FindTrackMatchesInAimpPlaylists(histPrev, beforeFile))
                 {
-                    MusicPlayers.SendAimpCliCommand("/PREV");
-                    await Task.Delay(180);
-                    after = ReadRemoteFileInfo();
-                    // If AIMP shuffle back-history is empty, step to the previous entry in the saved playlist.
-                    if (after != null && TrackKeyOf(after) == beforeKey && !string.IsNullOrWhiteSpace(after.FileName))
+                    if (await TryPlayPlaylistMatchAsync(aimp, m, m.TargetIndex,
+                            info => HasSwitchedTrack(beforeFile, beforeKey, info)))
                     {
-                        var match = MusicPlayers.FindTrackInAimpPlaylists(after.FileName, after.FileName);
-                        if (match is { TargetIndex: > 0 } m && !string.IsNullOrEmpty(m.PlaylistKey))
-                        {
-                            MusicPlayers.PlayInAimpPlaylist(m.PlaylistKey, m.TargetIndex - 1);
-                            await Task.Delay(180);
-                        }
+                        var landed = ReadRemoteFileInfo();
+                        CommitBackNavigation(beforeFile, landed?.FileName ?? histPrev);
+                        RefreshAll(requestArt: true, preReadInfo: landed);
+                        return;
+                    }
+                }
+                if (File.Exists(histPrev) && MusicPlayers.LaunchInAimp(histPrev))
+                {
+                    var landed = await WaitForTrackChangeAsync(beforeFile, beforeKey, timeoutMs: 360);
+                    if (landed != null)
+                    {
+                        CommitBackNavigation(beforeFile, landed.FileName);
+                        RefreshAll(requestArt: true, preReadInfo: landed);
+                        return;
                     }
                 }
             }
+
+            if (!string.IsNullOrWhiteSpace(beforeFile))
+            {
+                foreach (var m in MusicPlayers.FindTrackMatchesInAimpPlaylists(beforeFile, beforeFile))
+                {
+                    int prevIdx = ComputePreviousIndex(m.TargetIndex, m.TrackCount);
+                    if (prevIdx < 0) continue;
+                    if (await TryPlayPlaylistMatchAsync(aimp, m, prevIdx,
+                            info => HasSwitchedTrack(beforeFile, beforeKey, info)))
+                    {
+                        var landed = ReadRemoteFileInfo();
+                        CommitBackNavigation(beforeFile, landed?.FileName);
+                        RefreshAll(requestArt: true, preReadInfo: landed);
+                        return;
+                    }
+                }
+            }
+
             RefreshAll(requestArt: true);
         });
     }
 
+    private void CommitBackNavigation(string leftFile, string? landedFile)
+    {
+        lock (_lock) CommitPreviousHistory(_history, leftFile, landedFile);
+    }
+
+    private async Task<ParsedRemoteInfo?> WaitForTrackChangeAsync(string beforeFile, string beforeKey, int timeoutMs)
+    {
+        const int stepMs = 35;
+        for (int waited = 0; waited <= timeoutMs; waited += stepMs)
+        {
+            await Task.Delay(stepMs);
+            var info = ReadRemoteFileInfo();
+            if (HasSwitchedTrack(beforeFile, beforeKey, info))
+                return info;
+        }
+        return null;
+    }
+
+    private async Task<bool> TryPlayPlaylistMatchAsync(
+        IntPtr aimp,
+        MusicPlayers.AimpPlaylistMatch match,
+        int trackIndex,
+        Func<ParsedRemoteInfo?, bool> isSuccess)
+    {
+        if (trackIndex < 0) return false;
+        if (!string.IsNullOrWhiteSpace(match.PlaylistId) &&
+            await TryPlayPlaylistSlotAndVerifyAsync(aimp, match.PlaylistId, trackIndex, isSuccess))
+        {
+            return true;
+        }
+        if (!string.IsNullOrWhiteSpace(match.PlaylistName) &&
+            !string.Equals(match.PlaylistName, match.PlaylistId, StringComparison.OrdinalIgnoreCase) &&
+            await TryPlayPlaylistSlotAndVerifyAsync(aimp, match.PlaylistName, trackIndex, isSuccess))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private async Task<bool> TryPlayPlaylistSlotAndVerifyAsync(
+        IntPtr aimp,
+        string playlistIdOrName,
+        int trackIndex,
+        Func<ParsedRemoteInfo?, bool> isSuccess)
+    {
+        if (!MusicPlayers.PlayInAimpPlaylist(playlistIdOrName, trackIndex)) return false;
+        const int stepMs = 40;
+        for (int waited = 0; waited <= 360; waited += stepMs)
+        {
+            await Task.Delay(stepMs);
+            var info = ReadRemoteFileInfo();
+            if (isSuccess(info))
+            {
+                if (GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE) != 2)
+                    SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PLAY, IntPtr.Zero);
+                RefreshAll(requestArt: true, preReadInfo: info);
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void Previous() => _ = PreviousAsync();
 
-    public void Seek(TimeSpan position)
+    public void Seek(TimeSpan position) => _ = SeekAsync(position);
+
+    public Task SeekAsync(TimeSpan position)
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
-        if (aimp == IntPtr.Zero) return;
+        if (aimp == IntPtr.Zero) return Task.CompletedTask;
         var clamped = position < TimeSpan.Zero ? TimeSpan.Zero : position;
         int ms = (int)Math.Clamp(clamped.TotalMilliseconds, 0, int.MaxValue);
 
@@ -645,7 +829,7 @@ public sealed class AimpRemote : IDisposable
         }
         if (updated) Changed?.Invoke();
 
-        _ = Task.Run(() =>
+        return Task.Run(() =>
             SendMessageTimeout(aimp, WM_AIMP_PROPERTY, (IntPtr)(AIMP_RA_PROPERTY_PLAYER_POSITION | AIMP_RA_PROPVALUE_SET), (IntPtr)ms, SMTO_ABORTIFHUNG, 150, out _));
     }
 

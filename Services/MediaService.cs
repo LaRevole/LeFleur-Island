@@ -858,8 +858,16 @@ public sealed class MediaService : IDisposable
 
     /// <summary>
     /// Plays <paramref name="filePath"/> directly inside AIMP if the track is already loaded or present in any
-    /// <c>*.aimppl4</c> playlist (via <c>/PLAY="UUID";index</c>), avoiding duplicate playlist entries.
+    /// <c>*.aimppl4</c> playlist (via <c>/PLAY="{UUID}";index</c>), verifying AIMP actually switched before
+    /// returning <see langword="true"/> so callers can fall back to launching the file directly on mismatch.
     /// </summary>
+    public Task<bool> TryPlayExistingInAimpAsync(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !_aimp.IsConnected)
+            return Task.FromResult(false);
+        return _aimp.PlayExistingPlaylistTrackAsync(filePath);
+    }
+
     public bool TryPlayExistingInAimp(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return false;
@@ -988,7 +996,7 @@ public sealed class MediaService : IDisposable
     {
         if (_useAimp && _aimp.IsConnected)
         {
-            _aimp.Seek(position);
+            await _aimp.SeekAsync(position);
             return;
         }
         if (_session != null && IsOwn(_appId)) 

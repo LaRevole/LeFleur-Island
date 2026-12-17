@@ -366,7 +366,7 @@ public partial class MainWindow
                 }
                 if (hasFile)
                 {
-                    PlayLocalFavorite(text, savedPath!, fromName);
+                    await PlayLocalFavoriteAsync(text, savedPath!, fromName);
                     return;
                 }
                 if (!string.IsNullOrWhiteSpace(savedLink) && SafeShell.IsWebUrl(savedLink, out _))
@@ -383,11 +383,11 @@ public partial class MainWindow
         }
     }
 
-    private void PlayLocalFavorite(string trackText, string filePath, string? fromName)
+    private async Task PlayLocalFavoriteAsync(string trackText, string filePath, string? fromName)
     {
         if (fromName != "Свои файлы")
         {
-            if (_media.TryPlayExistingInAimp(filePath))
+            if (await _media.TryPlayExistingInAimpAsync(filePath))
             {
                 ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
                 return;
@@ -415,7 +415,7 @@ public partial class MainWindow
             if (string.IsNullOrWhiteSpace(fromName))
                 _settings.LikedFrom[trackText] = MusicPlayers.FindAimpExecutable() != null ? "AIMP" : "Свои файлы";
             _settings.Save();
-            PlayLocalFavorite(trackText, found, _settings.LikedFrom.GetValueOrDefault(trackText));
+            await PlayLocalFavoriteAsync(trackText, found, _settings.LikedFrom.GetValueOrDefault(trackText));
             if (LikedPanel.Visibility == Visibility.Visible) BuildLikedList();
             return;
         }

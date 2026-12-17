@@ -138,7 +138,8 @@ public static class MusicPlayers
         string PlaylistId,
         string PlaylistName,
         int TargetIndex,
-        int CurrentIndex)
+        int CurrentIndex,
+        int TrackCount = 0)
     {
         public string PlaylistKey => !string.IsNullOrWhiteSpace(PlaylistId) ? PlaylistId : PlaylistName;
     }
@@ -170,19 +171,55 @@ public static class MusicPlayers
         return SendAimpCliCommand($"/PLAY=\"{playlistIdOrName}\";{trackIndex}");
     }
 
+    internal static IReadOnlySet<string> ReadAimpActivePlaylistKeys(string? aimpIniPath = null)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var ini = aimpIniPath ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "AIMP", "AIMP.ini");
+            if (!File.Exists(ini)) return keys;
+            foreach (var raw in File.ReadLines(ini))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("PlayingStorage=", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("ActiveStorage=", StringComparison.OrdinalIgnoreCase))
+                {
+                    var val = line[(line.IndexOf('=') + 1)..].Trim();
+                    if (!string.IsNullOrWhiteSpace(val)) keys.Add(val);
+                }
+            }
+        }
+        catch { }
+        return keys;
+    }
+
     /// <summary>
     /// Reads all track paths inside AIMP playlist files (<c>*.aimppl4</c>), returning the playlist metadata and
     /// 0-based index where <paramref name="targetPath"/> lives (plus <paramref name="currentPath"/>'s index if in the same playlist).
     /// </summary>
     public static AimpPlaylistMatch? FindTrackInAimpPlaylists(
-        string targetPath, string? currentPath = null, string? aimpPlaylistsDir = null)
+        string targetPath, string? currentPath = null, string? aimpPlaylistsDir = null, string? aimpIniPath = null)
     {
-        if (string.IsNullOrWhiteSpace(targetPath)) return null;
+        var matches = FindTrackMatchesInAimpPlaylists(targetPath, currentPath, aimpPlaylistsDir, aimpIniPath);
+        return matches.Count > 0 ? matches[0] : null;
+    }
+
+    /// <summary>
+    /// Reads all track paths inside AIMP playlist files (<c>*.aimppl4</c>), returning all matches ordered so the
+    /// playlist containing <paramref name="currentPath"/> and active/playing playlists in <c>AIMP.ini</c> come first.
+    /// </summary>
+    public static IReadOnlyList<AimpPlaylistMatch> FindTrackMatchesInAimpPlaylists(
+        string targetPath, string? currentPath = null, string? aimpPlaylistsDir = null, string? aimpIniPath = null)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath)) return [];
         var plsDir = aimpPlaylistsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AIMP", "PLS");
-        if (!Directory.Exists(plsDir)) return null;
+        if (!Directory.Exists(plsDir)) return [];
         try
         {
-            AimpPlaylistMatch? fallback = null;
+            var activeKeys = ReadAimpActivePlaylistKeys(aimpIniPath);
+            var scored = new List<(int Priority, AimpPlaylistMatch Match)>();
             foreach (var pls in Directory.EnumerateFiles(plsDir, "*.aimppl4"))
             {
                 var (id, name, entries) = ReadAimpPlaylist(pls);
@@ -191,15 +228,18 @@ public static class MusicPlayers
                 int curIdx = !string.IsNullOrWhiteSpace(currentPath)
                     ? entries.FindIndex(p => AimpRemote.SamePath(p, currentPath))
                     : -1;
-                var match = new AimpPlaylistMatch(pls, id, name, targetIdx, curIdx);
-                if (curIdx >= 0 || string.IsNullOrWhiteSpace(currentPath))
-                    return match;
-                fallback ??= match;
+                bool isActive = (!string.IsNullOrWhiteSpace(id) && activeKeys.Contains(id))
+                    || (!string.IsNullOrWhiteSpace(name) && activeKeys.Contains(name));
+                int priority = (curIdx >= 0 ? 0 : 2) + (isActive ? 0 : 1);
+                scored.Add((priority, new AimpPlaylistMatch(pls, id, name, targetIdx, curIdx, entries.Count)));
             }
-            return fallback;
+            return scored
+                .OrderBy(x => x.Priority)
+                .Select(x => x.Match)
+                .ToArray();
         }
         catch { /* unreadable playlist */ }
-        return null;
+        return [];
     }
 
     private static (string Id, string Name, List<string> Entries) ReadAimpPlaylist(string playlistFile)
@@ -217,7 +257,7 @@ public static class MusicPlayers
                     continue;
                 }
                 if (rawLine.StartsWith("ID=", StringComparison.OrdinalIgnoreCase))
-                    id = rawLine[3..].Trim().Trim('{', '}');
+                    id = rawLine[3..].Trim();
                 else if (rawLine.StartsWith("Name=", StringComparison.OrdinalIgnoreCase))
                     name = rawLine[5..].Trim();
                 continue;
