@@ -202,6 +202,8 @@
               <TextBlock x:Name="UnreadText" FontSize="10.5" FontWeight="SemiBold" Foreground="White"/>
             </Border>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="KaraokeTime" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Fg}"
+                       VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
             <StackPanel x:Name="CompactWeather" Orientation="Horizontal">
               <TextBlock x:Name="CompactWeatherIcon" FontFamily="{StaticResource SymbolFont}" FontSize="13"
                          Foreground="{DynamicResource Warm}" VerticalAlignment="Center" Margin="0,0,4,0"/>
@@ -1444,7 +1446,7 @@
                     <CheckBox x:Name="KaraokePrioritySwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Приоритет караоке (аудио-фокус поверх других активностей)"/>
                     <CheckBox x:Name="ShowDataWithKaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
-                              Content="Показывать данные (погода, батарея) при караоке"/>
+                              Content="Показывать данные (время, погода, батарея) при караоке"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>

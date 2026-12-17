@@ -1611,5 +1611,5 @@
   "{0} · играет": "{0} · sonando",
   "Открыть плеер": "Abrir el reproductor",
   "Окно плеера не найдено": "No se encontró la ventana del reproductor",
-  "Показывать данные (погода, батарея) при караоке": "Mostrar datos (clima, batería) durante el karaoke"
+  "Показывать данные (время, погода, батарея) при караоке": "Mostrar datos (hora, clima, batería) durante el karaoke"
 }

@@ -857,25 +857,27 @@ public sealed class MediaService : IDisposable
     public long AskedAt { get; private set; }
 
     /// <summary>
-    /// Plays <paramref name="filePath"/> directly inside an already-running AIMP instance if the track is already
-    /// loaded or present in the active playlist, avoiding duplicate playlist entries.
+    /// Plays <paramref name="filePath"/> directly inside AIMP if the track is already loaded or present in any
+    /// <c>*.aimppl4</c> playlist (via <c>/PLAY="UUID";index</c>), avoiding duplicate playlist entries.
     /// </summary>
     public bool TryPlayExistingInAimp(string filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || !_aimp.IsConnected) return false;
-        var cur = _aimp.Current;
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        var cur = _aimp.IsConnected ? _aimp.Current : null;
         if (cur != null && AimpRemote.SamePath(cur.FileName, filePath))
             return _aimp.Play();
 
-        if (cur is { Shuffle: false } && !string.IsNullOrWhiteSpace(cur.FileName))
+        var found = MusicPlayers.FindTrackInAimpPlaylists(filePath, cur?.FileName);
+        if (found is { } m)
         {
-            var found = MusicPlayers.FindTrackInAimpPlaylists(filePath, cur.FileName);
-            if (found is { CurrentIndex: >= 0 } m)
+            if (_aimp.IsConnected && cur is { Shuffle: false } && m.CurrentIndex >= 0)
             {
                 int delta = m.TargetIndex - m.CurrentIndex;
-                if (Math.Abs(delta) <= 40 && _aimp.TryStepToFile(delta, filePath))
+                if (Math.Abs(delta) <= 15 && _aimp.TryStepToFile(delta, filePath))
                     return true;
             }
+            if (!string.IsNullOrEmpty(m.PlaylistKey) && MusicPlayers.PlayInAimpPlaylist(m.PlaylistKey, m.TargetIndex))
+                return true;
         }
         return false;
     }
@@ -905,26 +907,36 @@ public sealed class MediaService : IDisposable
         SoonRefresh();
     }
 
+    internal static readonly TimeSpan PreviousRestartThreshold = TimeSpan.FromSeconds(5);
+
+    internal static bool ShouldRestartOnPrevious(TimeSpan position) => position >= PreviousRestartThreshold;
+
     internal static bool ShouldSendSecondPrevious(string beforeTrackKey, string afterTrackKey, TimeSpan beforePos, TimeSpan afterPos)
     {
         if (string.IsNullOrEmpty(beforeTrackKey) || beforeTrackKey != afterTrackKey) return false;
-        if (beforePos < TimeSpan.FromSeconds(2.0)) return false;
-        return afterPos < TimeSpan.FromSeconds(2.5) && afterPos < beforePos - TimeSpan.FromSeconds(0.8);
+        if (beforePos >= PreviousRestartThreshold) return false;
+        return beforePos >= TimeSpan.FromSeconds(1.5)
+            && afterPos < TimeSpan.FromSeconds(2.5)
+            && afterPos < beforePos - TimeSpan.FromSeconds(0.5);
     }
 
     public async Task Previous()
     {
         var before = Current;
         string beforeKey = before == null ? "" : $"{before.Artist}\n{before.Title}\n{before.FilePath}";
-        TimeSpan beforePos = before?.CurrentPosition ?? TimeSpan.Zero;
+        TimeSpan beforePos = (_useAimp && _aimp.IsConnected)
+            ? _aimp.ReadLivePosition()
+            : (before?.CurrentPosition ?? TimeSpan.Zero);
+
+        if (ShouldRestartOnPrevious(beforePos))
+        {
+            await Seek(TimeSpan.Zero);
+            return;
+        }
 
         if (_useAimp && _aimp.IsConnected)
         {
             await _aimp.PreviousAsync();
-            var afterAimp = Current;
-            string afterAimpKey = afterAimp == null ? "" : $"{afterAimp.Artist}\n{afterAimp.Title}\n{afterAimp.FilePath}";
-            if (ShouldSendSecondPrevious(beforeKey, afterAimpKey, beforePos, afterAimp?.CurrentPosition ?? TimeSpan.Zero))
-                await _aimp.PreviousAsync();
             return;
         }
         try
@@ -934,7 +946,7 @@ public sealed class MediaService : IDisposable
         }
         catch (Exception ex) { Log.Write("media: previous: " + ex.GetType().Name + ": " + ex.Message); Refused("previous", 0xB1); }
 
-        if (beforePos >= TimeSpan.FromSeconds(2.0))
+        if (beforePos >= TimeSpan.FromSeconds(1.5))
         {
             await Task.Delay(220);
             Refresh();

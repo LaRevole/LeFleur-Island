@@ -74,7 +74,11 @@ public class V250SyncTests : IDisposable
         var plsPath = Path.Combine(plsDir, "Main.aimppl4");
         File.WriteAllLines(plsPath,
         [
-            "#ID:1",
+            "#-----SUMMARY-----#",
+            "ID={DB0CDA7E-0A97-4C76-BC47-0B232F22C776}",
+            "Name=Main",
+            "#-----CONTENT-----#",
+            @"-C:\Music",
             @"C:\Music\Track0.mp3|Artist0 - Track0",
             @"C:\Music\Track1.mp3|Artist1 - Track1",
             @"C:\Music\Track2.flac|Artist2 - Track2",
@@ -83,29 +87,52 @@ public class V250SyncTests : IDisposable
         var match = MusicPlayers.FindTrackInAimpPlaylists(@"C:\Music\Track2.flac", @"C:\Music\Track0.mp3", plsDir);
         Assert.NotNull(match);
         Assert.Equal(plsPath, match!.Value.PlaylistPath);
+        Assert.Equal("DB0CDA7E-0A97-4C76-BC47-0B232F22C776", match.Value.PlaylistId);
+        Assert.Equal("Main", match.Value.PlaylistName);
         Assert.Equal(2, match.Value.TargetIndex);
         Assert.Equal(0, match.Value.CurrentIndex);
     }
 
     [Fact]
-    public void TrackLinks_RecognizesYandexMusicTrackUrls()
+    public void TrackLinks_RecognizesYandexMusicTrackUrlsAndSearchJson()
     {
+        Assert.True(TrackLinks.CanFind("Яндекс Музыка"));
         Assert.Equal(
             "https://music.yandex.ru/album/12345/track/67890",
             TrackLinks.TrackPage("https://music.yandex.ru/album/12345/track/67890?from=wave"));
         Assert.Equal(
             "https://music.yandex.ru/track/67890",
             TrackLinks.TrackPage("https://music.yandex.ru/track/67890"));
+
+        const string yandexJson = """
+        {
+          "result": {
+            "tracks": {
+              "results": [
+                { "id": 111, "title": "Other", "artists": [{"name": "Foo"}], "albums": [{"id": 222}] },
+                { "id": 102806589, "title": "Shining", "artists": [{"name": "Digitalo"}], "albums": [{"id": 21877829}] }
+              ]
+            }
+          }
+        }
+        """;
+        Assert.Equal(
+            "https://music.yandex.ru/album/21877829/track/102806589",
+            TrackLinks.FirstYandexTrackUrl(yandexJson, "Digitalo Shining"));
     }
 
     [Fact]
-    public void ShouldSendSecondPrevious_OnlyWhenTrackRestartedFromElapsedPosition()
+    public void PreviousTrack_RewindsAtFiveOrMoreSecondsAndSkipsUnderFiveSeconds()
     {
+        Assert.True(MediaService.ShouldRestartOnPrevious(TimeSpan.FromSeconds(5.0)));
+        Assert.True(MediaService.ShouldRestartOnPrevious(TimeSpan.FromSeconds(14.0)));
+        Assert.False(MediaService.ShouldRestartOnPrevious(TimeSpan.FromSeconds(4.9)));
+
         var keyA = "Artist\nSong A\n";
         var keyB = "Artist\nSong B\n";
-        Assert.True(MediaService.ShouldSendSecondPrevious(keyA, keyA, TimeSpan.FromSeconds(14), TimeSpan.FromSeconds(0.4)));
-        Assert.False(MediaService.ShouldSendSecondPrevious(keyA, keyB, TimeSpan.FromSeconds(14), TimeSpan.FromSeconds(0.2)));
-        Assert.False(MediaService.ShouldSendSecondPrevious(keyA, keyA, TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(0.1)));
+        Assert.True(MediaService.ShouldSendSecondPrevious(keyA, keyA, TimeSpan.FromSeconds(3.2), TimeSpan.FromSeconds(0.4)));
+        Assert.False(MediaService.ShouldSendSecondPrevious(keyA, keyB, TimeSpan.FromSeconds(3.2), TimeSpan.FromSeconds(0.2)));
+        Assert.False(MediaService.ShouldSendSecondPrevious(keyA, keyA, TimeSpan.FromSeconds(5.5), TimeSpan.FromSeconds(0.1)));
     }
 
     [Fact]

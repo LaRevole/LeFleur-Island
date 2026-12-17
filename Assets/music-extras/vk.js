@@ -474,8 +474,12 @@
                     if (!player) return;
                     var prevKey = lastKey;
                     var pos = positionNow();
+                    if (pos >= 5.0) {
+                        var el = audioEl();
+                        if (el) { el.currentTime = 0; needTimeline = true; return; }
+                    }
                     player.playPrev();
-                    if (pos > 2.5) {
+                    if (pos >= 1.5) {
                         setTimeout(function () {
                             try {
                                 if (player && lastKey === prevKey && positionNow() < 2.5) player.playPrev();

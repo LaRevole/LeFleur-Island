@@ -461,12 +461,25 @@
     function readTrackUrl(site) {
         try {
             if (site === 'yandex') {
-                var bar = document.querySelector('[class*="PlayerBar" i]') || document;
-                var links = bar.querySelectorAll('a[href*="/track/"]');
-                for (var i = 0; i < links.length; i++) {
-                    var href = links[i].getAttribute('href') || '';
-                    var m = href.match(/\/(?:album\/\d+\/)?track\/\d+/);
-                    if (m) return 'https://' + location.hostname + m[0];
+                var containers = document.querySelectorAll('[class*="PlayerBar" i], footer, [class*="Bar_root" i]');
+                for (var c = 0; c < containers.length; c++) {
+                    var links = containers[c].querySelectorAll('a[href*="/track/"]');
+                    for (var i = 0; i < links.length; i++) {
+                        var href = links[i].getAttribute('href') || '';
+                        var m = href.match(/\/(?:album\/\d+\/)?track\/\d+/);
+                        if (m) return 'https://' + location.hostname + m[0];
+                    }
+                }
+                // Modern Yandex Music uses hashed CSS-module classes: check bottom-bar links near viewport bottom.
+                var allLinks = document.querySelectorAll('a[href*="/track/"]');
+                var h = window.innerHeight || 0;
+                for (var j = 0; j < allLinks.length; j++) {
+                    var r = allLinks[j].getBoundingClientRect ? allLinks[j].getBoundingClientRect() : null;
+                    if (r && h > 200 && r.top >= h - 180 && r.height > 0) {
+                        var href2 = allLinks[j].getAttribute('href') || '';
+                        var m2 = href2.match(/\/(?:album\/\d+\/)?track\/\d+/);
+                        if (m2) return 'https://' + location.hostname + m2[0];
+                    }
                 }
                 var cur = location.pathname.match(/^\/(?:album\/\d+\/)?track\/\d+/);
                 if (cur) return 'https://' + location.hostname + cur[0];
@@ -497,7 +510,9 @@
                     '[class*="PageHeader" i] button[aria-label*="Play" i]',
                     'main button[data-test-id="PLAY_BUTTON"]',
                     'main button[class*="PlayButton" i]',
-                    'main button[aria-label*="Слушать" i]'
+                    'main button[aria-label*="Слушать" i]',
+                    'main button[aria-label*="Воспроизвести" i]',
+                    'button[aria-label*="Слушать" i]'
                 ];
                 for (var i = 0; i < pageSelectors.length; i++) {
                     var btn = document.querySelector(pageSelectors[i]);
@@ -505,6 +520,16 @@
                         var lbl = labelOf(btn);
                         if (lbl.indexOf('пауз') >= 0 || lbl.indexOf('pause') >= 0) return true;
                         if (clickEl(btn)) return true;
+                    }
+                }
+                var mainBtns = document.querySelectorAll('main button, [role="main"] button');
+                for (var m = 0; m < mainBtns.length; m++) {
+                    var mb = mainBtns[m];
+                    if (!mb || isDisabled(mb) || isDislikeElement(mb)) continue;
+                    var t = ((mb.textContent || '') + ' ' + labelOf(mb)).toLowerCase();
+                    if (t.indexOf('слушать') >= 0 || t.indexOf('воспроизвести') >= 0 || t === 'play') {
+                        if (t.indexOf('пауз') >= 0 || t.indexOf('pause') >= 0) return true;
+                        if (clickEl(mb)) return true;
                     }
                 }
             }

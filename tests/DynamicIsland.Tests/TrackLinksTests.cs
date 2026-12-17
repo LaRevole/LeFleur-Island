@@ -35,8 +35,8 @@ public class TrackLinksTests
     {
         Assert.True(TrackLinks.CanFind("YouTube Music"));
         Assert.True(TrackLinks.CanFind("Deezer"));
+        Assert.True(TrackLinks.CanFind("Яндекс Музыка"));
         Assert.False(TrackLinks.CanFind("Spotify"));
-        Assert.False(TrackLinks.CanFind("Яндекс Музыка"));
         Assert.False(TrackLinks.CanFind(null));
     }
 }

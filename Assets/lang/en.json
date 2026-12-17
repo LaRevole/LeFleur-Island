@@ -1611,5 +1611,5 @@
   "{0} · играет": "{0} · playing",
   "Открыть плеер": "Open the player",
   "Окно плеера не найдено": "The player's window wasn't found",
-  "Показывать данные (погода, батарея) при караоке": "Show data (weather, battery) during karaoke"
+  "Показывать данные (время, погода, батарея) при караоке": "Show data (time, weather, battery) during karaoke"
 }

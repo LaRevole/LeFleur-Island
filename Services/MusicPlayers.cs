@@ -133,11 +133,48 @@ public static class MusicPlayers
         }
     }
 
+    public readonly record struct AimpPlaylistMatch(
+        string PlaylistPath,
+        string PlaylistId,
+        string PlaylistName,
+        int TargetIndex,
+        int CurrentIndex)
+    {
+        public string PlaylistKey => !string.IsNullOrWhiteSpace(PlaylistId) ? PlaylistId : PlaylistName;
+    }
+
+    /// <summary>Sends a command-line switch such as <c>/PREV</c> to the running AIMP instance.</summary>
+    public static bool SendAimpCliCommand(string arguments)
+    {
+        var exe = FindAimpExecutable();
+        if (exe == null) return false;
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, arguments)
+            {
+                UseShellExecute = false,
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"aimp cli ({arguments}): " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Plays an existing track inside an AIMP playlist by playlist UUID/name and 0-based index without duplicating it.</summary>
+    public static bool PlayInAimpPlaylist(string playlistIdOrName, int trackIndex)
+    {
+        if (string.IsNullOrWhiteSpace(playlistIdOrName) || trackIndex < 0) return false;
+        return SendAimpCliCommand($"/PLAY=\"{playlistIdOrName}\";{trackIndex}");
+    }
+
     /// <summary>
-    /// Reads all track paths inside AIMP playlist files (<c>*.aimppl4</c>), returning the playlist path and
+    /// Reads all track paths inside AIMP playlist files (<c>*.aimppl4</c>), returning the playlist metadata and
     /// 0-based index where <paramref name="targetPath"/> lives (plus <paramref name="currentPath"/>'s index if in the same playlist).
     /// </summary>
-    public static (string PlaylistPath, int TargetIndex, int CurrentIndex)? FindTrackInAimpPlaylists(
+    public static AimpPlaylistMatch? FindTrackInAimpPlaylists(
         string targetPath, string? currentPath = null, string? aimpPlaylistsDir = null)
     {
         if (string.IsNullOrWhiteSpace(targetPath)) return null;
@@ -145,42 +182,53 @@ public static class MusicPlayers
         if (!Directory.Exists(plsDir)) return null;
         try
         {
+            AimpPlaylistMatch? fallback = null;
             foreach (var pls in Directory.EnumerateFiles(plsDir, "*.aimppl4"))
             {
-                var entries = ReadAimpPlaylistEntries(pls);
+                var (id, name, entries) = ReadAimpPlaylist(pls);
                 int targetIdx = entries.FindIndex(p => AimpRemote.SamePath(p, targetPath));
                 if (targetIdx < 0) continue;
                 int curIdx = !string.IsNullOrWhiteSpace(currentPath)
                     ? entries.FindIndex(p => AimpRemote.SamePath(p, currentPath))
                     : -1;
-                // Prefer the playlist that also holds the currently playing track
+                var match = new AimpPlaylistMatch(pls, id, name, targetIdx, curIdx);
                 if (curIdx >= 0 || string.IsNullOrWhiteSpace(currentPath))
-                    return (pls, targetIdx, curIdx);
+                    return match;
+                fallback ??= match;
             }
-            // Second pass if currentPath wasn't in the same playlist: still report which playlist has the track
-            foreach (var pls in Directory.EnumerateFiles(plsDir, "*.aimppl4"))
-            {
-                var entries = ReadAimpPlaylistEntries(pls);
-                int targetIdx = entries.FindIndex(p => AimpRemote.SamePath(p, targetPath));
-                if (targetIdx >= 0) return (pls, targetIdx, -1);
-            }
+            return fallback;
         }
         catch { /* unreadable playlist */ }
         return null;
     }
 
-    private static List<string> ReadAimpPlaylistEntries(string playlistFile)
+    private static (string Id, string Name, List<string> Entries) ReadAimpPlaylist(string playlistFile)
     {
+        string id = "", name = Path.GetFileNameWithoutExtension(playlistFile);
         var list = new List<string>();
+        bool inContent = false;
         foreach (var rawLine in File.ReadLines(playlistFile, System.Text.Encoding.Unicode))
         {
+            if (!inContent)
+            {
+                if (rawLine.Equals("#-----CONTENT-----#", StringComparison.OrdinalIgnoreCase))
+                {
+                    inContent = true;
+                    continue;
+                }
+                if (rawLine.StartsWith("ID=", StringComparison.OrdinalIgnoreCase))
+                    id = rawLine[3..].Trim().Trim('{', '}');
+                else if (rawLine.StartsWith("Name=", StringComparison.OrdinalIgnoreCase))
+                    name = rawLine[5..].Trim();
+                continue;
+            }
             if (rawLine.Length < 4 || (rawLine[1] != ':' && !rawLine.StartsWith(@"\\", StringComparison.Ordinal))) continue;
             int bar = rawLine.IndexOf('|');
             var p = (bar > 0 ? rawLine[..bar] : rawLine).Trim();
             if (Types.Contains(Path.GetExtension(p).ToLowerInvariant()))
                 list.Add(p);
         }
-        return list;
+        return (id, name, list);
     }
 
     /// <summary>

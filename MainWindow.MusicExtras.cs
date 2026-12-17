@@ -252,6 +252,10 @@ public partial class MainWindow
                     _settings.LikedLinks[key] = direct;
                     _settings.LikedHere.Add(key);
                 }
+                else if (TrackLinks.CanFind(sourceName))
+                {
+                    _ = FindLikedLinkAsync(key, sourceName!, $"{m.Artist} {m.Title}");
+                }
             }
             else if (string.IsNullOrWhiteSpace(m.FilePath) && TrackLinks.CanFind(sourceName))
             {
@@ -357,7 +361,7 @@ public partial class MainWindow
             {
                 if (openInLfi)
                 {
-                    OpenFavoriteInInternalPlayer(internalSite!, text, savedLink);
+                    await OpenFavoriteInInternalPlayerAsync(internalSite!, text, savedLink);
                     return;
                 }
                 if (hasFile)
@@ -420,7 +424,7 @@ public partial class MainWindow
         catch (Exception ex) { Log.Write("lyrics: copy: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
-    private void OpenFavoriteInInternalPlayer(MusicPlayers.Player site, string trackText, string? directUrl = null)
+    private async Task OpenFavoriteInInternalPlayerAsync(MusicPlayers.Player site, string trackText, string? directUrl = null)
     {
         LikedPanel.Visibility = Visibility.Collapsed;
         LyricsPanel.Opacity = LyricsEmpty.Opacity = 1;
@@ -433,8 +437,23 @@ public partial class MainWindow
         var sep = trackText.IndexOf(" — ", StringComparison.Ordinal);
         _pendingAutoPlayArtist = sep >= 0 ? trackText[..sep].Trim() : "";
         _pendingAutoPlayTitle = sep >= 0 ? trackText[(sep + 3)..].Trim() : trackText.Trim();
-        _pendingAutoPlayUntil = Environment.TickCount64 + 12_000;
+        _pendingAutoPlayUntil = Environment.TickCount64 + 14_000;
         var query = trackText.Replace(" — ", " ");
+        if ((string.IsNullOrWhiteSpace(directUrl) || !SafeShell.IsWebUrl(directUrl, out _)) && TrackLinks.CanFind(site.Name))
+        {
+            ShowToast("\uE721", L.T("Ищу трек…"), trackText);
+            var resolved = await TrackLinks.FindAsync(site.Name, query);
+            if (!string.IsNullOrWhiteSpace(resolved))
+            {
+                directUrl = resolved;
+                if (_settings.LikedTracks.Contains(trackText))
+                {
+                    _settings.LikedLinks[trackText] = resolved;
+                    _settings.LikedHere.Add(trackText);
+                    _settings.SaveSoon();
+                }
+            }
+        }
         var url = !string.IsNullOrWhiteSpace(directUrl) && SafeShell.IsWebUrl(directUrl, out _)
             ? directUrl
             : MusicPlayers.AddressFor(site, query);

@@ -4941,6 +4941,7 @@ public partial class MainWindow : Window
         UiStep("tick");
         var now = _demoClock ?? DateTime.Now.ToString(ClockFormat, System.Globalization.CultureInfo.InvariantCulture);
         if (ExpandedTime.Text != now) ExpandedTime.Text = now;
+        if (KaraokeTime.Text != now) KaraokeTime.Text = now;
         if (_recording.IsRecording)
         {
             var t = DateTime.Now - _recording.StartedAt;

@@ -423,7 +423,18 @@ public partial class MainWindow
 
     private void PlayPause_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); _ = _media.TogglePlayPause(); }
     private void Next_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); } _ = _media.Next(); }
-    private void Prev_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); } _ = _media.Previous(); }
+    private void Prev_Click(object sender, RoutedEventArgs e)
+    {
+        ResumeEmbeddedMusicIfNeeded();
+        if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); }
+        if (EffectiveMediaTimeline(_lastMedia) is { Position: var pos } && MediaService.ShouldRestartOnPrevious(pos))
+        {
+            _lyricsClock.Seeked(TimeSpan.Zero, System.Diagnostics.Stopwatch.GetTimestamp());
+            _ = SeekMediaAsync(TimeSpan.Zero);
+            return;
+        }
+        _ = _media.Previous();
+    }
 
     private void HomeMusic_Click(object sender, MouseButtonEventArgs e)
     {

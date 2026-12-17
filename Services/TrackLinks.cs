@@ -25,7 +25,7 @@ public static class TrackLinks
     }
 
     /// <summary>Services whose track pages can be found here.</summary>
-    public static bool CanFind(string? service) => service is "YouTube Music" or "YouTube" or "Deezer" or "Apple Music";
+    public static bool CanFind(string? service) => service is "YouTube Music" or "YouTube" or "Deezer" or "Apple Music" or "Яндекс Музыка";
 
     /// <summary>The track's page in that service ("Artist Title" looked up), or null.</summary>
     public static async Task<string?> FindAsync(string service, string query)
@@ -54,10 +54,71 @@ public static class TrackLinks
                     return doc.RootElement.TryGetProperty("results", out var r) && r.ValueKind == JsonValueKind.Array && r.GetArrayLength() > 0
                            && r[0].TryGetProperty("trackViewUrl", out var link) && link.GetString() is { } u && u.StartsWith("https://", StringComparison.Ordinal) ? u : null;
                 }
+                case "Яндекс Музыка":
+                {
+                    var json = await Http.GetStringAsync("https://api.music.yandex.net/search?text=" + Uri.EscapeDataString(query) + "&type=track&page=0");
+                    return FirstYandexTrackUrl(json, query);
+                }
             }
         }
         catch (Exception e) { Log.Write($"liked: find in {service}: {e.GetType().Name}: {e.Message}"); }
         return null;
+    }
+
+    /// <summary>Parses the best matching Yandex Music track URL from <c>api.music.yandex.net/search</c> JSON.</summary>
+    public static string? FirstYandexTrackUrl(string json, string query = "")
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("result", out var res)
+                || !res.TryGetProperty("tracks", out var tracks)
+                || !tracks.TryGetProperty("results", out var list)
+                || list.ValueKind != JsonValueKind.Array
+                || list.GetArrayLength() == 0)
+                return null;
+
+            var qTokens = Regex.Split(query.ToLowerInvariant().Replace('ё', 'е'), @"[^a-zа-я0-9]+")
+                .Where(t => t.Length >= 2)
+                .ToArray();
+
+            string? bestUrl = null;
+            int bestScore = -1;
+            foreach (var item in list.EnumerateArray().Take(8))
+            {
+                if (!item.TryGetProperty("id", out var idEl)) continue;
+                var trackId = idEl.ValueKind == JsonValueKind.Number ? idEl.GetRawText() : idEl.GetString();
+                if (string.IsNullOrWhiteSpace(trackId)) continue;
+
+                string? albumId = null;
+                if (item.TryGetProperty("albums", out var albums) && albums.ValueKind == JsonValueKind.Array && albums.GetArrayLength() > 0
+                    && albums[0].TryGetProperty("id", out var albEl))
+                {
+                    albumId = albEl.ValueKind == JsonValueKind.Number ? albEl.GetRawText() : albEl.GetString();
+                }
+
+                string url = !string.IsNullOrWhiteSpace(albumId)
+                    ? $"https://music.yandex.ru/album/{albumId}/track/{trackId}"
+                    : $"https://music.yandex.ru/track/{trackId}";
+
+                if (qTokens.Length == 0) return url;
+
+                var title = item.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? "" : "";
+                var artists = item.TryGetProperty("artists", out var aEl) && aEl.ValueKind == JsonValueKind.Array
+                    ? string.Join(" ", aEl.EnumerateArray().Select(a => a.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : ""))
+                    : "";
+                var hay = $"{artists} {title}".ToLowerInvariant().Replace('ё', 'е');
+                int score = qTokens.Count(tok => hay.Contains(tok, StringComparison.Ordinal));
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestUrl = url;
+                }
+            }
+            return bestUrl;
+        }
+        catch { return null; }
     }
 
     /// <summary>The first video among a YouTube search page's results (not an advert), or null.</summary>

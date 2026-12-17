@@ -575,15 +575,51 @@ public sealed class AimpRemote : IDisposable
         });
     }
 
-    public async Task PreviousAsync()
+    public TimeSpan ReadLivePosition()
+    {
+        IntPtr aimp;
+        lock (_lock) aimp = _aimpHwnd;
+        if (aimp == IntPtr.Zero) return _current?.Position ?? TimeSpan.Zero;
+        int ms = GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_POSITION);
+        return TimeSpan.FromMilliseconds(Math.Max(0, ms));
+    }
+
+    public async Task PreviousAsync(string? expectedCurrentKey = null)
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
         await Task.Run(async () =>
         {
+            var before = ReadRemoteFileInfo();
+            string beforeKey = expectedCurrentKey ?? (before != null ? TrackKeyOf(before) : "");
+
             SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
-            await Task.Delay(160);
+            await Task.Delay(170);
+            var after = ReadRemoteFileInfo();
+            if (beforeKey.Length > 0 && after != null && TrackKeyOf(after) == beforeKey)
+            {
+                // AIMP may have only jumped to 0:00 (e.g. its built-in restart threshold); send PREV again.
+                SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
+                await Task.Delay(170);
+                after = ReadRemoteFileInfo();
+                if (after != null && TrackKeyOf(after) == beforeKey)
+                {
+                    MusicPlayers.SendAimpCliCommand("/PREV");
+                    await Task.Delay(180);
+                    after = ReadRemoteFileInfo();
+                    // If AIMP shuffle back-history is empty, step to the previous entry in the saved playlist.
+                    if (after != null && TrackKeyOf(after) == beforeKey && !string.IsNullOrWhiteSpace(after.FileName))
+                    {
+                        var match = MusicPlayers.FindTrackInAimpPlaylists(after.FileName, after.FileName);
+                        if (match is { TargetIndex: > 0 } m && !string.IsNullOrEmpty(m.PlaylistKey))
+                        {
+                            MusicPlayers.PlayInAimpPlaylist(m.PlaylistKey, m.TargetIndex - 1);
+                            await Task.Delay(180);
+                        }
+                    }
+                }
+            }
             RefreshAll(requestArt: true);
         });
     }
