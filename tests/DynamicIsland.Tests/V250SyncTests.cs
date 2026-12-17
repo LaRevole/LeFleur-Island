@@ -213,4 +213,13 @@ public class V250SyncTests : IDisposable
         var s = new Settings();
         Assert.True(s.MusicPlayerWave);
     }
+
+    [Fact]
+    public void CustomThemes_RegisterScenesAndWidgetThemesForLeFleurAndLaRCorp()
+    {
+        Assert.Contains("lefleur", DynamicIsland.Views.SeasonView.Kinds);
+        Assert.Contains("larcorp", DynamicIsland.Views.SeasonView.Kinds);
+        Assert.Equal("lefleur", DynamicIsland.Views.WidgetThemes.Get("lefleur").Id);
+        Assert.Equal("larcorp", DynamicIsland.Views.WidgetThemes.Get("larcorp").Id);
+    }
 }

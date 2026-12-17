@@ -12,7 +12,7 @@ namespace DynamicIsland.Views;
 /// </summary>
 public sealed class SeasonView : FrameworkElement
 {
-    public static readonly string[] Kinds = ["liquid", "spring", "summer", "autumn", "winter"];
+    public static readonly string[] Kinds = ["liquid", "spring", "summer", "autumn", "winter", "lefleur", "larcorp"];
 
     private string _kind = "";
     public string Kind
@@ -45,7 +45,7 @@ public sealed class SeasonView : FrameworkElement
     {
         _bits.Clear();
         _t = 0;
-        int n = _kind switch { "winter" => 46, "spring" => 18, "autumn" => 16, _ => 0 };
+        int n = _kind switch { "winter" => 46, "spring" => 18, "autumn" => 16, "lefleur" => 16, "larcorp" => 20, _ => 0 };
         for (int i = 0; i < n; i++) _bits.Add(NewBit(true));
     }
 
@@ -55,7 +55,9 @@ public sealed class SeasonView : FrameworkElement
         var b = new Bit
         {
             X = _rnd.NextDouble(),
-            Y = anywhere ? _rnd.NextDouble() * h : -8 - _rnd.NextDouble() * 20,
+            Y = anywhere
+                ? _rnd.NextDouble() * h
+                : (_kind == "larcorp" ? h + 6 + _rnd.NextDouble() * 14 : -8 - _rnd.NextDouble() * 20),
             Phase = _rnd.NextDouble() * 6.28,
             Angle = _rnd.NextDouble() * 360,
             Spin = (_rnd.NextDouble() - 0.5) * 160,
@@ -77,6 +79,16 @@ public sealed class SeasonView : FrameworkElement
                 b.Size = 6.5 + _rnd.NextDouble() * 4;
                 b.Vy = 10 + _rnd.NextDouble() * 10;
                 b.Vx = -4 + _rnd.NextDouble() * 8;
+                break;
+            case "lefleur":
+                b.Size = 2.4 + _rnd.NextDouble() * 2.3;
+                b.Vy = 8 + _rnd.NextDouble() * 8;
+                b.Vx = 4 + _rnd.NextDouble() * 8;
+                break;
+            case "larcorp":
+                b.Size = 1.0 + _rnd.NextDouble() * 2.0;
+                b.Vy = -(8 + _rnd.NextDouble() * 12);             // glowing embers & motes drift upward
+                b.Vx = -3 + _rnd.NextDouble() * 6;
                 break;
         }
         return b;
@@ -106,7 +118,7 @@ public sealed class SeasonView : FrameworkElement
             b.Y += b.Vy * dt * (_kind == "autumn" ? 0.75 + 0.35 * Math.Abs(sway) : 1);
             b.Angle += b.Spin * dt * (0.6 + 0.4 * sway);
             if (_kind == "autumn" && !Compact && b.Y > floor - 3 && _rnd.NextDouble() < 0.5) { b.Y = floor - 2 - _rnd.NextDouble() * 3; b.Resting = true; b.Phase = 0; continue; }
-            if (b.Y > h + 8 || b.X < -0.06 || b.X > 1.06) _bits[i] = NewBit(false);
+            if (b.Y > h + 16 || b.Y < -18 || b.X < -0.06 || b.X > 1.06) _bits[i] = NewBit(false);
         }
 
         InvalidateVisual();
@@ -121,7 +133,7 @@ public sealed class SeasonView : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight;
         if (w < 2 || h < 2 || _kind.Length == 0) return;
-        if (_bits.Count == 0 && _kind is "winter" or "spring" or "autumn") Reset();
+        if (_bits.Count == 0 && _kind is "winter" or "spring" or "autumn" or "lefleur" or "larcorp") Reset();
         switch (_kind)
         {
             case "spring": DrawSpring(dc, w, h); break;
@@ -129,6 +141,8 @@ public sealed class SeasonView : FrameworkElement
             case "autumn": DrawAutumn(dc, w, h); break;
             case "winter": DrawWinter(dc, w, h); break;
             case "liquid": DrawLiquid(dc, w, h); break;
+            case "lefleur": DrawLeFleur(dc, w, h); break;
+            case "larcorp": DrawLaRCorp(dc, w, h); break;
         }
     }
 
@@ -477,5 +491,284 @@ public sealed class SeasonView : FrameworkElement
         dc.DrawRoundedRectangle(null, new Pen(top, 1.4), new Rect(0.8, 0.8, w - 1.6, h - 1.6), radius - 0.8, radius - 0.8);
         // a soft sheen on the upper part of the glass
         dc.DrawRoundedRectangle(sheen, null, new Rect(0, 0, w, Math.Min(h, Compact ? h : 60)), radius, radius);
+    }
+
+    // ---- shared: 4-petal geometric diamond star (matches BrandArt signature motif)
+
+    private static Geometry StarPetal(double rx, double ry)
+    {
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(new Point(0, -ry), true, true);
+            c.QuadraticBezierTo(new Point(rx * 0.52, -ry * 0.52), new Point(rx, 0), true, true);
+            c.QuadraticBezierTo(new Point(rx * 0.52, ry * 0.52), new Point(0, ry), true, true);
+            c.QuadraticBezierTo(new Point(-rx * 0.52, ry * 0.52), new Point(-rx, 0), true, true);
+            c.QuadraticBezierTo(new Point(-rx * 0.52, -ry * 0.52), new Point(0, -ry), true, true);
+        }
+        g.Freeze();
+        return g;
+    }
+
+    // ---- LeFleur Light: pearlescent floral blush, botanical silk flourish & 4-petal couture star-flowers
+
+    private static readonly Brush[] LeFleurPetals =
+    [
+        Gradient(C(0xFF, 0xFA, 0xFC), C(0xFF, 0x9E, 0xC6)),
+        Gradient(C(0xFF, 0xF0, 0xF7), C(0xE0, 0x3E, 0x7B)),
+        Gradient(C(0xF6, 0xEC, 0xFF), C(0xD8, 0xB4, 0xFE)),
+    ];
+    private static readonly Pen LeFleurStem = P(B(0x90, 0x8F, 0x3A, 0x5C), 1.4);
+    private static readonly Pen LeFleurThin = P(B(0x70, 0xE0, 0x3E, 0x7B), 0.9);
+    private static readonly SolidColorBrush LeFleurGold = B(0xCC, 0xF5, 0xC2, 0x6B);
+    private static readonly SolidColorBrush LeFleurCore = B(0xD8, 0xE0, 0x3E, 0x7B);
+
+    private static void DrawFourPetalFlower(DrawingContext dc, Point at, double r, double deg, Brush fill, Brush? centerBrush = null, Pen? rim = null)
+    {
+        dc.PushTransform(new TranslateTransform(at.X, at.Y));
+        dc.PushTransform(new RotateTransform(deg));
+        dc.DrawGeometry(fill, rim, StarPetal(r, r));
+        dc.DrawEllipse(centerBrush ?? LeFleurCore, null, new Point(0, 0), r * 0.22, r * 0.22);
+        dc.Pop(); dc.Pop();
+    }
+
+    private void DrawLeFleur(DrawingContext dc, double w, double h)
+    {
+        // pearlescent floral gradients: rose blush upper-left + soft lavender glow lower-right
+        dc.DrawEllipse(Glow(C(0xFF, 0x9E, 0xC8), Compact ? (byte)0x38 : (byte)0x42), null, new Point(w * 0.14, h * 0.08), w * 0.45, h * (Compact ? 1.25 : 0.6));
+        dc.DrawEllipse(Glow(C(0xD8, 0xB4, 0xFE), Compact ? (byte)0x30 : (byte)0x3E), null, new Point(w * 0.88, h * 0.94), w * 0.42, h * (Compact ? 1.15 : 0.55));
+        dc.DrawEllipse(Glow(C(0xFF, 0xF8, 0xFB), Compact ? (byte)0x2A : (byte)0x36), null, new Point(w * 0.5, 0), w * 0.55, h * (Compact ? 0.9 : 0.36));
+
+        // top silk pearl sheen
+        var pearlSheen = new LinearGradientBrush(Color.FromArgb(Compact ? (byte)0x38 : (byte)0x46, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90);
+        if (Outline != null)
+            dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(0x52, 0xFF, 0xF5, 0xFA)), 1.4), Outline);
+        dc.DrawRectangle(pearlSheen, null, new Rect(0, 0, w, Math.Min(h * 0.45, 42)));
+
+        if (!Compact)
+        {
+            // top-right botanical flourish & LeFleur 4-petal flowers
+            double s = Math.Clamp(h / 360.0, 0.52, 0.85);
+            dc.PushOpacity(0.86);
+            dc.PushTransform(new TranslateTransform(w, 0));
+            dc.PushTransform(new RotateTransform(Math.Sin(_t * 0.65) * 1.4));
+            dc.PushTransform(new ScaleTransform(s, s));
+
+            var branch = new StreamGeometry();
+            using (var c = branch.Open())
+            {
+                c.BeginFigure(new Point(4, -2), false, false);
+                c.BezierTo(new Point(-26, 12), new Point(-62, 6), new Point(-106, 28), true, true);
+                c.BeginFigure(new Point(-42, 10), false, false);
+                c.BezierTo(new Point(-54, 24), new Point(-64, 34), new Point(-78, 44), true, true);
+                c.BeginFigure(new Point(-78, 14), false, false);
+                c.BezierTo(new Point(-92, 4), new Point(-110, 4), new Point(-124, 10), true, true);
+            }
+            branch.Freeze();
+            dc.DrawGeometry(null, LeFleurStem, branch);
+
+            // small sage leaves along the stem
+            foreach (var (lx, ly, la) in new[] { (-28.0, 12.0, -35.0), (-58, 16, 40), (-92, 10, -25) })
+            {
+                dc.PushTransform(new TranslateTransform(lx, ly));
+                dc.PushTransform(new RotateTransform(la));
+                dc.DrawEllipse(B(0x55, 0x9C, 0xD4, 0xA8), null, new Point(0, 0), 7.5, 2.8);
+                dc.Pop(); dc.Pop();
+            }
+
+            // blossoms + signature LeFleur 4-petal star emblems
+            DrawFourPetalFlower(dc, new Point(-18, 12), 10, 12 + Math.Sin(_t * 0.8) * 3, LeFleurPetals[0], LeFleurGold, LeFleurThin);
+            DrawFourPetalFlower(dc, new Point(-56, 12), 8.5, 38 - Math.Sin(_t * 0.7) * 3, LeFleurPetals[2], LeFleurCore, LeFleurThin);
+            DrawFourPetalFlower(dc, new Point(-106, 28), 11, 20 + Math.Sin(_t * 0.9) * 3, LeFleurPetals[1], LeFleurGold);
+            DrawFourPetalFlower(dc, new Point(-78, 44), 7.5, 45, LeFleurPetals[0], LeFleurCore);
+            DrawFourPetalFlower(dc, new Point(-124, 10), 6.5, 18, LeFleurPetals[2], LeFleurGold);
+
+            dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop();
+
+            // subtle bottom-left geometric LeFleur emblem + curving stem accent
+            dc.PushOpacity(0.55);
+            var bl = new StreamGeometry();
+            using (var c = bl.Open())
+            {
+                c.BeginFigure(new Point(-2, h + 2), false, false);
+                c.BezierTo(new Point(14, h - 18), new Point(32, h - 14), new Point(54, h - 26), true, true);
+            }
+            bl.Freeze();
+            dc.DrawGeometry(null, LeFleurThin, bl);
+            DrawFourPetalFlower(dc, new Point(22, h - 17), 7.5 * s, 15, LeFleurPetals[0], LeFleurGold, LeFleurThin);
+            DrawFourPetalFlower(dc, new Point(54, h - 26), 6.0 * s, 40, LeFleurPetals[1], LeFleurGold);
+            dc.Pop();
+
+            // delicate large watermark star-petal in lower-right corner
+            dc.PushOpacity(0.22);
+            DrawFourPetalFlower(dc, new Point(w - 28, h - 26), 22, _t * 6, B(0x80, 0xFF, 0xFA, 0xFC), B(0x90, 0xE0, 0x3E, 0x7B),
+                P(B(0xAA, 0xE0, 0x3E, 0x7B), 0.9));
+            dc.Pop();
+        }
+        else
+        {
+            // compact pill: keep center completely clear; tiny pearl star glint on edge cap
+            DrawFourPetalFlower(dc, new Point(w - 13, h * 0.5), 4.8, _t * 14, B(0x88, 0xFF, 0xF5, 0xFA), B(0xB0, 0xE0, 0x3E, 0x7B));
+        }
+
+        // drifting silk petals & tiny champagne sparkles
+        int idx = 0;
+        foreach (var b in _bits)
+        {
+            double px = b.X * w, py = b.Y;
+            if (idx++ % 4 == 0)
+            {
+                double tw = 0.4 + 0.6 * Math.Abs(Math.Sin(_t * 2.2 + b.Phase));
+                dc.PushOpacity(0.55 * tw);
+                DrawFourPetalFlower(dc, new Point(px, py), b.Size * 0.72, b.Angle * 0.25, LeFleurGold, B(0xFF, 0xFF, 0xFF, 0xFF));
+                dc.Pop();
+            }
+            else
+            {
+                double flip = Math.Cos(b.Angle * Math.PI / 180);
+                dc.PushOpacity(Compact ? 0.55 : 0.78);
+                dc.PushTransform(new TranslateTransform(px, py));
+                dc.PushTransform(new RotateTransform(b.Phase * 45 + b.Angle * 0.3));
+                dc.PushTransform(new ScaleTransform(Math.Max(0.2, Math.Abs(flip)), 1));
+                dc.DrawEllipse(LeFleurPetals[(int)(b.Hue * 3) % 3], null, new Point(0, 0), b.Size * 0.58, b.Size);
+                dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop();
+            }
+        }
+    }
+
+    // ---- LaRCorp Dark: crimson-obsidian core, biometric turquoise HUD brackets & rotating prism
+
+    private static readonly SolidColorBrush LaRCyan = B(0xFF, 0x14, 0xD4, 0xC4);
+    private static readonly SolidColorBrush LaRCyanSoft = B(0x66, 0x2D, 0xD4, 0xBF);
+    private static readonly SolidColorBrush LaRCrimson = B(0xFF, 0xC8, 0x1E, 0x3A);
+    private static readonly Pen LaRCyanPen = P(B(0x78, 0x14, 0xD4, 0xC4), 1.0);
+    private static readonly Pen LaRCrimsonPen = P(B(0x68, 0xC8, 0x1E, 0x3A), 1.0);
+    private static readonly Pen LaRGridPen = P(B(0x28, 0x14, 0xD4, 0xC4), 0.7);
+
+    private void DrawLaRCorp(DrawingContext dc, double w, double h)
+    {
+        // deep burgundy glow bottom-left + electric turquoise glow upper-right
+        dc.DrawEllipse(Glow(C(0xC8, 0x1E, 0x3A), Compact ? (byte)0x38 : (byte)0x42), null, new Point(w * 0.10, h * 0.96), w * 0.48, h * (Compact ? 1.3 : 0.65));
+        dc.DrawEllipse(Glow(C(0x14, 0xD4, 0xC4), Compact ? (byte)0x2A : (byte)0x32), null, new Point(w * 0.90, h * 0.08), w * 0.42, h * (Compact ? 1.15 : 0.52));
+
+        // top cyan razor sheen & subtle outline rim
+        var topBevel = new LinearGradientBrush(Color.FromArgb(Compact ? (byte)0x3A : (byte)0x48, 0x14, 0xD4, 0xC4), Color.FromArgb(0, 0x14, 0xD4, 0xC4), 0);
+        if (Outline != null)
+            dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(0x42, 0x14, 0xD4, 0xC4)), 1.2), Outline);
+        dc.DrawRectangle(topBevel, null, new Rect(0, 0, w, 1.5));
+
+        double pulse = 0.5 + 0.5 * Math.Sin(_t * 2.4);
+
+        if (!Compact)
+        {
+            // top-left precision circuit trace & chamfered HUD bracket
+            var tl = new StreamGeometry();
+            using (var c = tl.Open())
+            {
+                c.BeginFigure(new Point(12, 26), false, false);
+                c.LineTo(new Point(12, 16), true, true);
+                c.LineTo(new Point(18, 10), true, true);
+                c.LineTo(new Point(46, 10), true, true);
+                c.BeginFigure(new Point(22, 16), false, false);
+                c.LineTo(new Point(36, 16), true, true);
+                c.LineTo(new Point(42, 22), true, true);
+            }
+            tl.Freeze();
+            dc.DrawGeometry(null, LaRCyanPen, tl);
+            dc.DrawEllipse(B((byte)(0x70 + 0x70 * pulse), 0x14, 0xD4, 0xC4), null, new Point(46, 10), 1.6, 1.6);
+
+            // subtle diagonal crimson lattice in upper-right corner
+            var grid = new StreamGeometry();
+            using (var c = grid.Open())
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    double off = 14 + i * 11;
+                    c.BeginFigure(new Point(w - off, 0), false, false);
+                    c.LineTo(new Point(w, off), true, true);
+                }
+            }
+            grid.Freeze();
+            dc.DrawGeometry(null, LaRGridPen, grid);
+
+            // bottom-left crimson HUD underline
+            var bl = new StreamGeometry();
+            using (var c = bl.Open())
+            {
+                c.BeginFigure(new Point(12, h - 20), false, false);
+                c.LineTo(new Point(12, h - 11), true, true);
+                c.LineTo(new Point(58, h - 11), true, true);
+                c.LineTo(new Point(64, h - 16), true, true);
+            }
+            bl.Freeze();
+            dc.DrawGeometry(null, LaRCrimsonPen, bl);
+            dc.DrawEllipse(B((byte)(0x60 + 0x60 * pulse), 0xC8, 0x1E, 0x3A), null, new Point(64, h - 16), 1.5, 1.5);
+
+            // lower-right LaRCorp rotating reactor emblem (matches BrandArt icon)
+            var core = new Point(w - 28, h - 26);
+            double rOuter = Math.Clamp(h * 0.08, 12, 18);
+
+            // rotating segmented turquoise outer arcs
+            dc.PushTransform(new TranslateTransform(core.X, core.Y));
+            dc.PushTransform(new RotateTransform(_t * 18));
+            for (int seg = 0; seg < 3; seg++)
+            {
+                double a0 = seg * 120 * Math.PI / 180;
+                double a1 = (seg * 120 + 70) * Math.PI / 180;
+                var arc = new StreamGeometry();
+                using (var c = arc.Open())
+                {
+                    c.BeginFigure(new Point(Math.Cos(a0) * rOuter, Math.Sin(a0) * rOuter), false, false);
+                    c.ArcTo(new Point(Math.Cos(a1) * rOuter, Math.Sin(a1) * rOuter), new Size(rOuter, rOuter), 0, false, SweepDirection.Clockwise, true, true);
+                }
+                arc.Freeze();
+                dc.DrawGeometry(null, LaRCyanPen, arc);
+            }
+            dc.Pop();
+
+            // counter-rotating crimson inner ring
+            dc.PushTransform(new RotateTransform(-_t * 24));
+            double rInner = rOuter * 0.68;
+            for (int seg = 0; seg < 2; seg++)
+            {
+                double a0 = seg * 180 * Math.PI / 180;
+                double a1 = (seg * 180 + 110) * Math.PI / 180;
+                var arc = new StreamGeometry();
+                using (var c = arc.Open())
+                {
+                    c.BeginFigure(new Point(Math.Cos(a0) * rInner, Math.Sin(a0) * rInner), false, false);
+                    c.ArcTo(new Point(Math.Cos(a1) * rInner, Math.Sin(a1) * rInner), new Size(rInner, rInner), 0, false, SweepDirection.Clockwise, true, true);
+                }
+                arc.Freeze();
+                dc.DrawGeometry(null, LaRCrimsonPen, arc);
+            }
+            dc.Pop();
+
+            // central crimson-turquoise prism diamond
+            dc.PushOpacity(0.65);
+            dc.DrawGeometry(B(0x55, 0xC8, 0x1E, 0x3A), LaRCyanPen, StarPetal(rInner * 0.72, rInner * 0.72));
+            dc.DrawEllipse(B((byte)(0xA0 + 0x55 * pulse), 0x14, 0xD4, 0xC4), null, new Point(0, 0), 2.1, 2.1);
+            dc.Pop();
+            dc.Pop();
+        }
+        else
+        {
+            // compact pill: tiny LaRCorp turquoise prism node on right edge cap
+            dc.PushOpacity(0.55 + 0.3 * pulse);
+            DrawFourPetalFlower(dc, new Point(w - 13, h * 0.5), 4.5, _t * 20, LaRCyanSoft, LaRCyan, LaRCrimsonPen);
+            dc.Pop();
+        }
+
+        // upward-drifting crimson & turquoise sparks
+        int i2 = 0;
+        foreach (var b in _bits)
+        {
+            bool cyan = (i2++ & 1) == 0;
+            var p = new Point(b.X * w, b.Y);
+            double fade = 0.45 + 0.45 * Math.Sin(_t * 2.5 + b.Phase);
+            var col = cyan ? C(0x14, 0xD4, 0xC4) : C(0xE1, 0x1D, 0x48);
+            dc.DrawEllipse(Glow(col, (byte)((Compact ? 0x60 : 0x90) * fade)), null, p, b.Size * 2.2, b.Size * 2.2);
+            dc.DrawEllipse(B((byte)(0xB0 * fade), col.R, col.G, col.B), null, p, b.Size * 0.65, b.Size * 0.65);
+        }
     }
 }

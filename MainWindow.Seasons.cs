@@ -15,6 +15,11 @@ public partial class MainWindow
     private void ApplyScene()
     {
         var kind = _settings.Scene ?? "";
+        if (kind.Length == 0 && _settings.ThemeId.StartsWith("lefleur_", StringComparison.Ordinal))
+        {
+            kind = BuiltInThemes.FirstOrDefault(t => t.Id == _settings.ThemeId)?.Scene ?? "";
+            if (kind.Length > 0) _settings.Scene = kind;
+        }
         if (Array.IndexOf(Views.SeasonView.Kinds, kind) < 0) kind = "";
         Season.Kind = kind;
         Season.Visibility = kind.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

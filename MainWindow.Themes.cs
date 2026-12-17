@@ -19,9 +19,9 @@ public partial class MainWindow
 
     private static readonly ThemePreset[] BuiltInThemes =
     [
-        // LeFleur minimalist presets: soft iridescent floral light & dark crimson-turquoise LaRCorp
-        new("lefleur_light", "LeFleur · Светлая", false, "#F3B4CE", "#E03E7B", "lefleur_bloom"),
-        new("lefleur_larcorp", "LeFleur · LaRCorp", true, "#1A080C", "#14D4C4", "larcorp"),
+        // LeFleur bespoke presets: pearlescent floral light & dark crimson-turquoise LaRCorp
+        new("lefleur_light", "LeFleur · Светлая", false, "#F3B4CE", "#E03E7B", "lefleur_bloom", "lefleur"),
+        new("lefleur_larcorp", "LeFleur · LaRCorp", true, "#1A080C", "#14D4C4", "larcorp", "larcorp"),
         // liquid glass: clear frosted glass that bends what's behind it at the edges (like iOS)
         new("liquid", "Жидкое стекло", true, "#0B0B14", "#B9A4FF", "none", "liquid"),
         // what is behind shows through as it is / through strongly frosted glass
@@ -71,7 +71,8 @@ public partial class MainWindow
         {
             Width = 46, Height = 14, CornerRadius = new CornerRadius(7), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0),
             Background = new SolidColorBrush(t.Dark ? Color.FromRgb(0, 0, 0) : Blend(island, Colors.White, 0.86)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(t.Dark ? 0.6 : 0),
+            BorderBrush = new SolidColorBrush(t.Scene == "larcorp" ? Color.FromArgb(0x70, 0x14, 0xD4, 0xC4) : t.Scene == "lefleur" ? Color.FromArgb(0x88, 0xE0, 0x3E, 0x7B) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(t.Dark || t.Scene is "lefleur" or "larcorp" ? 0.7 : 0),
             Child = new Border { Width = 5, Height = 5, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(7, 0, 0, 0) },
         };
         bool current = _settings.ThemeId == t.Id;

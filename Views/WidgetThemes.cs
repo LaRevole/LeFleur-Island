@@ -27,6 +27,8 @@ public static class WidgetThemes
     public static readonly WidgetTheme[] All =
     [
         new("liquid", L.T("Жидкое стекло"), C(0x2AFFFFFF), C(0x0CFFFFFF), true, C(0xE62A2A30), TextShadow: true),
+        new("lefleur", "LeFleur", C(0xD8F8C6DB), C(0xCCE9A3C7), false, C(0xF5F3B4CE)),
+        new("larcorp", "LaRCorp", C(0xEA2B0912), C(0xEA0D1B1C), true, C(0xF21A080C)),
         new("smoke", L.T("Дымка"), C(0x8C18181C), C(0xA610101A), true, C(0xF01C1C21)),
         new("frost", L.T("Иней"), C(0xC4F7F7FA), C(0xA8E6E8EE), false, C(0xF5F2F2F7)),
         new("aurora", L.T("Аврора"), C(0x9C3A2E8C), C(0x8A0E6B6B), true, C(0xF02E2670)),
