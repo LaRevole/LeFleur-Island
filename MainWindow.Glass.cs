@@ -612,9 +612,10 @@ public partial class MainWindow
         PhotoHost.Clip = g;
         Season.Clip = g;
         Season.Outline = g;
-        if (Season.Kind == "liquid" && Season.IsVisible) Season.InvalidateVisual();   // its rim light is drawn along this outline
         Season.Width = Math.Max(1, width);
         Season.Height = Math.Max(1, Island.Height);
+        Season.Compact = _mode is Mode.Compact or Mode.Toast or Mode.Claude && Island.Height < 56;
+        if (Season.IsVisible && Season.Kind.Length > 0) Season.InvalidateVisual();   // keep scene & rim light aligned every morph frame
         PhotoImage.Width = Math.Max(1, width);
         PhotoImage.Height = Math.Max(1, Island.Height);
         PlaceFrost(width, Island.Height);

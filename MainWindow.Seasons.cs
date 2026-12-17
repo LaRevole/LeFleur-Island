@@ -40,12 +40,12 @@ public partial class MainWindow
     private void SeasonTick()
     {
         if (Season.Kind.Length == 0) { _seasonTimer.Stop(); return; }
-        if (Morphing) { _seasonLast = DateTime.UtcNow; return; }   // the scene waits while the island moves
+        bool folded = _mode is Mode.Compact or Mode.Toast or Mode.Claude && Island.Height < 56;
+        Season.Compact = folded;
+        if (Morphing) { _seasonLast = DateTime.UtcNow; Season.InvalidateVisual(); return; }   // hold particle physics while morphing, keep artwork visible
         var now = DateTime.UtcNow;
         double dt = (now - _seasonLast).TotalSeconds;
         _seasonLast = now;
-        bool folded = _mode is Mode.Compact or Mode.Toast or Mode.Claude;
-        Season.Compact = folded;
         // nobody sees it: hidden, over a game or full-screen app — don't spend anything on it
         if (_hidden || _fullscreenHidden || _gameMode || !IsVisible) return;
         if (Lite)
