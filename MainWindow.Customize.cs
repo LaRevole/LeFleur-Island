@@ -607,12 +607,21 @@ public partial class MainWindow
         catch { return -1; }
     }
 
-    /// <summary>The right side of the idle pill: weather, battery or nothing (music's bars take the place while it plays).</summary>
+    /// <summary>The right side of the idle pill: weather, battery or nothing (music's bars take the place while it plays, unless ShowDataWithKaraoke is on).</summary>
     private void UpdatePillRight()
     {
-        bool playing = _lastMedia?.IsPlaying == true;
-        int battery = _settings.PillRight == "battery" ? (_demoMedia != null ? 87 : BatteryPercent()) : -1;
-        CompactWeather.Visibility = !playing && _settings.PillRight == "weather" ? Visibility.Visible : Visibility.Collapsed;
+        bool playing = MusicOn;
+        bool allowWithKaraoke = _settings.ShowDataWithKaraoke && Karaoke.Visibility == Visibility.Visible;
+        bool hideRight = playing && !allowWithKaraoke;
+        string right = _settings.PillRight;
+        if (allowWithKaraoke && right == "none")
+            right = _lastWeather != null ? "weather" : BatteryPercent() >= 0 ? "battery" : "none";
+
+        int battery = right == "battery" ? (_demoMedia != null ? 87 : BatteryPercent()) : -1;
+        CompactWeather.Visibility = !hideRight && right == "weather" ? Visibility.Visible : Visibility.Collapsed;
+        EqBars.Margin = CompactWeather.Visibility == Visibility.Visible || (!hideRight && battery >= 0)
+            ? new Thickness(6, 0, 0, 0)
+            : new Thickness(0);
         if (battery < 0) { if (_pillBattery != null) _pillBattery.Visibility = Visibility.Collapsed; return; }
         if (_pillBattery == null)
         {
@@ -621,7 +630,7 @@ public partial class MainWindow
             ((Panel)CompactWeather.Parent).Children.Add(_pillBattery);
         }
         _pillBattery.Text = battery + "%";
-        _pillBattery.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+        _pillBattery.Visibility = hideRight ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The ☰ button: the same menu as a right click on the island, under the button; its lines cross while it is open.</summary>

@@ -6,7 +6,7 @@ using DynamicIsland.Services;
 namespace DynamicIsland.Views;
 
 /// <summary>
-/// The snowfall drawn by WPF, where Windows' composition can't be had (<see cref="ComposedSnowfall"/> is the usual
+/// The snowfall drawn by WPF, where Direct3D can't be had (<see cref="Direct3DSnowfall"/> is the usual
 /// one): a see-through window over the whole screen. WPF copies its whole picture from the graphics card back to
 /// memory on every frame, on the one thread that draws the island too, so it is stepped less often on big screens.
 /// </summary>
@@ -15,19 +15,21 @@ public sealed class SnowfallWindow : Window, ISnowfall
     private sealed class Canvas : FrameworkElement
     {
         public SnowSky Sky = new();
+        public double T;
         protected override void OnRender(DrawingContext dc)
         {
             foreach (var f in Sky.Flakes)
             {
+                var (x, y) = Sky.At(f, T);
                 if (f.Crystal)
                 {
-                    double h = f.Size * 1.1;
-                    dc.DrawImage(CrystalHalo, new Rect(f.X - h, f.Y - h, h * 2, h * 2));
-                    dc.PushTransform(new MatrixTransform(f.Size * Math.Cos(f.Spin), f.Size * Math.Sin(f.Spin), -f.Size * Math.Sin(f.Spin), f.Size * Math.Cos(f.Spin), f.X, f.Y));
+                    double h = f.Size * 1.1, spin = SnowSky.Spin(f, T);
+                    dc.DrawImage(CrystalHalo, new Rect(x - h, y - h, h * 2, h * 2));
+                    dc.PushTransform(new MatrixTransform(f.Size * Math.Cos(spin), f.Size * Math.Sin(spin), -f.Size * Math.Sin(spin), f.Size * Math.Cos(spin), x, y));
                     dc.DrawGeometry(null, CrystalPen, Crystal);
                     dc.Pop();
                 }
-                else dc.DrawImage(Soft[f.Depth], new Rect(f.X - f.Size, f.Y - f.Size, f.Size * 2, f.Size * 2));
+                else dc.DrawImage(Soft[f.Depth], new Rect(x - f.Size, y - f.Size, f.Size * 2, f.Size * 2));
             }
         }
     }
@@ -47,7 +49,7 @@ public sealed class SnowfallWindow : Window, ISnowfall
     {
         var g = new StreamGeometry();
         using (var c = g.Open())
-            foreach (var (a, b) in ComposedSnowfall.CrystalLines())
+            foreach (var (a, b) in SnowSky.CrystalLines())
             {
                 c.BeginFigure(a, false, false);
                 c.LineTo(b, true, false);
@@ -103,7 +105,7 @@ public sealed class SnowfallWindow : Window, ISnowfall
 
     public IntPtr Handle => new WindowInteropHelper(this).Handle;
 
-    public void KeepOnDesktop() => ComposedSnowfall.JustAboveDesktop(Handle);
+    public void KeepOnDesktop() => Direct3DSnowfall.JustAboveDesktop(Handle);
 
     public bool HideFromCapture
     {
@@ -125,7 +127,8 @@ public sealed class SnowfallWindow : Window, ISnowfall
 
     public void Step(double dt)
     {
-        _canvas.Sky.Step(dt, Monitor, Density, Island, Land);
+        _canvas.T = (_canvas.T + dt) % SnowSky.Period;
+        _canvas.Sky.Step(_canvas.T, Monitor, Density, Island, Land);
         _canvas.InvalidateVisual();
     }
 

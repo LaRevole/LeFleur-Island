@@ -9,7 +9,7 @@ namespace DynamicIsland.Services;
 /// app, the IDE and the CLI all read it). Antigravity's hooks have a Stop event when the agent's run ends, with
 /// whether it is fully done: the island says "Antigravity finished" then. There is no event for a request to
 /// approve something, so the island can't answer those. The file maps a hook's name to its events: ours is
-/// "atoll", and only that entry (or another whose command is the island's) is ever touched.
+/// "atoll" ("atoll-2" if someone else's is called that), and only an entry whose command is the island's is ever touched.
 /// </summary>
 public static class AntigravityHooks
 {
@@ -22,29 +22,40 @@ public static class AntigravityHooks
     {
         get
         {
-            try { return File.Exists(HooksPath) && ClaudeHooks.IsOurs(File.ReadAllText(HooksPath)); }
+            try { return File.Exists(HooksPath) && Ours(File.ReadAllText(HooksPath)); }
             catch { return false; }
         }
     }
 
     /// <summary>The command our Stop hook runs, as written in the file.</summary>
-    public static string? InstalledCommand() =>
-        (Load()[Name]?["Stop"] as JsonArray)?.Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(ClaudeHooks.IsOurs);
+    public static string? InstalledCommand() => CommandIn(Load());
+
+    internal static string? CommandIn(JsonObject root) =>
+        root.Select(e => (e.Value as JsonObject)?["Stop"] as JsonArray).OfType<JsonArray>().SelectMany(a => a)
+            .Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(Ours);
 
     public static void Install()
     {
         ClaudeHooks.CopyScriptIfUsed();
         var root = Load();
+        Put(root, ClaudeHooks.HookCommand("Stop", "antigravity"));
+        Save(root);
+    }
+
+    /// <summary>Ours in place of the one before; an "atoll" that isn't ours (the user's, another tool's) stays as it is.</summary>
+    internal static void Put(JsonObject root, string command)
+    {
         RemoveOurs(root);
-        root[Name] = new JsonObject
+        var key = Name;
+        for (int i = 2; root.ContainsKey(key); i++) key = Name + "-" + i;
+        root[key] = new JsonObject
         {
             ["enabled"] = true,
             ["Stop"] = new JsonArray
             {
-                new JsonObject { ["type"] = "command", ["command"] = ClaudeHooks.HookCommand("Stop", "antigravity"), ["timeout"] = 10 },
+                new JsonObject { ["type"] = "command", ["command"] = command, ["timeout"] = 10 },
             },
         };
-        Save(root);
     }
 
     public static void Uninstall()
@@ -55,11 +66,16 @@ public static class AntigravityHooks
         Save(root);
     }
 
-    private static void RemoveOurs(JsonObject root)
+    internal static void RemoveOurs(JsonObject root)
     {
         foreach (var (key, value) in root.ToList())
-            if (key == Name || ClaudeHooks.IsOurs(value?.ToJsonString())) root.Remove(key);
+            if (Ours(value?.ToJsonString())) root.Remove(key);
     }
+
+    // with a space in its path the exe is written in its 8.3 form (DYNAMI~1.EXE, see HookCommand), which IsOurs
+    // can't tell by name: then it is ours by what it is asked
+    private static bool Ours(string? text) => ClaudeHooks.IsOurs(text) ||
+        text != null && text.Contains("--hook", StringComparison.Ordinal) && text.Contains("--src antigravity", StringComparison.Ordinal);
 
     private static JsonObject Load()
     {

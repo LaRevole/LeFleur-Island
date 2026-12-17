@@ -81,6 +81,9 @@ public partial class MainWindow
         if (_vizDemo != null) { if (views && !_vizTimer.IsEnabled) _vizTimer.Start(); return; }
         bool want = views && _lastMedia?.IsPlaying == true && !_hidden && !_fullscreenHidden && !_gameMode && !_gameFront
                     && (DateTime.Now - _viz.FailedAt).TotalSeconds > 30;
+#if DEBUG
+        want &= !_testNoSound;
+#endif
         if (_viz.Running)
         {
             if (!want || _viz.SilentFor.TotalSeconds > 2)

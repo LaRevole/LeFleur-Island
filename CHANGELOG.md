@@ -2,6 +2,45 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.5.0 — 2026-12-17
+
+### LeFleur Island Additions & Fixes
+- **Smart AIMP & Yandex Music "My Wave" Favorites:** clicking a favorite AIMP track checks AIMP's active track and `.aimppl4` playlists first so it plays the existing playlist item via `AimpRemote` instead of adding duplicates; liking tracks on Yandex Music (including "My Wave") captures the direct track URL from the player DOM and auto-plays the matching track inside LFI's built-in player instead of leaving you on a search page.
+- **Data display alongside Karaoke (`ShowDataWithKaraoke`):** optional switch in *Settings → Behavior* to keep right-side pill data (weather, battery) visible next to the equalizer and live karaoke lyrics without overlapping.
+- **Close on click on Administrator (elevated) windows:** detects focus switches to external/elevated windows (where UIPI masks `GetAsyncKeyState`) and handles `Deactivated` even in click-outside close mode (`CollapseOnMouseLeave = false`).
+- **Smart Previous track:** `MediaService.Previous()` (and `vk.js`) detects when the player only restarted the current track from `0:00` (when position > 2 s) and automatically issues a second previous command to actually switch to the previous track.
+- **Reliable 30 FPS hover open/close:** prevents transient `MouseLeave` events during `GrowWindow` / morphing / `WS_EX_TRANSPARENT` transitions from cancelling `_expandDelay`, adds edge tolerance in `OnOutline`, and polls hover transitions reliably at 30 Hz.
+- **Reduced disk writes & relaxed aggressive optimizations:** buffered async `Log.Write` batching (`Log.Buffered`), no-op `Settings.Save()` deduplication (`_lastWrittenJson`), reduced WebView2 disk/media cache, relaxed `GC.ConserveMemory` (`3`), and disabled forced CSS animation freezing (`atoll-bg`) and 15 s WebView2 working-set trimming by default for smoother responsiveness.
+
+### Synced from Upstream 2.5.0
+- **Motion on real springs.** The island opens, folds and changes size along the same path at 60 or 144 Hz; its corners never overshoot; the content waits for the outline and comes into focus. While nothing moves, nothing is drawn at all.
+- **Liquid glass that bends light.** The island's edge refracts the desktop like a slab of glass, colours split a little when it moves fast, and the edge facing the cursor catches its light. Sliders in *Settings → Appearance*: edge depth, lens strength, rainbow edge, frost.
+- **Moments.** At start the island comes out of a point; a second live activity is pulled out as a bubble that tears off (click it to swap the two); a notification falls on the island as a drop; countdown digits turn over like a drum.
+- **Choose the player.** On the Music tab, click the player's name under the song: every player that reports to Windows is listed, the playing ones marked (plus AIMP support in `PlayerProcessNames`); "Open the player" brings its window up.
+- **Motion setting & Windows system switches:** Off, Subtle or Expressive (`MotionLevel`); adapts to Windows' animation/transparency settings, battery and energy saver.
+- **Clicks only on the island (`MainWindow.Window.cs`):** around its outline clicks pass through to whatever is under it (preserving LeFleur Island's invulnerability mode).
+- **Direct3D 11 snowfall (`Direct3DSnowfall`):** GPU-rendered snowfall on a dedicated thread and snow that bends with the island's outline.
+- **Hidden debug panel (`Ctrl+Alt+Shift+D`):** live FPS, frame time, CPU/GPU/memory load and spring/glass sliders.
+- **Upstream reliability fixes:** settings `ReadPatiently` / `Untouchable` / retry-on-lock, `SleepTimer` end-of-track & sleep skip, `MediaService.IgnoreEmptyTimeline` & seek lock, RFC 5545 calendar recurrence fixes, ZIP drop-zone fixes, download/weather/VPN/notification fixes.
+
+### По-русски
+
+**Нововведения и исправления LeFleur Island**
+- **Умное избранное для AIMP и «Моей волны» Яндекс Музыки:** при включении избранного трека AIMP сначала ищет его в текущем треке и активном плейлисте `.aimppl4`, переключаясь через `AimpRemote` без создания дубликатов; для Яндекс Музыки (включая «Мою волну») сохраняется прямая ссылка на трек из DOM и добавлен алгоритм автозапуска трека во встроенном плеере вместо остановки на странице поиска.
+- **Режим показа данных при караоке (`ShowDataWithKaraoke`):** тумблер в *Настройки → Поведение*, позволяющий оставлять погоду / заряд батареи рядом с эквалайзером во время активной строки караоке без наложения элементов.
+- **Закрытие при клике по окну с правами администратора:** отслеживание переключения фокуса на внешние/elevated окна (в обход UIPI-ограничений `GetAsyncKeyState`) и корректная обработка `Deactivated` в режиме закрытия по клику вне острова.
+- **Исправлена кнопка «Предыдущий трек»:** `MediaService.Previous()` (и `vk.js`) определяет, что плеер лишь перемотал текущий трек в `0:00` (с позиции > 2 с), и автоматически досылает второе переключение назад.
+- **Стабильное открытие/закрытие по наведению при 30 FPS:** защита `_expandDelay` от ложных `MouseLeave` при `GrowWindow` / смене `WS_EX_TRANSPARENT`, допуск по контуру `OnOutline` и страховочная 30 Гц проверка курсора.
+- **Снижение записи на диск и смягчение агрессивной оптимизации:** буферизованная пакетная запись логов (`Log.Buffered`), пропуск повторной записи неизменившихся настроек (`Settings`), уменьшенный кэш диска WebView2, смягчение `GC.ConserveMemory` (`3`) и отключение принудительной заморозки CSS-анимаций (`atoll-bg`) и частого `TrimProcesses` по умолчанию ради стабильности.
+
+**Синхронизировано с Upstream 2.5.0**
+- **Движение на настоящих пружинах и остановка отрисовки в покое:** единая траектория на 60–144 Гц без перелёта углов и лишних перерисовок в покое.
+- **Жидкое стекло с преломлением (`LiquidLensEffect`):** преломление края, дисперсия на скорости, блик от курсора и 4 слайдера в *Настройки → Внешний вид*.
+- **Моменты:** появление из точки, отрывающийся пузырь второй активности, падение уведомления каплей, барабан цифр отсчёта.
+- **Меню выбора плеера и «Открыть плеер»:** выбор отслеживаемого источника по клику на название плеера во вкладке «Музыка» (включая AIMP).
+- **Настройка «Движение» и системные переключатели Windows:** Выкл / Сдержанно / Выразительно, учёт эффектов анимации/прозрачности Windows, батареи и экономии энергии.
+- **Клики только по контуру острова и снегопад на D3D11**, скрытая отладочная панель (`Ctrl+Alt+Shift+D`), а также защита настроек от блокировки антивирусом/бэкапом, фиксы таймера сна, календаря RFC 5545, ZIP-зоны, загрузок и погоды.
+
 ## 2.4.1 — 2026-12-10
 
 - **Big dialog cards outside invulnerability (mini-pills stay click-through):** large dialog windows ("What's New", Welcome, Translate) remain opaque and clickable during invulnerability mode, while compact Discord mini-pill, side toasts, and key pills follow invulnerability seamlessly.

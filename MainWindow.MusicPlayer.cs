@@ -26,6 +26,9 @@ public partial class MainWindow
     private readonly HashSet<string> _extrasAttached = new(StringComparer.OrdinalIgnoreCase);
     private bool? _webLiked, _webShuffle;
     private float? _webVolume;
+    private string? _webTrackUrl;
+    private string? _pendingAutoPlayArtist, _pendingAutoPlayTitle;
+    private long _pendingAutoPlayUntil;
     private double _webPositionSec, _webDurationSec;
     private DateTimeOffset _webTimelineAt;
     private bool _webTimelinePlaying;
@@ -37,8 +40,8 @@ public partial class MainWindow
     private DateTime _musicPlayedAt = DateTime.Now;
     private readonly System.Windows.Threading.DispatcherTimer _musicIdleTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly WebViewHelper.CrashTracker _musicCrashes = new();
-    internal static readonly TimeSpan MusicSuspendAfter = TimeSpan.FromMinutes(5);
-    internal static readonly TimeSpan MusicIdle = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan MusicSuspendAfter = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan MusicIdle = TimeSpan.FromMinutes(30);
 
     private bool MusicSiteShown => _musicWeb != null && _musicSource == _musicSite && !_musicFullView;
     private bool EmbeddedMusicControlsActive
@@ -398,6 +401,9 @@ public partial class MainWindow
                     if (_musicWeb == null) return;
                 }
                 existingCore.Navigate(url);
+                if (string.Equals(existingCore.Source, url, StringComparison.OrdinalIgnoreCase)
+                    && _pendingAutoPlayUntil > Environment.TickCount64)
+                    _ = TryAutoPlayPendingTrackAsync(existingCore);
             }
             ShowMusicPart();
             return;
@@ -457,6 +463,7 @@ public partial class MainWindow
                 web.Visibility = Visibility.Visible;
                 WebViewHelper.SetActive(core, _mode == Mode.Expanded && TabMusic.IsChecked == true && MusicSiteShown);
                 _ = core.ExecuteScriptAsync("window.__islandMusic?.sync(true)");
+                if (_pendingAutoPlayUntil > Environment.TickCount64) _ = TryAutoPlayPendingTrackAsync(core);
             };
             core.ProcessFailed += (_, e) =>
             {
@@ -506,6 +513,8 @@ public partial class MainWindow
         _webRepeat = null;
         _webShuffle = null;
         _webVolume = null;
+        _webTrackUrl = null;
+        _pendingAutoPlayUntil = 0;
         _webPositionSec = 0;
         _webDurationSec = 0;
         _webTimelineAt = default;
@@ -541,6 +550,10 @@ public partial class MainWindow
                     : null;
             _webLiked = ReadBool(root, "liked");
             _webShuffle = ReadBool(root, "shuffle");
+            if (root.TryGetProperty("trackUrl", out var tuEl) && tuEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                _webTrackUrl = tuEl.GetString();
+            else if (root.TryGetProperty("trackUrl", out var tuNull) && tuNull.ValueKind == System.Text.Json.JsonValueKind.Null)
+                _webTrackUrl = null;
             if (root.TryGetProperty("volume", out var volEl) && volEl.ValueKind == System.Text.Json.JsonValueKind.Number
                 && volEl.TryGetDouble(out var wv) && Environment.TickCount64 - _webVolumeSetAt > 450)
             {
@@ -578,6 +591,31 @@ public partial class MainWindow
             });
         }
         catch { /* ignore malformed page messages */ }
+    }
+
+    private async Task TryAutoPlayPendingTrackAsync(CoreWebView2 core)
+    {
+        var artist = _pendingAutoPlayArtist ?? "";
+        var title = _pendingAutoPlayTitle ?? "";
+        if (title.Length == 0 && artist.Length == 0) return;
+        var aLit = System.Text.Json.JsonSerializer.Serialize(artist);
+        var tLit = System.Text.Json.JsonSerializer.Serialize(title);
+        for (int i = 0; i < 12; i++)
+        {
+            if (_shutDown || _musicWeb?.CoreWebView2 != core || Environment.TickCount64 > _pendingAutoPlayUntil) return;
+            try
+            {
+                var res = await core.ExecuteScriptAsync($"Boolean(window.__islandMusic && window.__islandMusic.playTrack({aLit}, {tLit}))");
+                if (string.Equals(res, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    _pendingAutoPlayUntil = 0;
+                    _ = SyncEmbeddedMusicControlsSoonAsync();
+                    return;
+                }
+            }
+            catch { return; }
+            await Task.Delay(350);
+        }
     }
 
     private void ResumeEmbeddedMusicIfNeeded()

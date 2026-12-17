@@ -7,7 +7,7 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" ShowActivated="False"
         FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="{DynamicResource Fg}"
-        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale" UseLayoutRounding="True">
 
   <Grid x:Name="Root">
 
@@ -201,19 +201,19 @@
                     Margin="0,0,6,0" Visibility="Collapsed">
               <TextBlock x:Name="UnreadText" FontSize="10.5" FontWeight="SemiBold" Foreground="White"/>
             </Border>
-          <Grid VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <StackPanel x:Name="CompactWeather" Orientation="Horizontal">
               <TextBlock x:Name="CompactWeatherIcon" FontFamily="{StaticResource SymbolFont}" FontSize="13"
                          Foreground="{DynamicResource Warm}" VerticalAlignment="Center" Margin="0,0,4,0"/>
               <TextBlock x:Name="CompactTemp" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </StackPanel>
-            <StackPanel x:Name="EqBars" Orientation="Horizontal" Visibility="Collapsed" Height="16">
+            <StackPanel x:Name="EqBars" Orientation="Horizontal" Visibility="Collapsed" Height="16" Margin="6,0,0,0">
               <Rectangle Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource Accent}" Margin="1,0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4"/></Rectangle.RenderTransform></Rectangle>
               <Rectangle Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource Accent}" Margin="1,0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4"/></Rectangle.RenderTransform></Rectangle>
               <Rectangle Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource Accent}" Margin="1,0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4"/></Rectangle.RenderTransform></Rectangle>
               <Rectangle Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource Accent}" Margin="1,0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4"/></Rectangle.RenderTransform></Rectangle>
             </StackPanel>
-          </Grid>
+          </StackPanel>
           </StackPanel>
         </Grid>
 
@@ -445,9 +445,8 @@
                       <v:WeightWaveText x:Name="TrackTitle" Text="Ничего не играет" FontSize="16" HorizontalAlignment="Left"/>
                       <TextBlock x:Name="TrackArtist" Text="Включите музыку в любом плеере" FontSize="12.5"
                                  Foreground="{DynamicResource Fg2}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
-                      <TextBlock x:Name="TrackSource" FontSize="11" Foreground="{DynamicResource Fg3}"
-                                 TextTrimming="CharacterEllipsis" Margin="0,3,0,0" Cursor="Hand"
-                                 MouseLeftButtonUp="TrackSource_Click" ToolTip="Нажмите, чтобы переключить активный плеер"/>
+                      <TextBlock x:Name="TrackSource" FontSize="11" Foreground="{DynamicResource Fg3}" Background="Transparent" Cursor="Hand"
+                                 HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" MouseLeftButtonUp="TrackSource_Click"/>
                       <v:MusicBarsView x:Name="MusicBars" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                     </StackPanel>
                   </Grid>
@@ -828,8 +827,11 @@
                     <Path x:Name="TimerRing" Stroke="{DynamicResource Accent}" StrokeThickness="7"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                      <TextBlock x:Name="TimerBig" Text="05:00" FontSize="30" FontFamily="{StaticResource DisplayFont}"
-                                 HorizontalAlignment="Center"/>
+                      <!-- in a cell of its own: its digits roll on a layer over it (MainWindow.Digits.cs) -->
+                      <Grid>
+                        <TextBlock x:Name="TimerBig" Text="05:00" FontSize="30" FontFamily="{StaticResource DisplayFont}"
+                                   HorizontalAlignment="Center"/>
+                      </Grid>
                       <TextBlock x:Name="TimerPhase" Style="{StaticResource Muted}" HorizontalAlignment="Center"/>
                     </StackPanel>
                   </Grid>
@@ -1196,6 +1198,10 @@
                       </StackPanel>
                     </DockPanel>
                     <v:Scrubber x:Name="LiquidTintSlider" Minimum="0" Maximum="100" Step="5" Margin="0,4,0,8" ValueChanged="LiquidTint_ValueChanged"/>
+                    <v:Scrubber x:Name="LiquidBevelSlider" Minimum="0" Maximum="100" Step="5" Margin="0,0,0,8" ValueChanged="LiquidLens_ValueChanged"/>
+                    <v:Scrubber x:Name="LiquidBendSlider" Minimum="0" Maximum="100" Step="5" Margin="0,0,0,8" ValueChanged="LiquidLens_ValueChanged"/>
+                    <v:Scrubber x:Name="LiquidRainbowSlider" Minimum="0" Maximum="100" Step="5" Margin="0,0,0,8" ValueChanged="LiquidLens_ValueChanged"/>
+                    <v:Scrubber x:Name="LiquidFrostSlider" Minimum="0" Maximum="100" Step="5" Margin="0,0,0,8" ValueChanged="LiquidLens_ValueChanged"/>
                     <CheckBox x:Name="FadeSwitch" Style="{StaticResource Switch}" Click="Fade_Click" Content="Прозрачный низ"/>
                   </StackPanel>
                 </Border>
@@ -1221,7 +1227,18 @@
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="АНИМАЦИЯ" Margin="0,0,0,10"/>
-                    <CheckBox x:Name="BounceSwitch" Style="{StaticResource Switch}" Click="Bounce_Click" Content="Пружинка"/>
+                    <DockPanel Margin="0,0,0,6">
+                      <TextBlock Text="Движение" FontSize="12.5" VerticalAlignment="Center"/>
+                      <Border Background="{DynamicResource TileBg}" CornerRadius="13" Padding="2" HorizontalAlignment="Right">
+                        <StackPanel x:Name="MotionChoice" Orientation="Horizontal">
+                          <RadioButton x:Name="MotionOff" Style="{StaticResource Segment}" GroupName="Motion" Tag="off" Content="Выкл" Checked="MotionLevel_Checked"/>
+                          <RadioButton x:Name="MotionCalm" Style="{StaticResource Segment}" GroupName="Motion" Tag="calm" Content="Сдержанно" Checked="MotionLevel_Checked"/>
+                          <RadioButton x:Name="MotionFull" Style="{StaticResource Segment}" GroupName="Motion" Tag="full" Content="Выразительно" Checked="MotionLevel_Checked"/>
+                        </StackPanel>
+                      </Border>
+                    </DockPanel>
+                    <TextBlock x:Name="MotionSystemNote" Text="Анимации выключены в параметрах Windows — островок двигается по минимуму" FontSize="11.5"
+                               Foreground="{DynamicResource Fg3}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed"/>
                     <DockPanel Margin="0,6,0,6">
                       <TextBlock Text="Скорость анимации" FontSize="12.5" VerticalAlignment="Center"/>
                       <Border Background="{DynamicResource TileBg}" CornerRadius="13" Padding="2" HorizontalAlignment="Right">
@@ -1426,6 +1443,8 @@
                     <CheckBox x:Name="KaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Слова песни прямо в острове (караоке)"/>
                     <CheckBox x:Name="KaraokePrioritySwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Приоритет караоке (аудио-фокус поверх других активностей)"/>
+                    <CheckBox x:Name="ShowDataWithKaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
+                              Content="Показывать данные (погода, батарея) при караоке"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>

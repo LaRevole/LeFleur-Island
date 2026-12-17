@@ -16,7 +16,9 @@ public sealed class SleepTimer
     public bool Active => Until != null || Track != null;
 
     private bool _warned;
-    private int _otherTicks;   // ticks with another track (or none) playing
+    private int _otherTicks;   // ticks with the same player on another track
+    private int _goneTicks;    // ticks with nothing at all to see
+    private TimeSpan? _lastLeft;   // what was left of the track when it was last seen
 
     public void Start(TimeSpan span, DateTime now)
     {
@@ -50,6 +52,8 @@ public sealed class SleepTimer
         Track = null;
         _warned = false;
         _otherTicks = 0;
+        _goneTicks = 0;
+        _lastLeft = null;
     }
 
     /// <summary>What is left: by the clock, or of the track (null when the player doesn't say).</summary>
@@ -73,21 +77,28 @@ public sealed class SleepTimer
 
     /// <summary>
     /// Once a second: a warning a minute before, the action at the end. The track ends at its last second, or when
-    /// another one (or none) has played for two ticks running — a player that doesn't tell the time.
+    /// the same player has gone on to another track for two ticks running (a player that doesn't tell the time), or
+    /// when the player went away just as the track was ending. Paused, out of sight, or another player's track: it
+    /// waits — a long pause must never pass for the end and put the PC to sleep or shut it down.
+    /// <paramref name="asleep"/>: how long the PC slept since the tick before (its time passed then: nothing is done).
     /// </summary>
-    public Step Tick(DateTime now, string? track, TimeSpan? trackLeft)
+    public Step Tick(DateTime now, string? track, TimeSpan? trackLeft, TimeSpan asleep = default)
     {
         if (!Active) return Step.None;
         if (Until is { } u)
         {
             // the PC slept past the time (the lid closed): waking up mustn't put it straight back to sleep
-            if (now - u > TimeSpan.FromMinutes(2)) { Cancel(); return Step.Missed; }
+            if (now >= u && (asleep >= TimeSpan.FromSeconds(5) || now - u > TimeSpan.FromMinutes(2))) { Cancel(); return Step.Missed; }
             if (now >= u) { Cancel(); return Step.Act; }
         }
         else
         {
-            _otherTicks = track == Track ? 0 : _otherTicks + 1;
-            if (_otherTicks >= 2 || track == Track && trackLeft is { } l && l <= TimeSpan.FromSeconds(1.5)) { Cancel(); return Step.Act; }
+            bool same = track == Track;
+            if (same) _lastLeft = trackLeft;
+            _otherTicks = track != null && !same && App(track) == App(Track!) ? _otherTicks + 1 : 0;
+            _goneTicks = track == null ? _goneTicks + 1 : 0;
+            bool goneAtItsEnd = _goneTicks >= 2 && _lastLeft is { } last && last <= TimeSpan.FromSeconds(10);
+            if (_otherTicks >= 2 || goneAtItsEnd || same && trackLeft is { } l && l <= TimeSpan.FromSeconds(1.5)) { Cancel(); return Step.Act; }
         }
         if (!_warned && Left(now, track, trackLeft) is { } left && left <= TimeSpan.FromSeconds(60))
         {
@@ -96,4 +107,7 @@ public sealed class SleepTimer
         }
         return Step.None;
     }
+
+    /// <summary>The player a track is from ("app\ntitle\nartist").</summary>
+    private static string App(string track) => track[..Math.Max(0, track.IndexOf('\n'))];
 }

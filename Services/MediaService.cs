@@ -735,13 +735,21 @@ public sealed class MediaService : IDisposable
         try
         {
             var t = s.GetTimelineProperties();
+            var duration = t.EndTime - t.StartTime;
+            // Firefox and YouTube Music in a browser now and then send an empty timeline (0 of 0) for the song they
+            // play: the length and place known are kept (it fell to 0:00, the bar couldn't seek, the words restarted)
+            if (IgnoreEmptyTimeline(t.Position, duration, _position, _duration, _playing)) return;
             _position = t.Position;
-            _duration = t.EndTime - t.StartTime;
-            // Telegram gives no time of its last update (year 1601): the position is as of now, not run on for centuries
-            _positionAt = t.LastUpdatedTime.Year < 2000 ? DateTimeOffset.Now : t.LastUpdatedTime;
+            _duration = duration;
+            // Telegram gives no time of its last update (year 1601), a few players one in the future: as of now
+            var at = t.LastUpdatedTime;
+            _positionAt = at.Year < 2000 || at > DateTimeOffset.Now.AddSeconds(5) ? DateTimeOffset.Now : at;
         }
         catch { /* session went away */ }
     }
+
+    internal static bool IgnoreEmptyTimeline(TimeSpan position, TimeSpan duration, TimeSpan knownPosition, TimeSpan knownDuration, bool playing) =>
+        duration <= TimeSpan.Zero && (knownDuration > TimeSpan.Zero || playing && position <= TimeSpan.Zero && knownPosition > TimeSpan.Zero);
 
     private async Task ReadPropertiesAsync(GlobalSystemMediaTransportControlsSession s)
     {
@@ -779,6 +787,12 @@ public sealed class MediaService : IDisposable
             {
                 if (s != _session || gen != Volatile.Read(ref _propGen)) return;
                 artChanged = artKey != _artKey;
+                if (songChanged)
+                {
+                    // a new song: its own timeline, even an empty one, not the length kept from the song before
+                    _position = _duration = TimeSpan.Zero;
+                    ReadTimeline(s);
+                }
             }
             var art = artChanged && bytes != null ? DecodeArt(bytes) : null;
             bool notifyArt;
@@ -839,8 +853,36 @@ public sealed class MediaService : IDisposable
         catch { return null; }
     }
 
+    /// <summary>When the island last asked the player to play or pause (Environment.TickCount64): that pause is meant, not a gap between songs.</summary>
+    public long AskedAt { get; private set; }
+
+    /// <summary>
+    /// Plays <paramref name="filePath"/> directly inside an already-running AIMP instance if the track is already
+    /// loaded or present in the active playlist, avoiding duplicate playlist entries.
+    /// </summary>
+    public bool TryPlayExistingInAimp(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !_aimp.IsConnected) return false;
+        var cur = _aimp.Current;
+        if (cur != null && AimpRemote.SamePath(cur.FileName, filePath))
+            return _aimp.Play();
+
+        if (cur is { Shuffle: false } && !string.IsNullOrWhiteSpace(cur.FileName))
+        {
+            var found = MusicPlayers.FindTrackInAimpPlaylists(filePath, cur.FileName);
+            if (found is { CurrentIndex: >= 0 } m)
+            {
+                int delta = m.TargetIndex - m.CurrentIndex;
+                if (Math.Abs(delta) <= 40 && _aimp.TryStepToFile(delta, filePath))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     public async Task TogglePlayPause()
     {
+        AskedAt = Environment.TickCount64;
         if (_useAimp && _aimp.IsConnected) { _aimp.PlayPause(); return; }
         try
         {
@@ -863,15 +905,51 @@ public sealed class MediaService : IDisposable
         SoonRefresh();
     }
 
+    internal static bool ShouldSendSecondPrevious(string beforeTrackKey, string afterTrackKey, TimeSpan beforePos, TimeSpan afterPos)
+    {
+        if (string.IsNullOrEmpty(beforeTrackKey) || beforeTrackKey != afterTrackKey) return false;
+        if (beforePos < TimeSpan.FromSeconds(2.0)) return false;
+        return afterPos < TimeSpan.FromSeconds(2.5) && afterPos < beforePos - TimeSpan.FromSeconds(0.8);
+    }
+
     public async Task Previous()
     {
-        if (_useAimp && _aimp.IsConnected) { _aimp.Previous(); return; }
+        var before = Current;
+        string beforeKey = before == null ? "" : $"{before.Artist}\n{before.Title}\n{before.FilePath}";
+        TimeSpan beforePos = before?.CurrentPosition ?? TimeSpan.Zero;
+
+        if (_useAimp && _aimp.IsConnected)
+        {
+            await _aimp.PreviousAsync();
+            var afterAimp = Current;
+            string afterAimpKey = afterAimp == null ? "" : $"{afterAimp.Artist}\n{afterAimp.Title}\n{afterAimp.FilePath}";
+            if (ShouldSendSecondPrevious(beforeKey, afterAimpKey, beforePos, afterAimp?.CurrentPosition ?? TimeSpan.Zero))
+                await _aimp.PreviousAsync();
+            return;
+        }
         try
         {
             if (_session != null) { if (!await _session.TrySkipPreviousAsync()) Refused("previous", 0xB1); }
             else if (_legacy != null) LegacyPlayers.Previous(_legacy);
         }
         catch (Exception ex) { Log.Write("media: previous: " + ex.GetType().Name + ": " + ex.Message); Refused("previous", 0xB1); }
+
+        if (beforePos >= TimeSpan.FromSeconds(2.0))
+        {
+            await Task.Delay(220);
+            Refresh();
+            var after = Current;
+            string afterKey = after == null ? "" : $"{after.Artist}\n{after.Title}\n{after.FilePath}";
+            if (ShouldSendSecondPrevious(beforeKey, afterKey, beforePos, after?.CurrentPosition ?? TimeSpan.Zero))
+            {
+                try
+                {
+                    if (_session != null) { if (!await _session.TrySkipPreviousAsync()) Refused("previous", 0xB1); }
+                    else if (_legacy != null) LegacyPlayers.Previous(_legacy);
+                }
+                catch (Exception ex) { Log.Write("media: previous retry: " + ex.GetType().Name + ": " + ex.Message); Refused("previous", 0xB1); }
+            }
+        }
         SoonRefresh();
     }
 
@@ -908,7 +986,19 @@ public sealed class MediaService : IDisposable
             Changed?.Invoke();
             return;
         }
-        try { if (_session != null) await _session.TryChangePlaybackPositionAsync(position.Ticks); } catch (Exception ex) { Log.Write("media: seek: " + ex.GetType().Name + ": " + ex.Message); }
+        try
+        {
+            if (_session is not { } s) return;
+            // the position is counted from the timeline's start (not always 0); the player's own report comes seconds
+            // later: till then the bar stays where it was let go instead of jumping back
+            if (await s.TryChangePlaybackPositionAsync((s.GetTimelineProperties().StartTime + position).Ticks))
+            {
+                lock (_lock) { if (s == _session) { _position = position; _positionAt = DateTimeOffset.Now; } }
+                Changed?.Invoke();
+                SoonRefresh();
+            }
+        }
+        catch (Exception ex) { Log.Write("media: seek: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
     /// <summary>The service open in Atoll's own player window: Windows only sees "msedgewebview2.exe".</summary>
@@ -933,6 +1023,7 @@ public sealed class MediaService : IDisposable
     /// <summary>The player the island shows pauses (the sleep timer). An old player only toggles: call it while it plays.</summary>
     public async Task PauseCurrent()
     {
+        AskedAt = Environment.TickCount64;
         try
         {
             if (_session != null) await _session.TryPauseAsync();

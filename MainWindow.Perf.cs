@@ -123,7 +123,8 @@ public partial class MainWindow
         _costs = [];
         _costsFrom = now;
         _cpuFrom = cpu;
-        Log.Write("perf: " + TopCosts(_costsDone, _costsDoneTicks, _cpuDone).Replace(Environment.NewLine, " | "));
+        if (MusicWebExtras.Debug)
+            Log.Write("perf: " + TopCosts(_costsDone, _costsDoneTicks, _cpuDone).Replace(Environment.NewLine, " | "));
     }
 
     private long _memBase, _memBaseAt;

@@ -161,7 +161,7 @@ public partial class MainWindow
         if (size.Width < 1 && e.Tag is Size known) size = known; else if (size.Width >= 1) e.Tag = size;
         var tl = Island.TranslatePoint(new Point(0, 0), Root);
         double final = (_mode == Mode.Compact ? Island.ActualWidth : Math.Max(_w.Target, 1)) * UiScale;
-        double x = Math.Round(Root.ActualWidth / 2 + final / 2) + 10 + skip;
+        double x = Math.Round(Root.ActualWidth / 2 + final / 2) + 10 + skip + SplitTaken;
         if (x + size.Width > Root.ActualWidth - 4)
         {
             if (!allowLeftFallback) return false;

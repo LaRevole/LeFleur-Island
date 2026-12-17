@@ -68,6 +68,40 @@ public class SleepTimerTests
     }
 
     [Fact]
+    public void TillTheEndOfTheTrack_ALongPauseOrAnotherPlayerIsNeverTheEnd()
+    {
+        var s = new SleepTimer();
+        s.StartTrack("app\nsong\nartist", T0);
+        Assert.Equal(SleepTimer.Step.None, s.Tick(T0, "app\nsong\nartist", TimeSpan.FromMinutes(8)));
+        for (int i = 1; i < 300; i++) Assert.Equal(SleepTimer.Step.None, s.Tick(T0.AddSeconds(i), null, null));   // paused, out of sight
+        for (int i = 300; i < 310; i++) Assert.Equal(SleepTimer.Step.None, s.Tick(T0.AddSeconds(i), "browser\nvideo\n", null));
+        Assert.True(s.Active);
+        Assert.Equal(SleepTimer.Step.None, s.Tick(T0.AddSeconds(311), "app\nnext\nartist", null));
+        Assert.Equal(SleepTimer.Step.Act, s.Tick(T0.AddSeconds(312), "app\nnext\nartist", null));
+    }
+
+    [Fact]
+    public void TillTheEndOfTheTrack_APlayerClosedAsTheTrackEndsIsTheEnd()
+    {
+        var s = new SleepTimer();
+        s.StartTrack("app\nsong\nartist", T0);
+        Assert.Equal(SleepTimer.Step.Warn, s.Tick(T0, "app\nsong\nartist", TimeSpan.FromSeconds(4)));   // the last minute
+        Assert.Equal(SleepTimer.Step.None, s.Tick(T0.AddSeconds(1), null, null));
+        Assert.Equal(SleepTimer.Step.Act, s.Tick(T0.AddSeconds(2), null, null));
+    }
+
+    [Fact]
+    public void ATimeThatPassedWhileThePcSleptIsMissed()
+    {
+        var s = new SleepTimer();
+        s.Start(TimeSpan.FromMinutes(15), T0);
+        Assert.Equal(SleepTimer.Step.Warn, s.Tick(T0.AddMinutes(14).AddSeconds(59), null, null));
+        Assert.Equal(SleepTimer.Step.Missed, s.Tick(T0.AddMinutes(15).AddSeconds(30), null, null, asleep: TimeSpan.FromSeconds(30)));
+        s.Start(TimeSpan.FromMinutes(15), T0);
+        Assert.Equal(SleepTimer.Step.Act, s.Tick(T0.AddMinutes(15).AddSeconds(30), null, null));   // only late, awake: done
+    }
+
+    [Fact]
     public void TillTheEndOfTheTrack_APlayerThatDoesNotTellTheTimeIsWaitedFor()
     {
         var s = new SleepTimer();
@@ -142,7 +176,7 @@ public class DayPlanTests
     [Fact]
     public void SetOnce_ReusesARungOneTimeAlarm()
     {
-        var rung = new Alarm { Time = new(6, 0, 0), Days = 0, Enabled = false, Label = "старый" };
+        var rung = new Alarm { Time = new(6, 0, 0), Days = 0, Enabled = false, Label = "старый", LastRang = Evening.AddDays(-2) };
         var weekly = new Alarm { Time = new(7, 0, 0), Days = AlarmService.Weekdays };
         var alarms = new List<Alarm> { weekly, rung };
         var a = DayPlan.SetOnce(alarms, new TimeSpan(7, 30, 0), "Планёрка", Evening);
@@ -154,6 +188,21 @@ public class DayPlanTests
         Assert.Equal(Tomorrow.AddHours(7.5), AlarmService.Next(a, Evening));
         DayPlan.SetOnce(alarms, new TimeSpan(8, 0, 0), "Ещё", Evening);
         Assert.Equal(3, alarms.Count);
+    }
+
+    [Fact]
+    public void SetOnce_KeepsAnAlarmTheUserTurnedOff_AndNeverMakesAFifth()
+    {
+        var off = new Alarm { Time = new(6, 0, 0), Days = 0, Enabled = false, Label = "мой" };
+        var alarms = new List<Alarm> { off, new() { Days = AlarmService.Weekdays }, new() { Days = AlarmService.Weekend } };
+        Assert.NotSame(off, DayPlan.SetOnce(alarms, new TimeSpan(7, 30, 0), "Планёрка", Evening));
+        Assert.Equal("мой", off.Label);
+        Assert.False(off.Enabled);
+        Assert.Equal(4, alarms.Count);
+        Assert.Null(DayPlan.SetOnce(alarms, new TimeSpan(8, 0, 0), "Ещё", Evening));
+        Assert.Equal(4, alarms.Count);
+        Assert.NotNull(DayPlan.SetOnce(alarms, new TimeSpan(7, 30, 0), "Та же", Evening));   // the same time: that one
+        Assert.Equal(4, alarms.Count);
     }
 
     [Fact]

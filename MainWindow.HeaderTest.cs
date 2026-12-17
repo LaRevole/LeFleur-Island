@@ -104,6 +104,7 @@ public partial class MainWindow
     {
         _w.Snap(_w.Target);
         _h.Snap(_h.Target);
+        _r.Snap(RestRadius(Vertical ? _w.Target : _h.Target));
         Island.Width = _w.Value;
         Island.Height = _h.Value;
         UpdateLayout();

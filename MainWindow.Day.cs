@@ -79,7 +79,11 @@ public partial class MainWindow
     private void SetAlarmFor(CalendarService.Event meeting, TimeSpan at)
     {
         if (Settings.ReadOnly) return;
-        DayPlan.SetOnce(_settings.Alarms, at, meeting.Title, DateTime.Now);
+        if (DayPlan.SetOnce(_settings.Alarms, at, meeting.Title, DateTime.Now) == null)
+        {
+            ShowToast("", L.T("Будильник не поставлен"), L.F("Будильников уже {0} — удалите ненужный в виджете часов", DayPlan.MaxAlarms), null, new SolidColorBrush(ClockOrange));
+            return;
+        }
         _settings.Save();
         var badge = new SolidColorBrush(ClockOrange);
         badge.Freeze();

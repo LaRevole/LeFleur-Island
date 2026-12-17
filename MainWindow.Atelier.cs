@@ -304,7 +304,7 @@ public partial class MainWindow
     // ================================================================ the looks
 
     private readonly Dictionary<string, string> _tabGlyphs = [], _tabNames = [];
-    private string _clockColor = "", _clockPainted = "";
+    private string _clockColor = "";
     private Brush? _clockBrush;
     private RotateTransform? _coverTurn;
 
@@ -357,13 +357,16 @@ public partial class MainWindow
     /// <summary>The pill's clock in its colour (cached to avoid DP churn on every 250 ms tick).</summary>
     private void PaintClock()
     {
-        string want = _clockColor == "accent" ? "accent" : _clockBrush != null ? _clockColor : "fg";
-        if (_clockPainted == want) return;
+        // four ticks a second: painted again only when the colour asked for changed (or a recording's red took over)
+        object want = _clockColor == "accent" ? "Accent" : (object?)_clockBrush ?? "Fg";
+        if (Equals(want, _clockPainted)) return;
         _clockPainted = want;
-        if (want == "accent") CompactTime.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
-        else if (_clockBrush != null) CompactTime.Foreground = _clockBrush;
-        else CompactTime.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+        if (want is Brush b) CompactTime.Foreground = b;
+        else CompactTime.SetResourceReference(TextBlock.ForegroundProperty, want);
     }
+
+    /// <summary>What the pill's clock was painted with last (a brush, or a theme's key); null: something else painted it.</summary>
+    private object? _clockPainted;
 
     /// <summary>The Atelier's looks on the island (with nothing set, the island as it always was). Safe to call any time.</summary>
     private void ApplyAtelier()
@@ -620,7 +623,7 @@ public partial class MainWindow
             AtelierSwitch(L.T("12-часовой формат времени"), _settings.Clock12, "clock.12", v => { _settings.Clock12 = v; AtelierRefresh(); }),
             AtelierSwitch(L.T("Показывать секунды"), _settings.ClockSeconds, "clock.seconds", v => { _settings.ClockSeconds = v; AtelierRefresh(); }),
             AtelierSwitch(L.T("Двоеточие мигает"), Look("clock.blink") == "1", "clock.blink", v => { SetLook("clock.blink", v ? "1" : ""); AtelierRefresh(); }),
-            AtelierSwitch(L.T("Цифры перелистываются"), Look("clock.roll") == "1", "clock.roll", v => { SetLook("clock.roll", v ? "1" : ""); AtelierRefresh(); }),
+            AtelierSwitch(L.T("Цифры перелистываются"), Look("clock.roll", "1") == "1", "clock.roll", v => { SetLook("clock.roll", v ? "1" : "0"); AtelierRefresh(); }),
             ClockLooks());
     }
 

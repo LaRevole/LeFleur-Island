@@ -180,8 +180,12 @@ public sealed class MusicRecordView : Grid
         {
             if (Math.Abs(v - _target) < 0.0005) return;
             _target = v;
-            if (Motion.Reduced) { BeginAnimation(ValueProperty, null); Value = v; return; }
-            BeginAnimation(ValueProperty, new DoubleAnimation(v, TimeSpan.FromMilliseconds(250)) { EasingFunction = new CubicBezierEase(0.645, 0.045, 0.355, 1) });
+            // out of sight (the island folded, another tab) the ring is set, not animated: a quarter-second animation
+            // four times a second kept the window drawing at the screen's rate for nothing
+            if (Motion.Reduced || !IsVisible) { BeginAnimation(ValueProperty, null); Value = v; return; }
+            var a = new DoubleAnimation(v, TimeSpan.FromMilliseconds(250)) { EasingFunction = new CubicBezierEase(0.645, 0.045, 0.355, 1) };
+            Timeline.SetDesiredFrameRate(a, 30);
+            BeginAnimation(ValueProperty, a);
         }
 
         protected override void OnRender(DrawingContext dc)

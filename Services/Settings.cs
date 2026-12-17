@@ -256,10 +256,22 @@ public sealed class Settings
     public bool AggressiveMemoryTrim { get; set; }
     /// <summary>Cap morph/liquid frame loop at 60 FPS on high-refresh monitors to save CPU while keeping animations smooth.</summary>
     public bool Cap60Fps { get; set; } = true;
+    /// <summary>
+    /// The island's window: "composed" (Windows puts it together from what the graphics card drew; only where the
+    /// graphics card draws it) or "layered" (the whole see-through window is copied for every change, as up to 2.4).
+    /// Empty = layered. Read at start.
+    /// </summary>
+    public string WindowMode { get; set; } = "";
     /// <summary>Tint strength over the frosted glass, 20…100 %.</summary>
     public int GlassTint { get; set; } = 72;
     /// <summary>Liquid glass: from clear (0) to nearly opaque (100). Its own value: GlassTint belongs to the other themes.</summary>
     public int LiquidTint { get; set; } = 50;
+    /// <summary>Liquid glass's lens, 0…100: how far in the rounded edge reaches, how strongly it bends, how much it
+    /// splits the colours, how frosted the middle is (100: as before 2.5, 0: clear all over).</summary>
+    public int LiquidBevel { get; set; } = 50;
+    public int LiquidBend { get; set; } = 50;
+    public int LiquidRainbow { get; set; } = 40;
+    public int LiquidFrost { get; set; } = 100;
     /// <summary>The same for the "Полупрозрачная" and "Матовая" themes.</summary>
     public int ClearTint { get; set; } = 70;
     public int MatteTint { get; set; } = 50;
@@ -267,8 +279,10 @@ public sealed class Settings
     public bool BottomFade { get; set; } = true;
     /// <summary>Shimmering colour along the lower edge when idle: none, aurora, sunset, ocean, neon, mono.</summary>
     public string Aura { get; set; } = "aurora";
-    /// <summary>Panels land with a small springy hop.</summary>
+    /// <summary>Panels land with a small springy hop (before 2.5: now <see cref="MotionLevel"/>, which it sets when that's not chosen).</summary>
     public bool Bouncy { get; set; } = true;
+    /// <summary>The island's motion: "off" (least, as with Windows' animations off), "calm" (no bounce, no wobble), "full"; null: from <see cref="Bouncy"/>.</summary>
+    public string? MotionLevel { get; set; }
     public bool FastAnimations { get; set; }
     /// <summary>Header: "hover" = page dots that turn into icons under the cursor, "always" = icons.</summary>
     public string TabIcons { get; set; } = "hover";
@@ -283,6 +297,8 @@ public sealed class Settings
     public bool Karaoke { get; set; } = true;
     /// <summary>Keep active karaoke lyrics above other live activities in the compact pill.</summary>
     public bool KaraokePriority { get; set; }
+    /// <summary>Keep pill right-side data (weather, battery) visible alongside active karaoke lyrics.</summary>
+    public bool ShowDataWithKaraoke { get; set; }
     public bool MirrorNotifications { get; set; } = true;
     public bool MirrorAllApps { get; set; }
     public string CalendarIcs { get; set; } = "";
@@ -531,17 +547,26 @@ public sealed class Settings
 
     private const int CurrentVersion = 4;
 
+    /// <summary>
+    /// The file is there but could be neither read nor copied aside (held by a backup or an antivirus, no rights):
+    /// the defaults in memory never replace it this run — the user's alarms and reminders are read at the next start.
+    /// </summary>
+    internal static bool Untouchable { get; set; }
+    private static bool _toldUntouchable;
+
     internal static Settings Load()
     {
         Settings s;
         bool existed = File.Exists(FilePath);
         FirstRun = !existed;
+        Untouchable = false;
+        lock (WriteLock) { _lastWrittenJson = null; _lastWrittenPath = null; }
         string? plainKey = null;
         try
         {
             if (existed)
             {
-                var text = File.ReadAllText(FilePath);
+                var text = ReadPatiently(FilePath);
                 s = JsonSerializer.Deserialize<Settings>(text) ?? new Settings();
                 // up to 2.0.0 the Gemini key was written as plain text
                 plainKey = (JsonNode.Parse(text) as JsonObject)?["GeminiVoiceApiKey"]?.GetValue<string>();
@@ -553,8 +578,8 @@ public sealed class Settings
             // kept aside before anything is written over it: alarms, to-dos, widgets, keys can be got back from it
             string kept = "";
             try { kept = FilePath + ".broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"); File.Copy(FilePath, kept, overwrite: false); }
-            catch (Exception copy) { kept = "not kept: " + copy.GetType().Name; }
-            Log.Write("settings: unreadable, starting fresh (" + ex.GetType().Name + "), the old file: " + kept);
+            catch (Exception copy) { kept = "not kept: " + copy.GetType().Name; Untouchable = true; }
+            Log.Write("settings: unreadable, starting fresh (" + ex.GetType().Name + "), the old file: " + kept + (Untouchable ? "; nothing is saved over it this run" : ""));
             s = new Settings();
         }
         if (!string.IsNullOrEmpty(plainKey))
@@ -576,6 +601,16 @@ public sealed class Settings
             s.Version = CurrentVersion;
         }
         return s;
+    }
+
+    /// <summary>Read, waiting out a short hold on the file (a backup or an antivirus has it for a moment).</summary>
+    private static string ReadPatiently(string path)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (IOException) when (i < 10) { Thread.Sleep(150); }
+        }
     }
 
     // ------------------------------------------------------------------ --safe
@@ -613,15 +648,28 @@ public sealed class Settings
     public static bool ReadOnly { get; set; }
 
     private static readonly object WriteLock = new();
+    private static string? _lastWrittenJson;
+    private static string? _lastWrittenPath;
     private Timer? _saveSoon;
     private int _saveSoonPending;
 
-    public void Save()
+    /// <summary>Written now; false when it could not be (the file held by another program): it is tried again in a few seconds.</summary>
+    public bool Save()
     {
         Interlocked.Exchange(ref _saveSoonPending, 0);
         _saveSoon?.Change(Timeout.Infinite, Timeout.Infinite);
-        if (ReadOnly) return;
-        Write(Snapshot());
+        if (ReadOnly) return true;
+        if (Write(Snapshot())) return true;
+        SaveAgainLater();
+        return false;
+    }
+
+    private void SaveAgainLater()
+    {
+        if (Untouchable) return;
+        Interlocked.Exchange(ref _saveSoonPending, 1);
+        _saveSoon ??= new Timer(_ => SaveSoonNow());
+        _saveSoon.Change(3000, Timeout.Infinite);
     }
 
     /// <summary>
@@ -650,7 +698,7 @@ public sealed class Settings
         string? json = null;
         try { json = dispatcher == null || dispatcher.CheckAccess() ? Snapshot() : dispatcher.Invoke(Snapshot); }
         catch (Exception ex) { Log.Write("settings: save soon: " + ex.GetType().Name); }
-        if (json != null) Write(json);
+        if (json != null && !Write(json)) SaveAgainLater();
     }
 
     private string Snapshot()
@@ -662,10 +710,20 @@ public sealed class Settings
         return json.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    private static void Write(string json)
+    private static bool Write(string json)
     {
         lock (WriteLock)
         {
+            if (Untouchable)
+            {
+                if (!_toldUntouchable) Log.Write("settings: not saved: the file on disk was never read, it is kept as it is");
+                _toldUntouchable = true;
+                return false;
+            }
+            if (string.Equals(_lastWrittenPath, FilePath, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(_lastWrittenJson, json, StringComparison.Ordinal)
+                && File.Exists(FilePath))
+                return true;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
@@ -673,8 +731,11 @@ public sealed class Settings
                 var tmp = FilePath + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, FilePath, overwrite: true);
+                _lastWrittenPath = FilePath;
+                _lastWrittenJson = json;
+                return true;
             }
-            catch (Exception ex) { Log.Write("settings: not saved (" + ex.GetType().Name + ")"); }
+            catch (Exception ex) { Log.Write("settings: not saved (" + ex.GetType().Name + ")"); return false; }
         }
     }
 

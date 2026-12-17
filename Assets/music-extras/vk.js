@@ -469,7 +469,21 @@
             // the live player, not the one that happened to exist when Windows registered the controls
             play: function () { try { player && player.play(); } catch (e) {} },
             pause: function () { try { player && player.pause(); } catch (e) {} },
-            previoustrack: function () { try { player && player.playPrev(); } catch (e) {} },
+            previoustrack: function () {
+                try {
+                    if (!player) return;
+                    var prevKey = lastKey;
+                    var pos = positionNow();
+                    player.playPrev();
+                    if (pos > 2.5) {
+                        setTimeout(function () {
+                            try {
+                                if (player && lastKey === prevKey && positionNow() < 2.5) player.playPrev();
+                            } catch (e) {}
+                        }, 120);
+                    }
+                } catch (e) {}
+            },
             nexttrack: function () { try { player && player.playNext(); } catch (e) {} }
         };
         Object.keys(h).forEach(function (k) { try { ms.setActionHandler(k, h[k]); } catch (e) {} });

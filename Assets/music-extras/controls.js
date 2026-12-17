@@ -458,6 +458,100 @@
         return 'list';
     }
 
+    function readTrackUrl(site) {
+        try {
+            if (site === 'yandex') {
+                var bar = document.querySelector('[class*="PlayerBar" i]') || document;
+                var links = bar.querySelectorAll('a[href*="/track/"]');
+                for (var i = 0; i < links.length; i++) {
+                    var href = links[i].getAttribute('href') || '';
+                    var m = href.match(/\/(?:album\/\d+\/)?track\/\d+/);
+                    if (m) return 'https://' + location.hostname + m[0];
+                }
+                var cur = location.pathname.match(/^\/(?:album\/\d+\/)?track\/\d+/);
+                if (cur) return 'https://' + location.hostname + cur[0];
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function normalizeTokens(s) {
+        return String(s || '').toLowerCase()
+            .replace(/ё/g, 'е')
+            .replace(/[^a-zа-я0-9]+/gi, ' ')
+            .trim()
+            .split(/\s+/)
+            .filter(function (t) { return t.length >= 2; });
+    }
+
+    function playTrack(artist, title) {
+        var site = detectSite();
+        if (site !== 'yandex') return false;
+        try {
+            var path = location.pathname || '';
+            if (/\/(?:album\/\d+\/)?track\/\d+/.test(path)) {
+                var pageSelectors = [
+                    '[class*="PageHeader" i] button[data-test-id="PLAY_BUTTON"]',
+                    '[class*="PageHeader" i] button[aria-label*="Слушать" i]',
+                    '[class*="PageHeader" i] button[aria-label*="Воспроизвести" i]',
+                    '[class*="PageHeader" i] button[aria-label*="Play" i]',
+                    'main button[data-test-id="PLAY_BUTTON"]',
+                    'main button[class*="PlayButton" i]',
+                    'main button[aria-label*="Слушать" i]'
+                ];
+                for (var i = 0; i < pageSelectors.length; i++) {
+                    var btn = document.querySelector(pageSelectors[i]);
+                    if (btn && !isDisabled(btn)) {
+                        var lbl = labelOf(btn);
+                        if (lbl.indexOf('пауз') >= 0 || lbl.indexOf('pause') >= 0) return true;
+                        if (clickEl(btn)) return true;
+                    }
+                }
+            }
+
+            var titleTokens = normalizeTokens(title);
+            var artistTokens = normalizeTokens(artist);
+            if (titleTokens.length === 0) return false;
+            var rows = document.querySelectorAll('[data-test-id="TRACK"], [class*="Track_root" i], [class*="HorizontalCard" i], [class*="CommonTrack" i], .d-track');
+            var bestRow = null;
+            var bestScore = 0;
+            for (var r = 0; r < rows.length; r++) {
+                var row = rows[r];
+                var txt = (row.textContent || '').toLowerCase().replace(/ё/g, 'е');
+                if (!txt) continue;
+                var matchedTitle = 0;
+                for (var t = 0; t < titleTokens.length; t++)
+                    if (txt.indexOf(titleTokens[t]) >= 0) matchedTitle++;
+                if (matchedTitle === 0 || matchedTitle * 2 < titleTokens.length) continue;
+                var score = matchedTitle * 10;
+                for (var a = 0; a < artistTokens.length; a++)
+                    if (txt.indexOf(artistTokens[a]) >= 0) score += 6;
+                if (row.querySelector('a[href*="/track/"]')) score += 3;
+                if (score > bestScore) { bestScore = score; bestRow = row; }
+            }
+            if (bestRow) {
+                var playSelectors = [
+                    'button[data-test-id*="PLAY" i]',
+                    'button[aria-label*="Слушать" i]',
+                    'button[aria-label*="Воспроизвести" i]',
+                    'button[aria-label*="Play" i]',
+                    '[class*="PlayButton" i]',
+                    '[class*="Cover" i] button',
+                    'button'
+                ];
+                for (var p = 0; p < playSelectors.length; p++) {
+                    var pbtn = bestRow.querySelector(playSelectors[p]);
+                    if (pbtn && !isDisabled(pbtn) && !isDislikeElement(pbtn)) {
+                        if (clickEl(pbtn)) return true;
+                    }
+                }
+                bestRow.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
     var lastJson = '';
     function sync(force) {
         try {
@@ -492,7 +586,8 @@
                 position: timeline ? timeline.position : null,
                 duration: timeline ? timeline.duration : null,
                 playing: timeline ? timeline.playing : null,
-                canSeek: timeline ? timeline.canSeek : false
+                canSeek: timeline ? timeline.canSeek : false,
+                trackUrl: readTrackUrl(site)
             };
             var json = JSON.stringify(payload);
             if (force || json !== lastJson) {
@@ -860,7 +955,8 @@
         toggleShuffle: function () { return clickKind('shuffle'); },
         getVolume: function () { return readSiteVolume(detectSite()); },
         setVolume: setSiteVolume,
-        seek: seekSite
+        seek: seekSite,
+        playTrack: playTrack
     };
 
     document.addEventListener('click', function () { setTimeout(sync, 160); }, true);

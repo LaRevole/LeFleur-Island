@@ -40,4 +40,41 @@ public class AntigravityTests
         Assert.Equal("error", n.Kind);
         Assert.Equal("quota exceeded", n.Message);
     }
+
+    private const string Ours = @"C:\Users\a\AppData\Local\Programs\DynamicIsland\DynamicIsland.exe --hook Stop --src antigravity";
+
+    private static JsonObject Hook(string command) => new()
+    {
+        ["enabled"] = true, ["Stop"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = command }),
+    };
+
+    private static string? CommandOf(JsonObject root, string key) => root[key]?["Stop"]?[0]?["command"]?.GetValue<string>();
+
+    [Fact]
+    public void Someone_elses_atoll_entry_is_kept_and_ours_goes_beside_it()
+    {
+        var root = new JsonObject { ["atoll"] = Hook(@"node C:\tools\atoll-notify.js") };
+        AntigravityHooks.Put(root, Ours);
+        AntigravityHooks.Put(root, Ours);   // installed again (a new version): still one of ours
+        Assert.Equal(@"node C:\tools\atoll-notify.js", CommandOf(root, "atoll"));
+        Assert.Equal(Ours, CommandOf(root, "atoll-2"));
+        Assert.Equal(2, root.Count);
+        Assert.Equal(Ours, AntigravityHooks.CommandIn(root));
+
+        AntigravityHooks.RemoveOurs(root);   // uninstalled
+        Assert.Equal(@"node C:\tools\atoll-notify.js", CommandOf(root, "atoll"));
+        Assert.Single(root);
+        Assert.Null(AntigravityHooks.CommandIn(root));
+    }
+
+    [Fact]
+    public void Our_own_atoll_entry_is_replaced_in_place()
+    {
+        // the one before was written with the exe's 8.3 path (a space in the user's folder)
+        var root = new JsonObject { ["atoll"] = Hook(@"C:\Users\JOHNSM~1\AppData\Local\Programs\DYNAMI~1\DYNAMI~1.EXE --hook Stop --src antigravity"), ["lint"] = Hook("npx eslint .") };
+        AntigravityHooks.Put(root, Ours);
+        Assert.Equal(Ours, CommandOf(root, "atoll"));
+        Assert.Equal("npx eslint .", CommandOf(root, "lint"));
+        Assert.Equal(2, root.Count);
+    }
 }

@@ -46,11 +46,23 @@ public static class DayPlan
         return (meeting, new TimeSpan(at.Hour, at.Minute / 5 * 5, 0));
     }
 
-    /// <summary>A one-time alarm for that time: an old one-time alarm that has rung is used again, so they don't pile up.</summary>
-    public static Alarm SetOnce(List<Alarm> alarms, TimeSpan time, string label, DateTime now)
+    /// <summary>The clock widget shows (and lets one edit) this many.</summary>
+    public const int MaxAlarms = 4;
+
+    /// <summary>
+    /// A one-time alarm for that time: an old one-time alarm that has rung is used again, so they don't pile up (one
+    /// the user only turned off is theirs and kept). Null when all the places are taken: a fifth alarm would ring
+    /// with no way to see or turn it off.
+    /// </summary>
+    public static Alarm? SetOnce(List<Alarm> alarms, TimeSpan time, string label, DateTime now)
     {
-        var a = alarms.FirstOrDefault(x => x.Days == 0 && !x.Enabled && x.Snoozed == null);
-        if (a == null) alarms.Add(a = new Alarm());
+        var a = alarms.FirstOrDefault(x => x.Days == 0 && x.Enabled && x.Time == time)
+                ?? alarms.FirstOrDefault(x => x.Days == 0 && !x.Enabled && x.Snoozed == null && x.LastRang != default);
+        if (a == null)
+        {
+            if (alarms.Count >= MaxAlarms) return null;
+            alarms.Add(a = new Alarm());
+        }
         a.Time = time;
         a.Days = 0;
         a.Label = label;

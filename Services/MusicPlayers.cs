@@ -134,6 +134,56 @@ public static class MusicPlayers
     }
 
     /// <summary>
+    /// Reads all track paths inside AIMP playlist files (<c>*.aimppl4</c>), returning the playlist path and
+    /// 0-based index where <paramref name="targetPath"/> lives (plus <paramref name="currentPath"/>'s index if in the same playlist).
+    /// </summary>
+    public static (string PlaylistPath, int TargetIndex, int CurrentIndex)? FindTrackInAimpPlaylists(
+        string targetPath, string? currentPath = null, string? aimpPlaylistsDir = null)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath)) return null;
+        var plsDir = aimpPlaylistsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AIMP", "PLS");
+        if (!Directory.Exists(plsDir)) return null;
+        try
+        {
+            foreach (var pls in Directory.EnumerateFiles(plsDir, "*.aimppl4"))
+            {
+                var entries = ReadAimpPlaylistEntries(pls);
+                int targetIdx = entries.FindIndex(p => AimpRemote.SamePath(p, targetPath));
+                if (targetIdx < 0) continue;
+                int curIdx = !string.IsNullOrWhiteSpace(currentPath)
+                    ? entries.FindIndex(p => AimpRemote.SamePath(p, currentPath))
+                    : -1;
+                // Prefer the playlist that also holds the currently playing track
+                if (curIdx >= 0 || string.IsNullOrWhiteSpace(currentPath))
+                    return (pls, targetIdx, curIdx);
+            }
+            // Second pass if currentPath wasn't in the same playlist: still report which playlist has the track
+            foreach (var pls in Directory.EnumerateFiles(plsDir, "*.aimppl4"))
+            {
+                var entries = ReadAimpPlaylistEntries(pls);
+                int targetIdx = entries.FindIndex(p => AimpRemote.SamePath(p, targetPath));
+                if (targetIdx >= 0) return (pls, targetIdx, -1);
+            }
+        }
+        catch { /* unreadable playlist */ }
+        return null;
+    }
+
+    private static List<string> ReadAimpPlaylistEntries(string playlistFile)
+    {
+        var list = new List<string>();
+        foreach (var rawLine in File.ReadLines(playlistFile, System.Text.Encoding.Unicode))
+        {
+            if (rawLine.Length < 4 || (rawLine[1] != ':' && !rawLine.StartsWith(@"\\", StringComparison.Ordinal))) continue;
+            int bar = rawLine.IndexOf('|');
+            var p = (bar > 0 ? rawLine[..bar] : rawLine).Trim();
+            if (Types.Contains(Path.GetExtension(p).ToLowerInvariant()))
+                list.Add(p);
+        }
+        return list;
+    }
+
+    /// <summary>
     /// Searches AIMP playlists (%APPDATA%\AIMP\PLS\*.aimppl4) and local music folders for a saved favorite
     /// ("Artist — Title" or "Title") whose file path wasn't cached yet.
     /// </summary>

@@ -38,12 +38,15 @@ public partial class MainWindow
 
     // ================================================================ the timer
 
-    /// <summary>The track the island shows: what "till the end of the track" waits to end.</summary>
-    private string? PlayingTrack() => _lastMedia is { } m && m.Title.Length > 0 ? m.AppId + "\n" + m.Title + "\n" + m.Artist : null;
+    /// <summary>
+    /// The player's track: what "till the end of the track" waits to end. The player's own state, not what the island
+    /// shows (it hides a song paused for two minutes, which must not look like the song ending).
+    /// </summary>
+    private string? PlayingTrack() => _playerMedia is { } m && m.Title.Length > 0 ? m.AppId + "\n" + m.Title + "\n" + m.Artist : null;
 
     private TimeSpan? TrackLeft()
     {
-        if (_lastMedia is not { } m || m.Duration <= TimeSpan.Zero) return null;
+        if (_playerMedia is not { } m || m.Duration <= TimeSpan.Zero) return null;
         var left = m.Duration - m.CurrentPosition;
         return left < TimeSpan.Zero ? TimeSpan.Zero : left;
     }
@@ -92,11 +95,19 @@ public partial class MainWindow
         UpdateSleepTile();
     }
 
+    private long _sleepWall;
+    private ulong _sleepAwake;
+
     /// <summary>Once a second (the slow tick).</summary>
     private void WatchSleepTimer()
     {
-        if (!_sleep.Active) return;
-        switch (_sleep.Tick(DateTime.Now, PlayingTrack(), TrackLeft()))
+        if (!_sleep.Active) { _sleepWall = 0; return; }
+        // how long the PC slept since the tick before: the clock went on, the awake time did not
+        long wall = DateTime.UtcNow.Ticks;
+        Native.QueryUnbiasedInterruptTime(out ulong awake);
+        var asleep = _sleepWall == 0 ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Max(0, wall - _sleepWall - (long)(awake - _sleepAwake)));
+        (_sleepWall, _sleepAwake) = (wall, awake);
+        switch (_sleep.Tick(DateTime.Now, PlayingTrack(), TrackLeft(), asleep))
         {
             case SleepTimer.Step.Warn: WarnSleep(); break;
             case SleepTimer.Step.Act: _ = SleepNow(_settings.SleepAction); break;
@@ -152,7 +163,7 @@ public partial class MainWindow
         return l.TotalHours >= 1 ? $"{(int)l.TotalHours}:{l.Minutes:00}:{l.Seconds:00}" : $"{l.Minutes:00}:{l.Seconds:00}";
     }
 
-    private double SleepProgress() => _sleep.Progress(DateTime.Now, PlayingTrack(), TrackLeft(), _lastMedia?.Duration ?? TimeSpan.Zero);
+    private double SleepProgress() => _sleep.Progress(DateTime.Now, PlayingTrack(), TrackLeft(), _playerMedia?.Duration ?? TimeSpan.Zero);
 
     private string SleepStatus()
     {

@@ -42,6 +42,28 @@ internal static class Composition
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int CreateDesktopWindowTarget(IntPtr self, IntPtr hwnd, int isTopmost, out IntPtr target);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int CreateSurfaceForSwapChain(IntPtr self, IntPtr swapChain, out IntPtr surface);
+
+    /// <summary>A picture DWM shows straight from a swap chain Atoll draws into (or null).</summary>
+    public static ICompositionSurface? SurfaceFor(IntPtr swapChain)
+    {
+        var compositor = Compositor;
+        if (compositor == null) return null;
+        // ICompositorInterop: no projection either
+        var iid = new Guid("25297D5C-3AD4-4C9C-B5CF-E36A38512330");
+        IntPtr unknown = ((WinRT.IWinRTObject)compositor).NativeObject.ThisPtr;
+        if (Marshal.QueryInterface(unknown, in iid, out var interop) != 0) return null;
+        try
+        {
+            var create = Marshal.GetDelegateForFunctionPointer<CreateSurfaceForSwapChain>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(interop), 4 * IntPtr.Size));
+            int hr = create(interop, swapChain, out var surface);
+            if (hr != 0 || surface == IntPtr.Zero) { Log.Write($"composition: no picture for the swap chain (0x{hr:X8})"); return null; }
+            try { return WinRT.MarshalInterface<ICompositionSurface>.FromAbi(surface); }
+            finally { Marshal.Release(surface); }
+        }
+        finally { Marshal.Release(interop); }
+    }
 
     /// <summary>A composition tree for this window (above its own content when topmost), or null.</summary>
     public static DesktopWindowTarget? TargetFor(IntPtr hwnd, bool topmost)

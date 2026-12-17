@@ -1164,3 +1164,48 @@ Alt + клик по части острова	Alt + click a part of the island	A
 {0} через…	{0} in…	{0} через…	{0} en…	{0} in…	{0} em…	多久后{0}…
 Настроить…	Set up…	Налаштувати…	Configurar…	Einrichten…	Configurar…	设置…
 Доброе утро	Good morning	Доброго ранку	Buenos días	Guten Morgen	Bom dia	早上好
+Глубина края	Edge depth	Глибина краю	Profundidad del borde	Randtiefe	Profundidade da borda	边缘深度
+Сила линзы	Lens strength	Сила лінзи	Fuerza de la lente	Linsenstärke	Força da lente	透镜强度
+Радужный край	Rainbow edge	Веселковий край	Borde irisado	Regenbogenrand	Borda arco-íris	彩虹边缘
+Матовость	Frost	Матовість	Esmerilado	Mattierung	Fosco	磨砂度
+Движение	Motion	Рух	Movimiento	Bewegung	Movimento	动效
+Выкл	Off	Вимк	No	Aus	Desl.	关
+Сдержанно	Subtle	Стримано	Sutil	Dezent	Sutil	克制
+Выразительно	Expressive	Виразно	Expresivo	Lebhaft	Expressivo	生动
+Анимации выключены в параметрах Windows — островок двигается по минимуму	Animations are off in Windows settings — the island moves as little as it can	Анімації вимкнено в параметрах Windows — острівець рухається мінімально	Las animaciones están desactivadas en la configuración de Windows: la isla se mueve lo mínimo	Animationen sind in den Windows-Einstellungen aus – die Insel bewegt sich so wenig wie möglich	As animações estão desativadas nas configurações do Windows — a ilha se move o mínimo	Windows 设置中已关闭动画——灵动岛只做最少的动效
+Напомню {0}, но файл настроек сейчас занят другой программой — сохраню, как только освободится	I'll remind you {0}, but another program is holding the settings file — I'll save it as soon as it's free	Нагадаю {0}, але файл налаштувань зараз зайнятий іншою програмою — збережу, щойно звільниться	Te lo recordaré {0}, pero otro programa tiene ocupado el archivo de ajustes: lo guardaré en cuanto se libere	Ich erinnere dich {0}, aber ein anderes Programm hält die Einstellungsdatei – ich speichere, sobald sie frei ist	Vou lembrar {0}, mas outro programa está usando o arquivo de configurações — salvo assim que ficar livre	将在 {0} 提醒你，但设置文件正被其他程序占用——释放后立即保存
+Будильник не поставлен	Alarm not set	Будильник не встановлено	Alarma no puesta	Wecker nicht gestellt	Alarme não definido	未设置闹钟
+Будильников уже {0} — удалите ненужный в виджете часов	There are already {0} alarms — delete one you don't need in the clock widget	Будильників уже {0} — видаліть зайвий у віджеті годинника	Ya hay {0} alarmas: borra una que no necesites en el widget del reloj	Es gibt schon {0} Wecker – lösche einen überflüssigen im Uhr-Widget	Já existem {0} alarmes — apague um que não precisa no widget do relógio	已有 {0} 个闹钟——请在时钟小组件中删除不需要的
+Высота	Height	Висота	Altura	Höhe	Altura	高度
+Углы	Corners	Кути	Esquinas	Ecken	Cantos	圆角
+Нажатие	Press	Натискання	Pulsación	Drücken	Toque	按压
+Желе	Jelly	Желе	Gelatina	Wackeln	Gelatina	果冻
+Появление содержимого	Content appearing	Поява вмісту	Aparición del contenido	Einblenden des Inhalts	Surgimento do conteúdo	内容出现
+Курсор: ведущая точка	Cursor: leading point	Курсор: провідна точка	Cursor: punto guía	Zeiger: führender Punkt	Cursor: ponto guia	光标：引导点
+Курсор: тело	Cursor: body	Курсор: тіло	Cursor: cuerpo	Zeiger: Körper	Cursor: corpo	光标：主体
+{0} — показать или скрыть	{0} — show or hide	{0} — показати або сховати	{0}: mostrar u ocultar	{0} – ein- oder ausblenden	{0} — mostrar ou ocultar	{0} — 显示或隐藏
+Нагрузка	Load	Навантаження	Carga	Auslastung	Carga	负载
+Сама панель тоже чуть нагружает: для чистых замеров закройте её	The panel itself adds a little load: close it for clean measurements	Сама панель теж трохи навантажує: для чистих вимірів закрийте її	El propio panel añade algo de carga: ciérralo para medir limpio	Das Panel selbst kostet etwas: für saubere Messungen schließen	O próprio painel acrescenta um pouco de carga: feche-o para medir sem interferência	面板本身也会带来少量负载：要准确测量请关闭它
+Пружины	Springs	Пружини	Muelles	Federn	Molas	弹簧
+отклик	response	відгук	respuesta	Ansprechzeit	resposta	响应
+затухание	damping	загасання	amortiguación	Dämpfung	amortecimento	阻尼
+{0:0.00} с	{0:0.00} s	{0:0.00} с	{0:0.00} s	{0:0.00} s	{0:0.00} s	{0:0.00} 秒
+Стекло	Glass	Скло	Cristal	Glas	Vidro	玻璃
+Края стекла видны в оформлении «Жидкое стекло»	The glass edges show in the Liquid glass look	Краї скла видно в оформленні «Рідке скло»	Los bordes del cristal se ven con el estilo Cristal líquido	Die Glaskanten sieht man im Stil „Flüssiges Glas“	As bordas do vidro aparecem no visual Vidro líquido	玻璃边缘在“液态玻璃”外观中可见
+Хвост в движении	Trail in motion	Хвіст у русі	Estela en movimiento	Nachziehen in Bewegung	Rastro em movimento	运动拖尾
+Радуга в движении	Rainbow in motion	Веселка в русі	Arcoíris en movimiento	Regenbogen in Bewegung	Arco-íris em movimento	运动彩虹
+Скопировать значения	Copy values	Скопіювати значення	Copiar valores	Werte kopieren	Copiar valores	复制数值
+Отладка островка	Island debugging	Налагодження острівця	Depuración de la isla	Insel-Debugging	Depuração da ilha	灵动岛调试
+Кадры островка: покой	Island frames: at rest	Кадри острівця: спокій	Fotogramas de la isla: en reposo	Bilder der Insel: Ruhe	Quadros da ilha: em repouso	灵动岛帧：静止
+Кадры островка: {0:0} в секунду	Island frames: {0:0} per second	Кадри острівця: {0:0} на секунду	Fotogramas de la isla: {0:0} por segundo	Bilder der Insel: {0:0} pro Sekunde	Quadros da ilha: {0:0} por segundo	灵动岛帧：每秒 {0:0}
+Время кадра: {0:0.0} мс, худшее {1:0.0} мс	Frame time: {0:0.0} ms, worst {1:0.0} ms	Час кадру: {0:0.0} мс, найгірший {1:0.0} мс	Tiempo de fotograma: {0:0.0} ms, peor {1:0.0} ms	Bildzeit: {0:0.0} ms, schlechteste {1:0.0} ms	Tempo de quadro: {0:0.0} ms, pior {1:0.0} ms	帧时间：{0:0.0} 毫秒，最差 {1:0.0} 毫秒
+Наша работа за кадр: {0:0.00} мс	Our work per frame: {0:0.00} ms	Наша робота за кадр: {0:0.00} мс	Nuestro trabajo por fotograma: {0:0.00} ms	Unsere Arbeit pro Bild: {0:0.00} ms	Nosso trabalho por quadro: {0:0.00} ms	每帧我们的工作：{0:0.00} 毫秒
+Процессор: {0:0.0}% одного ядра, {1:0.00}% всего	CPU: {0:0.0}% of one core, {1:0.00}% overall	Процесор: {0:0.0}% одного ядра, {1:0.00}% усього	CPU: {0:0.0}% de un núcleo, {1:0.00}% en total	CPU: {0:0.0} % eines Kerns, {1:0.00} % gesamt	CPU: {0:0.0}% de um núcleo, {1:0.00}% no total	CPU：单核 {0:0.0}%，总计 {1:0.00}%
+Видеокарта: нет данных	GPU: no data	Відеокарта: немає даних	GPU: sin datos	GPU: keine Daten	GPU: sem dados	GPU：无数据
+Видеокарта: {0:0.0}%	GPU: {0:0.0}%	Відеокарта: {0:0.0}%	GPU: {0:0.0}%	GPU: {0:0.0} %	GPU: {0:0.0}%	GPU：{0:0.0}%
+Память: {0} МБ своей, {1} МБ в работе, {2} МБ у .NET	Memory: {0} MB private, {1} MB working set, {2} MB .NET	Пам'ять: {0} МБ власної, {1} МБ у роботі, {2} МБ у .NET	Memoria: {0} MB privada, {1} MB en uso, {2} MB de .NET	Speicher: {0} MB privat, {1} MB in Gebrauch, {2} MB .NET	Memória: {0} MB privada, {1} MB em uso, {2} MB do .NET	内存：私有 {0} MB，工作集 {1} MB，.NET {2} MB
+Выбрать плеер	Choose the player	Вибрати плеєр	Elegir el reproductor	Player wählen	Escolher o player	选择播放器
+{0} · играет	{0} · playing	{0} · грає	{0} · sonando	{0} · spielt	{0} · tocando	{0} · 正在播放
+Открыть плеер	Open the player	Відкрити плеєр	Abrir el reproductor	Player öffnen	Abrir o player	打开播放器
+Плеер	Player	Плеєр	Reproductor	Player	Player	播放器
+Окно плеера не найдено	The player's window wasn't found	Вікно плеєра не знайдено	No se encontró la ventana del reproductor	Das Player-Fenster wurde nicht gefunden	A janela do player não foi encontrada	未找到播放器窗口

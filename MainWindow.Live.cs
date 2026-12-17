@@ -67,6 +67,7 @@ public partial class MainWindow
         Safely("shell hook", InitShellHook);
         Safely("check page", InitSelfCheck);
         Safely("widgets", InitWidgets);
+        Safely("system settings", WatchSystemSettings);
         Safely("welcome", InitWelcome);
 
         Safely("timer page", InitTimerPage);
@@ -90,7 +91,7 @@ public partial class MainWindow
         WatchTyping();
         UpdateIdleDim();
         _timer.Tick();
-        UpdateEyesVisibility();
+        SyncMusicShown();
 
         string? icon = null, text = null;
         double ring = -1;
@@ -135,7 +136,7 @@ public partial class MainWindow
                 var mins = (int)Math.Ceiling((ev.Start - DateTime.Now).TotalMinutes);
                 lives.Add(("event", "\uE787", mins <= 0 ? L.F("Сейчас: {0}", Shorten(ev.Title, 26)) : L.F("{0} · через {1} мин", Shorten(ev.Title, 22), mins), -1, ringBrush));
             }
-            if (_lastMedia?.IsPlaying == true)
+            if (MusicOn)
             {
                 string? karaoke = _settings.Karaoke && !NoKaraokeHere && _currentLyrics?.Synced == true && LyricCur.Text is { Length: > 0 } line && line != "♪" ? line : null;   // the whole line: the island grows to fit it
                 if (_settings.KaraokePriority && karaoke != null) lives.Insert(0, ("music", null, karaoke, -1, ringBrush));
@@ -148,6 +149,9 @@ public partial class MainWindow
         if (pick.Id == null) { pick = lives.FirstOrDefault(); if (_liveChoice != null && lives.All(l => l.Id != _liveChoice)) _liveChoice = null; }
         _liveIds = lives.Select(l => l.Id).ToList();
         if (pick.Id != null) { icon = pick.Icon; text = pick.Text; ring = pick.Ring; ringBrush = pick.Brush; }
+        // a second activity stands apart from the pill in a bubble of its own
+        var other = lives.Count >= 2 ? lives.First(l => l.Id != pick.Id) : default;
+        UpdateSplit(other.Id, other.Icon, other.Ring, other.Brush);
         UpdateLiveDots(pick.Id);
         UpdateDiscordPill();
 
@@ -156,27 +160,27 @@ public partial class MainWindow
         {
             LiveIcon.Text = icon;
             LiveRing.Stroke = ringBrush;
-            int ringStep = ring > 0 ? Math.Clamp((int)Math.Round(ring * 200), 1, 200) : 0;
-            if (ringStep != _lastRingStep)
-            {
-                _lastRingStep = ringStep;
-                LiveRing.Data = ringStep > 0 ? RingGeometry(22, 2.5, ringStep / 200.0) : null;
-            }
-            Eyes.Visibility = MiniArt.Visibility = Visibility.Collapsed;
+            // a job's percentage glides; a spinner (a download) or a call's light just steps
+            SetRing(LiveRing, _liveRingAt, 22, 2.5, ring, glide: pick.Id is "timer" or "progress" or "sleep" && pick.Id == _liveTextOf);
         }
+        UpdateEyesVisibility();
         // karaoke has its own view (light running over the words, lines springing in); anything else is plain text
         bool kara = pick.Id == "music" && text != null && _mode == Mode.Compact;
         if (kara != (Karaoke.Visibility == Visibility.Visible))
         {
             Karaoke.Visibility = kara ? Visibility.Visible : Visibility.Collapsed;
             CompactTime.Visibility = kara ? Visibility.Collapsed : Visibility.Visible;
+            UpdatePillRight();
             if (!kara) MorphSprings(grow: true);   // back to the island's usual width spring
         }
         if (kara) Karaoke.Tint = _albumColor;
         else if (text != null)
         {
-            ClearClockFx();
-            CompactTime.Text = text;
+            // the same countdown's numbers changing turn over like a drum; measures (a game's frames, a speed, a
+            // percentage) change too often for one: they just change
+            bool same = pick.Id == _liveTextOf;
+            if (!same) ClearClockFx();
+            if (CompactTime.Text != text) SetRolling(CompactTime, text, roll: same && _mode == Mode.Compact && RollsDigits(pick.Id));
             if (_compactTimeCustomBrush)
             {
                 _compactTimeCustomBrush = false;
@@ -184,6 +188,16 @@ public partial class MainWindow
             }
             PaintClock();
         }
+        string? owner = text != null && !kara ? pick.Id : null;
+        if (owner == null && _liveTextOf != null)
+        {
+            // the activity's gone: the clock back in its line at once, not a tick later
+            _liveTextOf = null;
+            ClearClockFx();
+            CompactTime.Text = _pillClock;
+            PaintClock();
+        }
+        _liveTextOf = owner;
 
         // right side: privacy dots + unread badge
         MicDot.Visibility = _privacy.Mic.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -194,7 +208,7 @@ public partial class MainWindow
             _lastUnread = _unread;
             UnreadText.Text = _unread > 99 ? "99+" : _unread.ToString();
         }
-        if (text != null && text.Length > 18)   // keep the pill compact
+        if (text != null && text.Length > 18 && !(kara && _settings.ShowDataWithKaraoke))   // keep the pill compact
         {
             CompactWeather.Visibility = Visibility.Collapsed;
             if (_pillBattery != null) _pillBattery.Visibility = Visibility.Collapsed;
@@ -214,9 +228,9 @@ public partial class MainWindow
     }
 
     private string? _liveChoice;            // the activity the user switched to with the wheel
+    private string? _liveTextOf;            // whose text the pill shows now (its digits roll while it stays the same)
     private List<string> _liveIds = [];
     private string _lastLiveDotsKey = "";
-    private int _lastRingStep = -1;
     private int _lastUnread = -1;
 
     /// <summary>Wheel over the folded pill: next activity (or the previous one).</summary>
@@ -233,7 +247,9 @@ public partial class MainWindow
     /// <summary>Small dots under the pill's content: how many activities there are and which one is shown.</summary>
     private void UpdateLiveDots(string? current)
     {
-        bool show = _liveIds.Count > 1 && _mode == Mode.Compact && !Vertical;
+        // two: the second one is in its bubble beside the pill, nothing to count
+        bool apart = _split.Target > 0 && _liveIds.Count == 2;
+        bool show = _liveIds.Count > 1 && !apart && _mode == Mode.Compact && !Vertical;
         LiveDots.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         string key = show ? string.Join("|", _liveIds) + "#" + (current ?? "") : "";
         if (key == _lastLiveDotsKey) return;

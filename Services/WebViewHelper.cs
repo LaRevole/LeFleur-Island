@@ -27,8 +27,8 @@ public static class WebViewHelper
         "--disable-features=DeviceBoundSessions,EnableBoundSessionCredentials,DeviceBoundSessionsRefreshQuota,SpareRendererForSitePerProcess,Translate,OptimizationHints,MediaRouter,BackForwardCache,Prerender2,HeavyAdIntervention,SpeculativeServiceWorkerStartup,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion " +
         "--process-per-site " +
         "--renderer-process-limit=2 " +
-        "--disk-cache-size=33554432 " +
-        "--media-cache-size=16777216 " +
+        "--disk-cache-size=4194304 " +
+        "--media-cache-size=2097152 " +
         "--autoplay-policy=no-user-gesture-required " +
         "--disable-backgrounding-occluded-windows " +
         "--disable-background-networking " +
@@ -36,8 +36,7 @@ public static class WebViewHelper
         "--disable-domain-reliability " +
         "--disable-breakpad " +
         "--disable-sync " +
-        "--no-pings " +
-        "--js-flags=--optimize-for-size";
+        "--no-pings";
 
     private const string ScrollbarCss = """
         * {
@@ -63,10 +62,6 @@ public static class WebViewHelper
             background: rgba(255, 255, 255, 0.50) !important;
             border: 2px solid transparent !important;
             background-clip: padding-box !important;
-        }
-        html.atoll-bg *, html.atoll-bg *::before, html.atoll-bg *::after {
-            animation-play-state: paused !important;
-            transition: none !important;
         }
         """;
 
@@ -136,8 +131,6 @@ public static class WebViewHelper
             core.MemoryUsageTargetLevel = keepNormal
                 ? CoreWebView2MemoryUsageTargetLevel.Normal
                 : CoreWebView2MemoryUsageTargetLevel.Low;
-            if (!core.IsSuspended)
-                _ = core.ExecuteScriptAsync($"document.documentElement?.classList.toggle('atoll-bg', {(active ? "false" : "true")});");
         }
         catch (Exception ex) { Log.Write("webview: active: " + ex.GetType().Name); }
     }
@@ -174,12 +167,13 @@ public static class WebViewHelper
 
     private static DateTime _lastProcessTrim = DateTime.MinValue;
 
-    /// <summary>Trims inactive OS working-set pages from child WebView2 processes (Browser/GPU/Renderer) on a 15 s cooldown.</summary>
+    /// <summary>Trims inactive OS working-set pages from child WebView2 processes when explicitly requested.</summary>
     public static void TrimProcesses(CoreWebView2? core, bool force = false)
     {
         if (core == null) return;
+        if (!force && !Settings.Current.AggressiveMemoryTrim) return;
         var now = DateTime.Now;
-        if (!force && (now - _lastProcessTrim).TotalSeconds < 15) return;
+        if (!force && (now - _lastProcessTrim).TotalSeconds < 45) return;
         _lastProcessTrim = now;
         try
         {

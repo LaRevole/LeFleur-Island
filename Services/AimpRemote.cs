@@ -496,6 +496,57 @@ public sealed class AimpRemote : IDisposable
         });
     }
 
+    public bool Play()
+    {
+        IntPtr aimp;
+        lock (_lock) aimp = _aimpHwnd;
+        if (aimp == IntPtr.Zero) return false;
+        bool ok = SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PLAY, IntPtr.Zero);
+        if (ok) ScheduleRefresh(full: false);
+        return ok;
+    }
+
+    /// <summary>
+    /// Steps through the current playlist by <paramref name="delta"/> tracks (positive = Next, negative = Previous)
+    /// without re-adding the file to AIMP's playlist, then verifies playback started on <paramref name="expectedPath"/>.
+    /// </summary>
+    public bool TryStepToFile(int delta, string expectedPath)
+    {
+        if (Math.Abs(delta) > 40) return false;
+        IntPtr aimp;
+        lock (_lock) aimp = _aimpHwnd;
+        if (aimp == IntPtr.Zero) return false;
+        if (delta == 0) return Play();
+
+        // Pause first so stepping across intermediate tracks does not play snippets aloud
+        if (GetProp(aimp, AIMP_RA_PROPERTY_PLAYER_STATE) == 2)
+            SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PAUSE, IntPtr.Zero);
+
+        int cmd = delta > 0 ? AIMP_RA_CMD_NEXT : AIMP_RA_CMD_PREV;
+        int steps = Math.Abs(delta);
+        for (int i = 0; i < steps; i++)
+        {
+            if (!SendAimpDelivered(aimp, WM_AIMP_COMMAND, cmd, IntPtr.Zero)) return false;
+            Thread.Sleep(18);
+        }
+        Thread.Sleep(90);
+        var info = ReadRemoteFileInfo();
+        if (info != null && SamePath(info.FileName, expectedPath))
+        {
+            SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PLAY, IntPtr.Zero);
+            ScheduleRefresh(full: true);
+            return true;
+        }
+        return false;
+    }
+
+    internal static bool SamePath(string? a, string? b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+        try { return string.Equals(Path.GetFullPath(a.Trim()), Path.GetFullPath(b.Trim()), StringComparison.OrdinalIgnoreCase); }
+        catch { return string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase); }
+    }
+
     public void Pause()
     {
         IntPtr aimp;
@@ -524,18 +575,20 @@ public sealed class AimpRemote : IDisposable
         });
     }
 
-    public void Previous()
+    public async Task PreviousAsync()
     {
         IntPtr aimp;
         lock (_lock) aimp = _aimpHwnd;
         if (aimp == IntPtr.Zero) return;
-        _ = Task.Run(async () =>
+        await Task.Run(async () =>
         {
             SendAimpDelivered(aimp, WM_AIMP_COMMAND, AIMP_RA_CMD_PREV, IntPtr.Zero);
-            await Task.Delay(250);
-            ScheduleRefresh(full: true);
+            await Task.Delay(160);
+            RefreshAll(requestArt: true);
         });
     }
+
+    public void Previous() => _ = PreviousAsync();
 
     public void Seek(TimeSpan position)
     {

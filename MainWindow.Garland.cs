@@ -211,7 +211,9 @@ public partial class MainWindow
     private bool ShowIslandFlakes(bool seen)
     {
         if (Layer(ref _flakeLayer) is not { } layer || Composition.Compositor is not { } c) return false;
-        if (!seen || SnowLayer.Visibility != Visibility.Visible) { layer.IsVisible = false; return true; }
+        if (!seen || SnowLayer.Visibility != Visibility.Visible) { if (layer.IsVisible) layer.IsVisible = false; return true; }
+        // nothing falling, nothing shown: the card is left alone (every tick it was told again to hide what was hidden)
+        if (_flakeDotsShown == 0 && !SnowLayer.FallingDots.Any()) return true;
         Matrix m;
         try { m = SnowLayer.TransformToAncestor(this) is Transform t ? t.Value : Matrix.Identity; }
         catch (InvalidOperationException) { layer.IsVisible = false; return true; }
@@ -241,10 +243,13 @@ public partial class MainWindow
             dot.Opacity = (float)alpha;
             dot.IsVisible = true;
         }
-        for (int i = n; i < _flakeDots.Count; i++) _flakeDots[i].IsVisible = false;
-        layer.IsVisible = true;
+        for (int i = n; i < _flakeDotsShown; i++) _flakeDots[i].IsVisible = false;
+        _flakeDotsShown = n;
+        if (!layer.IsVisible) layer.IsVisible = true;
         return true;
     }
+
+    private int _flakeDotsShown;
 
     private void ShutdownGarlandComposition()
     {
@@ -265,11 +270,20 @@ public partial class MainWindow
         }
         foreach (var d in _flakeDots) d.Dispose();
         _flakeDots.Clear();
+        _flakeDotsShown = 0;
         _flakeBrush?.Dispose();
         _flakeBrush = null;
         _overRoot?.Dispose();
         _overRoot = null;
         _overIsland?.Dispose();
         _overIsland = null;
+    }
+
+    /// <summary>The flakes on the card away at once (only if they were ever made: no composition is set up for this).</summary>
+    private void HideIslandFlakes()
+    {
+        if (_flakeLayer != null) _flakeLayer.IsVisible = false;
+        for (int i = 0; i < _flakeDotsShown; i++) _flakeDots[i].IsVisible = false;
+        _flakeDotsShown = 0;
     }
 }

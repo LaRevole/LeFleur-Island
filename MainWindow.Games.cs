@@ -120,8 +120,24 @@ public partial class MainWindow
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Native.POINT p);
 
     private bool _mouseWasDown;
+    private IntPtr _expandedFg;
     /// <summary>Test runs that hold the island open while you keep using the mouse (--run glassbench).</summary>
     private static bool NoClickOutside;
+
+    /// <summary>Pure helper: true when foreground focus moved to an external window while the island was open.</summary>
+    internal static bool ShouldCloseOnForegroundChange(IntPtr fg, IntPtr expandedFg, IntPtr ownHwnd, bool ownsFg, bool cursorInsideIsland)
+    {
+        if (cursorInsideIsland) return false;
+        if (fg == IntPtr.Zero || fg == ownHwnd || ownsFg) return false;
+        return fg != expandedFg;
+    }
+
+    private void CollapseFromOutside()
+    {
+        if (AppSearchPanel.Visibility == Visibility.Visible) _ = ToggleAppSearch(false);
+        _pinnedOpen = false;
+        SetMode(Mode.Compact);
+    }
 
     /// <summary>~30 times a second: a click anywhere outside the open island folds it back.</summary>
     private void CheckClickOutside(Native.POINT cursor)
@@ -129,7 +145,7 @@ public partial class MainWindow
         bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0;
         bool pressed = down && !_mouseWasDown;
         _mouseWasDown = down;
-        if (!pressed || NoClickOutside || _mode != Mode.Expanded || _dragging || _fakeCursor != null || !IsLoaded || _atelier || _userPinned) return;   // the Atelier keeps it open till "Done", a pin till unpinned
+        if (NoClickOutside || _mode != Mode.Expanded || _dragging || _fakeCursor != null || !IsLoaded || _atelier || _userPinned) return;   // the Atelier keeps it open till "Done", a pin till unpinned
 
         Point tl, br;
         try
@@ -138,14 +154,23 @@ public partial class MainWindow
             br = Island.PointToScreen(new Point(Island.ActualWidth, Island.ActualHeight));
         }
         catch { return; }
-        if (cursor.X >= tl.X && cursor.X <= br.X && cursor.Y >= tl.Y && cursor.Y <= br.Y) return;
+        bool cursorInside = cursor.X >= tl.X && cursor.X <= br.X && cursor.Y >= tl.Y && cursor.Y <= br.Y;
+        if (cursorInside) return;
+
+        // UIPI blocks GetAsyncKeyState / mouse hooks when clicking an elevated (admin) window,
+        // so also detect foreground switching away to an external window while the cursor is outside.
+        var fg = Native.GetForegroundWindow();
+        if (!pressed)
+        {
+            if (ShouldCloseOnForegroundChange(fg, _expandedFg, _hwnd, OwnsWindow(fg), cursorInside))
+                CollapseFromOutside();
+            return;
+        }
 
         // our own pop-ups (menus, dialogs, the screenshot editor) don't count as "elsewhere"
         var under = WindowFromPoint(cursor);
         if (under != IntPtr.Zero && Native.GetWindowThreadProcessId(under, out var pid) != 0 && pid == Environment.ProcessId) return;
 
-        if (AppSearchPanel.Visibility == Visibility.Visible) _ = ToggleAppSearch(false);
-        _pinnedOpen = false;
-        SetMode(Mode.Compact);
+        CollapseFromOutside();
     }
 }

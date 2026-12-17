@@ -1347,12 +1347,13 @@ public partial class MainWindow
             var g = new StreamGeometry();
             using (var c = g.Open()) { c.BeginFigure(new Point(0, 44), false, false); c.BezierTo(new Point(width * 0.25, -12), new Point(width * 0.75, -12), new Point(width, 44), true, true); }
             path.Data = g;
-            double f = Math.Clamp((DateTime.Now - w.Sunrise) / len, 0, 1);
+            var there = w.PlaceNow;   // sunrise and sunset are the city's times
+            double f = Math.Clamp((there - w.Sunrise) / len, 0, 1);
             double u = 1 - f;   // the point of the curve at f
             double x = 3 * u * u * f * width * 0.25 + 3 * u * f * f * width * 0.75 + f * f * f * width;
             double y = u * u * u * 44 + 3 * u * u * f * -12 + 3 * u * f * f * -12 + f * f * f * 44;
             Canvas.SetLeft(dot, x - 6); Canvas.SetTop(dot, y - 6);
-            dot.Opacity = DateTime.Now > w.Sunrise && DateTime.Now < w.Sunset ? 1 : 0.35;
+            dot.Opacity = there > w.Sunrise && there < w.Sunset ? 1 : 0.35;
         };
     }
 
@@ -1365,7 +1366,7 @@ public partial class MainWindow
         ring.Children.Add(mainIcon);
         ring.Background = Brushes.Transparent;
         ring.Cursor = Cursors.Hand;
-        ring.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (_widgetsEditing) return; if (_timer.Running) _timer.Pause(); else if (_timer.Active) _timer.Start(); else StartQuickTimer(TimeSpan.FromMinutes(5)); };
+        ring.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (_widgetsEditing) return; if (_timer.Running) _timer.Pause(); else if (_timer.Active) { _timer.Start(); PomodoroFocusOn(); } else StartQuickTimer(TimeSpan.FromMinutes(5)); };
         var display = W("", 24, FontWeights.Light, null, big: true); display.HorizontalAlignment = HorizontalAlignment.Right; display.VerticalAlignment = VerticalAlignment.Top; display.Margin = new Thickness(0, 14, 0, 0);
         var quick = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
         foreach (var m in new[] { 5, 10, 25 }) quick.Children.Add(Pill(m.ToString(), () => StartQuickTimer(TimeSpan.FromMinutes(m)), null, 36, 28));

@@ -73,6 +73,40 @@ public sealed class SystemStats : IDisposable
         finally { Marshal.FreeHGlobal(buf); }
     }
 
+/// <summary>How busy the graphics card is for one process: all its engines, % of one engine, since the last sample.</summary>
+    public sealed class GpuMeter : IDisposable
+    {
+        private IntPtr _query, _counter;
+        private readonly object _lock = new();   // closed while a sample runs on another thread
+
+        public GpuMeter(int pid)
+        {
+            if (PdhOpenQuery(null, IntPtr.Zero, out _query) != 0) { _query = IntPtr.Zero; return; }
+            if (PdhAddEnglishCounter(_query, $@"\GPU Engine(pid_{pid}_*)\Utilization Percentage", IntPtr.Zero, out _counter) != 0) _counter = IntPtr.Zero;
+            else PdhCollectQueryData(_query);
+        }
+
+        /// <summary>NaN when Windows has no such counters. Slow (tens of ms): call it off the UI thread, one call at a time.</summary>
+        public double Sample()
+        {
+            lock (_lock)
+            {
+                if (_counter == IntPtr.Zero) return double.NaN;
+                PdhCollectQueryData(_query);
+                return SumArray(_counter);
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_query != IntPtr.Zero) PdhCloseQuery(_query);
+                _query = _counter = IntPtr.Zero;
+            }
+        }
+    }
+
 #if DEBUG
     /// <summary>Tests: how busy the graphics card was for one process over <paramref name="ms"/> (all its engines, % of one engine).</summary>
     public static async Task<double> GpuOf(int pid, int ms)

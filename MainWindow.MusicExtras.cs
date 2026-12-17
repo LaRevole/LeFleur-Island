@@ -244,10 +244,14 @@ public partial class MainWindow
                 sourceName = (MusicSources.Find(m.AppId) ?? MusicSources.Named(m.SourceApp) ?? MusicSources.Find("", m.SourceApp)
                    ?? (PlaybackClock.SourceLeadMs(m.AppId) > 0 ? MusicSources.Find("", MusicSources.BrowserTitleWith(m.Title)) : null))?.Name;
             if (!string.IsNullOrWhiteSpace(sourceName)) _settings.LikedFrom[key] = sourceName;
-            if (MediaService.IsOwnWeb(m.AppId) && TrackLinks.TrackPage(_musicWeb?.CoreWebView2?.Source) is { } here)
+            if (MediaService.IsOwnWeb(m.AppId))
             {
-                _settings.LikedLinks[key] = here;
-                _settings.LikedHere.Add(key);
+                var direct = TrackLinks.TrackPage(_musicWeb?.CoreWebView2?.Source) ?? TrackLinks.TrackPage(_webTrackUrl);
+                if (direct != null)
+                {
+                    _settings.LikedLinks[key] = direct;
+                    _settings.LikedHere.Add(key);
+                }
             }
             else if (string.IsNullOrWhiteSpace(m.FilePath) && TrackLinks.CanFind(sourceName))
             {
@@ -377,10 +381,18 @@ public partial class MainWindow
 
     private void PlayLocalFavorite(string trackText, string filePath, string? fromName)
     {
-        if (fromName != "Свои файлы" && MusicPlayers.LaunchInAimp(filePath))
+        if (fromName != "Свои файлы")
         {
-            ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
-            return;
+            if (_media.TryPlayExistingInAimp(filePath))
+            {
+                ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
+                return;
+            }
+            if (MusicPlayers.LaunchInAimp(filePath))
+            {
+                ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
+                return;
+            }
         }
         PlayOwn(() => _player.PlayFiles([filePath], 0));
         ShowToast("\uE8D6", L.T("Включаю в LeFleur Island"), trackText);
@@ -418,6 +430,10 @@ public partial class MainWindow
         _musicFullView = false;
         _musicSubfolder = "";
         ClearMusicResults();
+        var sep = trackText.IndexOf(" — ", StringComparison.Ordinal);
+        _pendingAutoPlayArtist = sep >= 0 ? trackText[..sep].Trim() : "";
+        _pendingAutoPlayTitle = sep >= 0 ? trackText[(sep + 3)..].Trim() : trackText.Trim();
+        _pendingAutoPlayUntil = Environment.TickCount64 + 12_000;
         var query = trackText.Replace(" — ", " ");
         var url = !string.IsNullOrWhiteSpace(directUrl) && SafeShell.IsWebUrl(directUrl, out _)
             ? directUrl

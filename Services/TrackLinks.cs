@@ -77,6 +77,9 @@ public static class TrackLinks
         var v = Regex.Match(u.Query, @"(?:^\?|&)v=([A-Za-z0-9_-]{11})");
         if (u.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase) && u.AbsolutePath == "/watch" && v.Success)
             return $"https://{u.Host}/watch?v={v.Groups[1].Value}";
+        if ((u.Host.EndsWith("yandex.ru", StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("yandex.com", StringComparison.OrdinalIgnoreCase))
+            && Regex.Match(u.AbsolutePath, @"^/(?:album/\d+/)?track/\d+") is { Success: true } ym)
+            return $"https://{u.Host}{ym.Value}";
         if (u.AbsolutePath.Contains("/track/", StringComparison.OrdinalIgnoreCase)) return u.GetLeftPart(UriPartial.Path);
         if (u.Host.Equals("music.apple.com", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(u.Query, @"(?:^\?|&)i=\d+")) return url;
         return null;

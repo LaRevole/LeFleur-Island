@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.4.1 update](#fork-additions-241)
+- [Fork additions & v2.5.0 update](#fork-additions-250)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,19 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-241"></a>
-## Fork additions & v2.4.1 update
+<a id="fork-additions-250"></a>
+## Fork additions & v2.5.0 update
 
-Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.4.0` — Atelier, Outfits, live pill tokens, automatic keyboard layout fix, morning/evening cards, 1-click audio output switcher, sleep timer, notification rules & edge flash, settings search, gestures, pin open, quieter nights, marquee, tile reordering, hardware temperatures/fans, beat-synced bars, Antigravity hooks, and Windows Composition snowfall/garland glows) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
+Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.4.1, v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.5.0`:**
+    - **Smart Favorites for AIMP & Yandex Music "My Wave":** AIMP favorites detect and play existing playlist entries via `AimpRemote` without duplicating tracks; Yandex Music tracks (including "My Wave") capture their direct track link from the DOM and auto-play inside LFI's built-in player instead of leaving you on a search page.
+    - **Data Display During Karaoke (`ShowDataWithKaraoke`):** keep weather or battery visible beside the equalizer while karaoke lyrics are active without overlapping elements.
+    - **Elevated Window Click-Outside Closing:** closes the expanded island even when clicking an Administrator window (handling UIPI `GetAsyncKeyState` isolation and `Deactivated` in click-outside mode).
+    - **Smart Previous Track:** pressing Previous past the start of a track automatically skips back to the previous track instead of only resetting to `0:00`.
+    - **30 FPS Hover Reliability, Less Disk I/O & Balanced Optimizations:** resilient hover enter/leave on 30 Hz/30 FPS displays, buffered `Log.Write` batching, deduplicated `Settings.Save()`, smaller WebView2 disk cache, and relaxed `GC.ConserveMemory` / WebView2 trimming for smooth daily responsiveness.
+    - **Upstream `v2.5.0` Sync:** exact spring physics, `LiquidLensEffect` sliders, split-bubble & drop-in moments, `TrackSource` player-choice menu (with AIMP support), outline click-through (preserving invulnerability), Direct3D 11 snowfall, `Ctrl+Alt+Shift+D` debug panel, and `Settings` / `SleepTimer` / `MediaService` / RFC 5545 calendar reliability fixes.
   - **What's New in `v2.4.1`:**
     - **Yandex Music "My Wave" Seek & Track Progress Ring:** DOM/media seek slider directly inside the Music mini-bar above the embedded website, plus a matching duration outline around the compact mini-cover (with a note fallback when a track has no cover art).
     - **Karaoke Priority & Sticky Audio Focus:** locks media focus onto the active playing player/site so transient sounds never steal lyrics/karaoke, plus clickable player switching in the Music tab (`TrackSource`) and reliable background `AimpRemote` track updates.

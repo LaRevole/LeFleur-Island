@@ -136,69 +136,32 @@ public partial class MainWindow
     // ================================================================ the clock: a blinking colon, digits rolling in
 
     private string _pillClock = "";
-    private TextEffect[] _rolling = [];
-    private DateTime _rollEnds;
 
     /// <summary>The pill's clock: its colon blinking and its changed digits rolling in from below, if chosen in the Atelier.</summary>
     private void SetPillClock(string text)
     {
+        // an activity's text is in the pill (a timer, a job): the clock keeps its time aside, the line is the activity's
+        // (written here first each tick and then replaced, its digits rolled from the clock's to the timer's)
+        if (_liveTextOf != null) { _pillClock = text; return; }
         string was = _pillClock;
         _pillClock = text;
         bool changed = CompactTime.Text != text;
         if (changed) CompactTime.Text = text;
         bool calm = _upright || Lite || Services.Motion.Reduced;
-        if (changed && !calm && was.Length > 0 && was != text && _mode == Mode.Compact && Look("clock.roll") == "1") RollIn(was, text);
+        if (changed && !calm && was.Length > 0 && was != text && _mode == Mode.Compact && DrumAllowed) RollDigits(CompactTime, was, text);
 
-        bool blink = !calm && Look("clock.blink") == "1" && DateTime.Now.Millisecond >= 500;
-        if (_rolling.Length == 0 && !blink)
-        {
-            if (CompactTime.TextEffects is { Count: > 0 }) CompactTime.ClearValue(TextBlock.TextEffectsProperty);
-            return;
-        }
-
-        var effects = new List<TextEffect>();
-        if (_rolling.Length > 0)
-        {
-            if (DateTime.UtcNow < _rollEnds) effects.AddRange(_rolling);
-            else { _rolling = []; CompactTime.ClearValue(UIElement.ClipProperty); }
-        }
-        if (blink)
+        var effects = new List<TextEffect>(Rolling(CompactTime));
+        if (!calm && Look("clock.blink") == "1" && DateTime.Now.Millisecond >= 500)
             for (int i = 0; i < text.Length; i++)
                 if (text[i] == ':') effects.Add(new TextEffect { PositionStart = i, PositionCount = 1, Foreground = Brushes.Transparent });
         if (effects.Count > 0 || CompactTime.TextEffects is { Count: > 0 }) CompactTime.TextEffects = new TextEffectCollection(effects);
     }
 
-    /// <summary>The digits that changed rise into place, right to left, as on a flip clock ("9:59" → "10:00" is matched from the right).</summary>
-    private void RollIn(string was, string now)
-    {
-        double rise = Math.Max(6, CompactTime.ActualHeight * 0.8);
-        var list = new List<TextEffect>();
-        for (int i = 1; i <= now.Length; i++)
-        {
-            char c = now[^i];
-            if (!char.IsDigit(c) || i <= was.Length && was[^i] == c) continue;
-            var move = new TranslateTransform(0, rise);
-            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(rise, 0, TimeSpan.FromMilliseconds(360))
-            {
-                EasingFunction = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut },
-                BeginTime = TimeSpan.FromMilliseconds(45 * list.Count),
-            });
-            list.Add(new TextEffect { PositionStart = now.Length - i, PositionCount = 1, Transform = move });
-        }
-        if (list.Count == 0) return;
-        _rolling = [.. list];
-        _rollEnds = DateTime.UtcNow.AddMilliseconds(360 + 45 * list.Count + 80);
-        // the line's own box is the window the digits rise through
-        CompactTime.Clip = new RectangleGeometry(new Rect(-500, 0, 2000, Math.Max(1, CompactTime.ActualHeight)));
-    }
-
     /// <summary>Something else takes the clock's place (a timer, a recording): the clock's effects go, or they would land on that text.</summary>
     private void ClearClockFx()
     {
+        StopDrum(CompactTime);
         if (CompactTime.TextEffects is { Count: > 0 }) CompactTime.ClearValue(TextBlock.TextEffectsProperty);
-        if (_rolling.Length == 0) return;
-        _rolling = [];
-        CompactTime.ClearValue(UIElement.ClipProperty);
     }
 
     // ================================================================ the accent from the cover
@@ -213,7 +176,7 @@ public partial class MainWindow
     private void UpdateCoverAccent()
     {
         if (Application.Current.Resources["Accent"] is SolidColorBrush theme) _accentOfTheme = theme.Color;
-        bool follow = Look("cover.accent") == "1" && _lastMedia?.IsPlaying == true && _albumColor is not null && !_recording.IsRecording;
+        bool follow = Look("cover.accent") == "1" && MusicOn && _albumColor is not null && !_recording.IsRecording;
         if (!follow && _coverAccent == null) return;
         var goal = follow ? AccentFrom(_albumColor!.Value) : _accentOfTheme;
         if (_coverAccent == null)

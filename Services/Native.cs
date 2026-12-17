@@ -21,10 +21,16 @@ internal static class Native
     }
 
     public const int GWL_EXSTYLE = -20;
+    public const int WM_STYLECHANGING = 0x007C, WM_MOUSEMOVE = 0x0200;
     public const int WS_EX_TOOLWINDOW = 0x80;
     public const int WM_HOTKEY = 0x0312;
     public const int WM_CLIPBOARDUPDATE = 0x031D;
     [DllImport("user32.dll")] public static extern bool AddClipboardFormatListener(IntPtr h);
+    /// <summary>A process's GDI (0) or USER (1) objects: tests look for any left behind.</summary>
+    [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint which);
+
+    /// <summary>Time since start that the PC was awake (100 ns): unlike the clock, it stands still while it sleeps.</summary>
+    [DllImport("kernel32.dll")] public static extern bool QueryUnbiasedInterruptTime(out ulong time);
     [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool LockWorkStation();
@@ -33,7 +39,6 @@ internal static class Native
     public const int WM_COMMAND = 0x0111;
     public const int WM_USER = 0x0400;
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
-
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
@@ -93,7 +98,8 @@ internal static class Native
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] public static extern uint WaitForSingleObjectEx(IntPtr h, uint ms, bool alertable);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int GetPackageFamilyName(IntPtr process, ref uint length, StringBuilder? name);
 
     /// <summary>The package family of a Store app's process ("" for an ordinary program).</summary>
@@ -233,12 +239,59 @@ internal static class Native
             if (IsWindowVisible(w) && FindWindowEx(w, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero && GetWindowRect(w, out var r) && r.Right - r.Left > 100) return w;
         return IntPtr.Zero;
     }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
 
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
     public static IntPtr RootWindow(IntPtr h) => GetAncestor(h, 2);     // GA_ROOT: the top-level window a child belongs to
     public static IntPtr NextWindow(IntPtr h) => GetWindow(h, 2);       // GW_HWNDNEXT: the one below
     public static IntPtr PreviousWindow(IntPtr h) => GetWindow(h, 3);   // GW_HWNDPREV: the one above
+
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+    /// <summary>Kept off the screen by Windows though "visible" (on another desktop, a suspended app's window).</summary>
+    public static bool Cloaked(IntPtr h) => DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0;   // DWMWA_CLOAKED
+
+    /// <summary>
+    /// Tests, before a picture of the screen: the first window of another program over this one of ours anywhere in
+    /// the rectangle (screen pixels), or zero. Windows that let clicks through count too: a picture catches them,
+    /// though asking which window is at a point goes past them.
+    /// </summary>
+    public static IntPtr ForeignAbove(IntPtr ours, RECT area)
+    {
+        for (var h = PreviousWindow(ours); h != IntPtr.Zero; h = PreviousWindow(h))
+        {
+            if (!IsWindowVisible(h) || Cloaked(h) || !GetWindowRect(h, out var r)) continue;
+            if (r.Right <= area.Left || r.Left >= area.Right || r.Bottom <= area.Top || r.Top >= area.Bottom) continue;
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid != (uint)Environment.ProcessId) return h;
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// A program's own window to bring forward, by its process names: the one whose title has <paramref name="hint"/>
+    /// (a browser's window with the playing tab), else its first on this desktop, else one on another; zero if none.
+    /// </summary>
+    public static IntPtr WindowOf(IReadOnlyCollection<string> names, string hint)
+    {
+        var pids = new HashSet<uint>();
+        foreach (var n in names)
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(n)) { pids.Add((uint)p.Id); p.Dispose(); }
+        if (pids.Count == 0) return IntPtr.Zero;
+        IntPtr here = IntPtr.Zero, away = IntPtr.Zero;
+        var sb = new StringBuilder(512);
+        for (var h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, null); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, null, null))
+        {
+            if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) continue;   // GW_OWNER: a dialog or a tool window, not the program's own
+            GetWindowThreadProcessId(h, out uint pid);
+            if (!pids.Contains(pid)) continue;
+            sb.Clear();
+            if (GetWindowText(h, sb, sb.Capacity) == 0) continue;
+            if (hint.Length > 0 && sb.ToString().Contains(hint, StringComparison.OrdinalIgnoreCase)) return h;
+            if (Cloaked(h)) { if (away == IntPtr.Zero) away = h; }
+            else if (here == IntPtr.Zero) here = h;
+        }
+        return here != IntPtr.Zero ? here : away;
+    }
 
     /// <summary>
     /// The desktop's own top-level window: the one holding the icons (Progman, or a WorkerW when a live wallpaper
@@ -393,6 +446,38 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     public const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000, WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x08000000;
     public const uint LWA_ALPHA = 0x2;
+
+    /// <summary>A Direct3D 11 device on the graphics card Windows shows the desktop with (the snowfall draws with it).</summary>
+    [DllImport("d3d11.dll")]
+    public static extern int D3D11CreateDevice(IntPtr adapter, int driverType, IntPtr software, uint flags, IntPtr featureLevels, uint levels, uint sdkVersion,
+        out IntPtr device, out int featureLevel, out IntPtr context);
+
+    [ComImport, Guid("8BA5FB08-5195-40e2-AC58-0D989C3A0102"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ID3DBlob
+    {
+        [PreserveSig] IntPtr GetBufferPointer();
+        [PreserveSig] IntPtr GetBufferSize();
+    }
+
+    [DllImport("d3dcompiler_47.dll")]
+    private static extern int D3DCompile(byte[] srcData, IntPtr srcDataSize, [MarshalAs(UnmanagedType.LPStr)] string? sourceName, IntPtr defines, IntPtr include,
+        [MarshalAs(UnmanagedType.LPStr)] string entryPoint, [MarshalAs(UnmanagedType.LPStr)] string target, uint flags1, uint flags2, out ID3DBlob? code, out ID3DBlob? errors);
+
+    /// <summary>
+    /// A shader compiled from its HLSL with Windows' own d3dcompiler_47.dll (no build tools needed); throws with the
+    /// compiler's message when it can't be.
+    /// </summary>
+    public static byte[] CompileShader(string source, string entry, string target)
+    {
+        var src = Encoding.ASCII.GetBytes(source);
+        const uint OptimizationLevel3 = 1 << 15;
+        int hr = D3DCompile(src, src.Length, entry, IntPtr.Zero, IntPtr.Zero, entry, target, OptimizationLevel3, 0, out var code, out var errors);
+        if (hr < 0 || code == null)
+            throw new InvalidOperationException(errors != null ? Marshal.PtrToStringAnsi(errors.GetBufferPointer(), (int)errors.GetBufferSize()) : $"hr=0x{hr:X8}");
+        var bytes = new byte[(int)code.GetBufferSize()];
+        Marshal.Copy(code.GetBufferPointer(), bytes, 0, bytes.Length);
+        return bytes;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct DispatcherQueueOptions { public int Size, ThreadType, ApartmentType; }

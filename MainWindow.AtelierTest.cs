@@ -96,9 +96,11 @@ public partial class MainWindow
             roll.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             _pillClock = "T10:59";
             SetPillClock("T11:00");
-            Check($"the clock: the three digits that changed roll in ({_rolling.Length}, calm {calm})", calm ? _rolling.Length == 0 : _rolling.Length == 3 && CompactTime.Clip != null);
+            int rolling = Rolling(CompactTime).Length;
+            Check($"the clock: the three digits that changed roll in ({rolling}, calm {calm})", calm ? rolling == 0 : rolling == 3 && _drums[CompactTime].Layer.Children.Count == 6);
             await Task.Delay(1500);
-            Check("…and settle, their window gone", _rolling.Length == 0 && CompactTime.Clip == null);
+            Check("…and settle, their layer gone", Rolling(CompactTime).Length == 0 && CompactTime.TextEffects?.Any(fx => fx.Foreground == Brushes.Transparent && CompactTime.Text[fx.PositionStart] != ':') != true
+                  && (!_drums.TryGetValue(CompactTime, out var drum) || drum.Layer.Children.Count == 0));
             Snap(dir, "atelier-clock-own");
             ShotPanel(dir, "panel-clock-own");
 

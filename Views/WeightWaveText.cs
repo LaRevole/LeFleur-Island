@@ -24,7 +24,7 @@ public sealed class WeightWaveText : FrameworkElement
     private sealed class S(double x, double k, double c)
     {
         public double X = x, V, T = x;
-        public double K = k, C = Motion.Reduced ? 2 * Math.Sqrt(k) : c;
+        public double K = k, C = Motion.Calm ? 2 * Math.Sqrt(k) : c;
         public void Step(double dt) { double a = -K * (X - T) - C * V; V += a * dt; X += V * dt; }
         public bool Still => Math.Abs(X - T) < 0.5 && Math.Abs(V) < 2;
     }
