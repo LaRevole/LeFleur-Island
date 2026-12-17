@@ -109,6 +109,8 @@ public sealed class Settings
     public bool Reactive { get; set; } = true;
     /// <summary>The edge moves with the music (drips with the waves, a swell with live response); off = only touches move it.</summary>
     public bool MusicWaves { get; set; } = true;
+    /// <summary>The sound-reactive wave line under the seek bar in the expanded music player.</summary>
+    public bool MusicPlayerWave { get; set; } = true;
 
     /// <summary>Orange light under the island while a Claude character is on.</summary>
     public bool ClaudeGlow { get; set; } = true;

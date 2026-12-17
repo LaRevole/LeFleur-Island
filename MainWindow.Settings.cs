@@ -145,7 +145,9 @@ public partial class MainWindow
     {
         _settings.Reactive = ReactiveSwitch.IsChecked == true;
         _settings.MusicWaves = MusicWavesSwitch.IsChecked == true;
+        _settings.MusicPlayerWave = MusicPlayerWaveSwitch.IsChecked == true;
         _settings.Save();
+        RefreshMusicWaveVisibility();
         UpdateShape(false);
     }
 
@@ -176,6 +178,8 @@ public partial class MainWindow
         RefreshLookControls();
         ReactiveSwitch.IsChecked = _settings.Reactive;
         MusicWavesSwitch.IsChecked = _settings.MusicWaves;
+        MusicPlayerWaveSwitch.IsChecked = _settings.MusicPlayerWave;
+        RefreshMusicWaveVisibility();
 
         ClaudeGlowSwitch.IsChecked = _settings.ClaudeGlow;
         CleanDesktopSwitch.IsChecked = _settings.CleanDesktop;

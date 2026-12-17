@@ -14,9 +14,22 @@ public partial class MainWindow
 {
     private double _wavePhase, _waveAmp;
 
+    internal void RefreshMusicWaveVisibility()
+    {
+        bool show = _settings.MusicPlayerWave;
+        MusicWave.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) MusicWave.Data = null;
+    }
+
     /// <summary>Called ~30 times a second while the music page is open.</summary>
     private void UpdateMusicWave(double dt)
     {
+        if (!_settings.MusicPlayerWave)
+        {
+            if (MusicWave.Visibility != Visibility.Collapsed)
+                RefreshMusicWaveVisibility();
+            return;
+        }
         double w = MusicWave.ActualWidth, h = MusicWave.Height;
         if (w < 10 || double.IsNaN(h)) return;
         bool playing = _lastMedia?.IsPlaying == true;
@@ -389,11 +402,13 @@ public partial class MainWindow
         {
             if (await _media.TryPlayExistingInAimpAsync(filePath))
             {
+                _media.FocusAimp();
                 ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
                 return;
             }
             if (MusicPlayers.LaunchInAimp(filePath))
             {
+                _media.FocusAimp();
                 ShowToast("\uE8D6", L.T("Открываю в AIMP"), trackText);
                 return;
             }

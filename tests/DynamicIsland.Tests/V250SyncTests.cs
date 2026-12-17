@@ -201,4 +201,16 @@ public class V250SyncTests : IDisposable
         Assert.Equal(9, AimpRemote.ComputePreviousIndex(0, 10));
         Assert.Equal(-1, AimpRemote.ComputePreviousIndex(0, 1));
     }
+
+    [Fact]
+    public void AudioFocus_YieldsWhenCurrentPausedAndFollowsNewlyPlayingSource()
+    {
+        Assert.True(MediaService.ShouldSwitchToPlayingCandidate(currentIsPlaying: false, candidateIsPlaying: true, stickyFocus: true));
+        Assert.False(MediaService.ShouldSwitchToPlayingCandidate(currentIsPlaying: true, candidateIsPlaying: true, stickyFocus: true, candidateJustStarted: true));
+        Assert.True(MediaService.ShouldSwitchToPlayingCandidate(currentIsPlaying: true, candidateIsPlaying: true, stickyFocus: false, candidateJustStarted: true));
+        Assert.False(MediaService.ShouldSwitchToPlayingCandidate(currentIsPlaying: false, candidateIsPlaying: false, stickyFocus: false));
+
+        var s = new Settings();
+        Assert.True(s.MusicPlayerWave);
+    }
 }

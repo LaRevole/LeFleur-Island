@@ -451,7 +451,11 @@ public partial class MainWindow
             core.IsDocumentPlayingAudioChanged += (_, _) =>
             {
                 _musicPlayedAt = DateTime.Now;
-                if (core.IsDocumentPlayingAudio) _player.Pause();
+                if (core.IsDocumentPlayingAudio)
+                {
+                    _player.Pause();
+                    _media.FocusWebPlayer();
+                }
                 WebViewHelper.SetActive(core, _mode == Mode.Expanded && TabMusic.IsChecked == true && MusicSiteShown);
             };
             core.NavigationCompleted += (_, _) =>

@@ -28,6 +28,7 @@ public partial class MainWindow
     private async Task InitMediaAsync()
     {
         _media.StickyFocus = _settings.KaraokePriority;
+        RefreshMusicWaveVisibility();
         _media.Changed += () => Dispatcher.BeginInvoke(UpdateMediaUi);
         ArtRecord.Toggled += () => { ResumeEmbeddedMusicIfNeeded(); _ = _media.TogglePlayPause(); };
         void WireSeekSlider(Views.JellySlider slider, System.Windows.Controls.TextBlock elapsed, System.Windows.Controls.TextBlock remaining)

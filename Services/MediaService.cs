@@ -69,6 +69,21 @@ public sealed class MediaService : IDisposable
     private DateTime _chosenQuietSince;
     private DateTime _lastPlayingAt;
     private volatile bool _stickyFocus;
+    private bool _wasAimpPlaying;
+    private long _preferWebUntilMs;
+    private readonly object _watchedLock = new();
+    private readonly Dictionary<GlobalSystemMediaTransportControlsSession, bool> _watchedSessions = new(ReferenceEqualityComparer.Instance);
+
+    internal static bool ShouldSwitchToPlayingCandidate(
+        bool currentIsPlaying,
+        bool candidateIsPlaying,
+        bool stickyFocus,
+        bool candidateJustStarted = false)
+    {
+        if (!candidateIsPlaying) return false;
+        if (!currentIsPlaying) return true;
+        return candidateJustStarted && !stickyFocus;
+    }
 
     /// <summary>
     /// When true (Karaoke Priority), holds audio focus on the active playing player (e.g. AIMP or a music site)
@@ -230,7 +245,8 @@ public sealed class MediaService : IDisposable
         LogSessions();
         _aimp.Poll();
 
-        if (_chosen == AimpRemote.AppId && !_aimp.IsConnected) _chosen = "";
+        if (_chosen == AimpRemote.AppId && (!_aimp.IsConnected || (_aimp.Current is not { IsPlaying: true } && HasOtherPlayingSession())))
+            _chosen = "";
         else if (_chosen.Length > 0 && _chosen != AimpRemote.AppId && _manager != null)
         {
             try
@@ -241,12 +257,16 @@ public sealed class MediaService : IDisposable
                 else
                 {
                     if (_chosenQuietSince == default) _chosenQuietSince = DateTime.Now;
-                    bool other = sessions.Any(x => x.SourceAppUserModelId != _chosen && x.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
-                    if (!_stickyFocus && other && DateTime.Now - _chosenQuietSince > TimeSpan.FromSeconds(30)) { Log.Write("media: the chosen player has been quiet, following the one that plays"); _chosen = ""; }
+                    bool other = (_aimp.IsConnected && _aimp.Current is { IsPlaying: true })
+                        || sessions.Any(x => x.SourceAppUserModelId != _chosen && !(aimpHasTrackCheck() && IsAimpSmtc(x.SourceAppUserModelId)) && x.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
+                    if (other) { Log.Write("media: the chosen player stopped, following the one that plays"); _chosen = ""; }
                 }
             }
             catch { _chosen = ""; }
         }
+        SyncWatchedSessions();
+
+        bool aimpHasTrackCheck() => _aimp.IsConnected && _aimp.Current is { HasTrack: true };
 
         var aimp = _aimp.Current;
         bool aimpHasTrack = _aimp.IsConnected && aimp is { HasTrack: true };
@@ -270,29 +290,17 @@ public sealed class MediaService : IDisposable
 
         if (_chosen.Length == 0)
         {
-            if (!_useAimp && aimpHasTrack && (aimp!.IsPlaying && ((!_playing && !KeepCurrentFocus(AimpRemote.AppId)) || IsAimpSmtc(_appId)) || _session == null || IsAimpSmtc(_appId)))
+            if (!_useAimp && aimpHasTrack && (aimp!.IsPlaying && !_playing || IsAimpSmtc(_appId) || _session == null))
             {
                 lock (_lock) _useAimp = true;
                 Changed?.Invoke();
                 return;
             }
-            if (_useAimp && aimp is not { IsPlaying: true } && !KeepCurrentFocus(null) && _manager != null)
+            if (_useAimp && aimp is not { IsPlaying: true } && _manager != null)
             {
-                try
-                {
-                    var playing = _manager.GetSessions().FirstOrDefault(s =>
-                        !IsAimpSmtc(s.SourceAppUserModelId) &&
-                        s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
-                    if (playing != null)
-                    {
-                        lock (_lock) _useAimp = false;
-                        Attach(playing);
-                        return;
-                    }
-                }
-                catch (Exception ex) { Log.Error("media: sessions", ex); }
+                if (SwitchToAnyPlayingSmtcIfIdle()) return;
             }
-            if (!_useAimp && _manager != null && !_playing && !KeepCurrentFocus(null))
+            if (!_useAimp && _manager != null && !_playing)
             {
                 try
                 {
@@ -340,29 +348,41 @@ public sealed class MediaService : IDisposable
         _aimp.Poll();
 
         _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        _manager.SessionsChanged += (_, _) => SyncWatchedSessions();
         _manager.CurrentSessionChanged += (m, _) =>
         {
-            if (_chosen == AimpRemote.AppId && _aimp.IsConnected) return;
+            SyncWatchedSessions();
             var cur = m.GetCurrentSession();
-            if (_chosen.Length > 0 && _session != null && cur?.SourceAppUserModelId != _chosen) return;
-            if (KeepCurrentFocus(cur?.SourceAppUserModelId)) return;
-            if (_useAimp && _aimp.Current is { IsPlaying: true })
+            var aimp = _aimp.Current;
+            bool aimpPlaying = _aimp.IsConnected && aimp is { IsPlaying: true };
+            if (_chosen == AimpRemote.AppId && _aimp.IsConnected && aimpPlaying) return;
+            if (_chosen.Length > 0 && _session != null && cur?.SourceAppUserModelId != _chosen && _playing) return;
+            if (_useAimp && aimpPlaying)
             {
                 if (cur == null || IsAimpSmtc(cur.SourceAppUserModelId) ||
-                    cur.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                    cur.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ||
+                    KeepCurrentFocus(cur.SourceAppUserModelId))
                     return;
-                lock (_lock) _useAimp = false;
+                lock (_lock) { _chosen = ""; _useAimp = false; }
+            }
+            else if (_useAimp && !aimpPlaying)
+            {
+                if (SwitchToAnyPlayingSmtcIfIdle()) return;
             }
             if (_playing && _session != null && cur != null && cur != _session &&
                 cur.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) return;
-            if (_aimp.IsConnected && _aimp.Current is { HasTrack: true } && cur != null && IsAimpSmtc(cur.SourceAppUserModelId))
+            if (_aimp.IsConnected && aimp is { HasTrack: true } && cur != null && IsAimpSmtc(cur.SourceAppUserModelId))
             {
                 lock (_lock) _useAimp = true;
                 Changed?.Invoke();
                 return;
             }
+            if (cur == null || (cur.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing &&
+                KeepCurrentFocus(cur.SourceAppUserModelId)))
+                return;
             Attach(cur);
         };
+        SyncWatchedSessions();
         var initial = _manager.GetCurrentSession();
         if (_useAimp && (initial == null || IsAimpSmtc(initial.SourceAppUserModelId) ||
             initial.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing))
@@ -375,7 +395,174 @@ public sealed class MediaService : IDisposable
     public void Dispose()
     {
         _aimp.Changed -= OnAimpChanged;
+        ClearWatchedSessions();
         _aimp.Dispose();
+    }
+
+    private bool HasOtherPlayingSession()
+    {
+        bool aimpHasTrack = _aimp.IsConnected && _aimp.Current is { HasTrack: true };
+        if (_manager != null)
+        {
+            try
+            {
+                if (_manager.GetSessions().Any(s =>
+                    s != _session &&
+                    !(aimpHasTrack && IsAimpSmtc(s.SourceAppUserModelId)) &&
+                    s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing))
+                {
+                    return true;
+                }
+            }
+            catch { }
+        }
+        return !_useAimp && aimpHasTrack && _aimp.Current is { IsPlaying: true };
+    }
+
+    private bool SwitchToAnyPlayingSmtcIfIdle()
+    {
+        if (_manager == null) return false;
+        try
+        {
+            var playing = _manager.GetSessions().FirstOrDefault(s =>
+                !IsAimpSmtc(s.SourceAppUserModelId) &&
+                s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
+            if (playing == null) return false;
+            lock (_lock) { _chosen = ""; _chosenQuietSince = default; _useAimp = false; }
+            Attach(playing);
+            return true;
+        }
+        catch (Exception ex) { Log.Error("media: sessions", ex); return false; }
+    }
+
+    private void SyncWatchedSessions()
+    {
+        if (_manager == null) return;
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> current;
+        try { current = _manager.GetSessions(); }
+        catch { return; }
+
+        var liveSet = new HashSet<GlobalSystemMediaTransportControlsSession>(current, ReferenceEqualityComparer.Instance);
+        lock (_watchedLock)
+        {
+            foreach (var old in _watchedSessions.Keys.ToList())
+            {
+                if (!liveSet.Contains(old))
+                {
+                    try { old.PlaybackInfoChanged -= OnAnySessionPlaybackChanged; } catch { }
+                    _watchedSessions.Remove(old);
+                }
+            }
+            foreach (var s in current)
+            {
+                if (IsAimpSmtc(s.SourceAppUserModelId)) continue;
+                if (!_watchedSessions.ContainsKey(s))
+                {
+                    bool playingNow = false;
+                    try { playingNow = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; } catch { }
+                    _watchedSessions[s] = playingNow;
+                    s.PlaybackInfoChanged += OnAnySessionPlaybackChanged;
+                }
+            }
+        }
+    }
+
+    private void ClearWatchedSessions()
+    {
+        lock (_watchedLock)
+        {
+            foreach (var s in _watchedSessions.Keys)
+            {
+                try { s.PlaybackInfoChanged -= OnAnySessionPlaybackChanged; } catch { }
+            }
+            _watchedSessions.Clear();
+        }
+    }
+
+    private void OnAnySessionPlaybackChanged(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e)
+    {
+        bool nowPlaying;
+        try { nowPlaying = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+        catch { return; }
+
+        bool wasPlaying;
+        lock (_watchedLock)
+        {
+            _watchedSessions.TryGetValue(s, out wasPlaying);
+            _watchedSessions[s] = nowPlaying;
+        }
+        if (!nowPlaying) return;
+
+        var id = s.SourceAppUserModelId ?? "";
+        if (IsAimpSmtc(id)) return;
+
+        bool justStarted = !wasPlaying;
+        bool shouldSwitch;
+        lock (_lock)
+        {
+            bool curPlaying = _useAimp
+                ? (_aimp.IsConnected && _aimp.Current is { IsPlaying: true })
+                : (_session != null && _playing);
+            bool attachedToSame = !_useAimp && s == _session;
+            if (attachedToSame) return;
+
+            bool preferWeb = Volatile.Read(ref _preferWebUntilMs) >= Environment.TickCount64 &&
+                id.Contains("webview", StringComparison.OrdinalIgnoreCase);
+            bool silentChosen = _chosen.Length > 0 && !curPlaying;
+            shouldSwitch = preferWeb
+                || ((_chosen.Length == 0 || silentChosen) &&
+                    ShouldSwitchToPlayingCandidate(curPlaying, nowPlaying, _stickyFocus, justStarted));
+            if (shouldSwitch)
+            {
+                _chosen = "";
+                _chosenQuietSince = default;
+                _useAimp = false;
+            }
+        }
+        if (shouldSwitch) Attach(s);
+    }
+
+    public void FocusAimp()
+    {
+        if (!_aimp.IsConnected) return;
+        Volatile.Write(ref _preferWebUntilMs, 0);
+        lock (_lock)
+        {
+            _chosen = "";
+            _chosenQuietSince = default;
+            _useAimp = true;
+            _lastPlayingAt = DateTime.UtcNow;
+        }
+        Changed?.Invoke();
+    }
+
+    public void FocusWebPlayer()
+    {
+        Volatile.Write(ref _preferWebUntilMs, Environment.TickCount64 + 2500);
+        GlobalSystemMediaTransportControlsSession? web = null;
+        if (_manager != null)
+        {
+            try
+            {
+                var sessions = _manager.GetSessions();
+                web = sessions.FirstOrDefault(s =>
+                          (s.SourceAppUserModelId?.Contains("webview", StringComparison.OrdinalIgnoreCase) == true) &&
+                          s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                      ?? sessions.FirstOrDefault(s =>
+                          s.SourceAppUserModelId?.Contains("webview", StringComparison.OrdinalIgnoreCase) == true);
+            }
+            catch { }
+        }
+        if (web != null)
+        {
+            lock (_lock)
+            {
+                _chosen = "";
+                _chosenQuietSince = default;
+                _useAimp = false;
+            }
+            Attach(web);
+        }
     }
 
     private void OnAimpChanged()
@@ -383,10 +570,15 @@ public sealed class MediaService : IDisposable
         var aimp = _aimp.Current;
         bool connected = _aimp.IsConnected;
         bool hasTrack = connected && aimp is { HasTrack: true };
+        bool aimpPlaying = hasTrack && aimp!.IsPlaying;
         bool notify = false;
+        bool checkSwitchToSmtc = false;
 
         lock (_lock)
         {
+            bool aimpJustStarted = aimpPlaying && !_wasAimpPlaying;
+            _wasAimpPlaying = aimpPlaying;
+
             if (!hasTrack)
             {
                 if (_chosen == AimpRemote.AppId && !connected) _chosen = "";
@@ -394,29 +586,46 @@ public sealed class MediaService : IDisposable
                 {
                     _useAimp = false;
                     notify = true;
+                    checkSwitchToSmtc = true;
                 }
             }
             else if (_chosen == AimpRemote.AppId)
             {
-                _useAimp = true;
-                notify = true;
+                if (!aimpPlaying && _session != null && _playing)
+                {
+                    _chosen = "";
+                    _useAimp = false;
+                    notify = true;
+                }
+                else
+                {
+                    _useAimp = true;
+                    notify = true;
+                }
             }
-            else if (_chosen.Length == 0)
+            else
             {
                 if (_useAimp)
                 {
-                    if (aimp!.IsPlaying) _lastPlayingAt = DateTime.UtcNow;
+                    if (aimpPlaying) _lastPlayingAt = DateTime.UtcNow;
+                    else checkSwitchToSmtc = true;
                     notify = true;
                 }
-                else if (aimp!.IsPlaying && ((!_playing && !KeepCurrentFocusLocked(aimp, connected, AimpRemote.AppId)) || IsAimpSmtc(_appId)) || _session == null || IsAimpSmtc(_appId))
+                else if (IsAimpSmtc(_appId) || _session == null ||
+                         ((_chosen.Length == 0 || !_playing) &&
+                          ShouldSwitchToPlayingCandidate(_playing, aimpPlaying, _stickyFocus, aimpJustStarted)))
                 {
+                    _chosen = "";
+                    _chosenQuietSince = default;
                     _useAimp = true;
-                    if (aimp!.IsPlaying) _lastPlayingAt = DateTime.UtcNow;
+                    if (aimpPlaying) _lastPlayingAt = DateTime.UtcNow;
                     notify = true;
                 }
             }
         }
 
+        if (checkSwitchToSmtc && SwitchToAnyPlayingSmtcIfIdle())
+            return;
         if (notify) Changed?.Invoke();
     }
 
@@ -525,17 +734,38 @@ public sealed class MediaService : IDisposable
     private void OnPlaybackChanged(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e)
     {
         bool changed = false;
+        bool switchToAimp = false;
+        bool checkOtherSession = false;
         lock (_lock)
         {
             if (s == _session)
             {
                 ReadPlayback(s);
                 if (_playing) _lastPlayingAt = DateTime.UtcNow;
-                if (_useAimp && _chosen.Length == 0 && !_stickyFocus && _playing && !IsAimpSmtc(_appId) && _aimp.Current is not { IsPlaying: true })
+                bool aimpPlaying = _aimp.IsConnected && _aimp.Current is { IsPlaying: true };
+                if (_useAimp && !aimpPlaying && _playing && !IsAimpSmtc(_appId))
+                {
+                    _chosen = "";
                     _useAimp = false;
-                changed = !_useAimp;
+                }
+                else if (!_useAimp && !_playing)
+                {
+                    if (aimpPlaying)
+                    {
+                        _chosen = "";
+                        _useAimp = true;
+                        _lastPlayingAt = DateTime.UtcNow;
+                        switchToAimp = true;
+                    }
+                    else
+                    {
+                        checkOtherSession = true;
+                    }
+                }
+                changed = !_useAimp || switchToAimp;
             }
         }
+        if (checkOtherSession && SwitchToAnyPlayingSmtcIfIdle()) return;
         if (changed) Changed?.Invoke();
     }
 
