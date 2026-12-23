@@ -3391,6 +3391,8 @@ public partial class MainWindow : Window
         Safely("caffeine", InitCaffeine);
         Safely("ambient mixer", InitAmbientMixer);
         Safely("camera monitor", InitCameraMonitor);
+        Safely("schedule", InitSchedule);
+        Safely("ip info", InitIpInfo);
     }
 
     private enum HotkeyStatus { Ok, Backup, Conflict, Off }

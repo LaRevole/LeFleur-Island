@@ -961,6 +961,41 @@
                              Text="Время: 18:30, завтра 9:00, через 20 мин, 15.11 14:00"/>
                 </StackPanel>
               </Border>
+              <Border x:Name="ScheduleTile" Style="{StaticResource Tile}" Margin="0,10,0,0">
+                <StackPanel>
+                  <DockPanel>
+                    <CheckBox x:Name="SchedulePillSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center"
+                              Content="В пилюле" Click="SchedulePillSwitch_Click"/>
+                    <StackPanel>
+                      <TextBlock Style="{StaticResource Caption}" Text="РАСПИСАНИЕ"/>
+                      <TextBlock x:Name="ScheduleSummary" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" Text="Добавьте пару или урок ниже"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <StackPanel x:Name="ScheduleList" Margin="0,8,0,0"/>
+                  <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="62"/>
+                      <ColumnDefinition Width="62"/>
+                      <ColumnDefinition Width="74"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="ScheduleTitleBox" Style="{StaticResource SoftBox}" Height="28" KeyDown="Schedule_KeyDown" ToolTip="Название пары / урока"/>
+                    <TextBox x:Name="ScheduleStartBox" Grid.Column="1" Style="{StaticResource SoftBox}" Height="28" Margin="6,0,0,0" KeyDown="Schedule_KeyDown" ToolTip="Начало (ЧЧ:ММ)"/>
+                    <TextBox x:Name="ScheduleEndBox" Grid.Column="2" Style="{StaticResource SoftBox}" Height="28" Margin="6,0,0,0" KeyDown="Schedule_KeyDown" ToolTip="Конец (ЧЧ:ММ)"/>
+                    <TextBox x:Name="ScheduleRoomBox" Grid.Column="3" Style="{StaticResource SoftBox}" Height="28" Margin="6,0,0,0" KeyDown="Schedule_KeyDown" ToolTip="Кабинет (необязательно)"/>
+                  </Grid>
+                  <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="ScheduleDayBox" Style="{StaticResource SoftCombo}" Height="28"/>
+                    <Button Grid.Column="1" Style="{StaticResource AccentPill}" Content="Добавить" Margin="8,0,0,0" Click="ScheduleAdd_Click"/>
+                  </Grid>
+                  <TextBlock x:Name="ScheduleHint" Style="{StaticResource Muted}" FontSize="10.5" Margin="0,4,0,0" TextWrapping="Wrap"
+                             Text="Время: ЧЧ:ММ (например, 09:00 и 10:30). Кабинет можно оставить пустым."/>
+                </StackPanel>
+              </Border>
               <Border Style="{StaticResource Tile}" Margin="0,10,0,0">
                 <StackPanel>
                   <TextBlock Style="{StaticResource Caption}" Text="GOOGLE / OUTLOOK / ЛЮБОЙ КАЛЕНДАРЬ (ICS)"/>
@@ -985,8 +1020,14 @@
               <Border Uid="control" Style="{StaticResource Tile}" Margin="0,0,0,10">
                 <StackPanel>
                   <DockPanel>
-                    <TextBlock x:Name="BatteryLine" DockPanel.Dock="Right" Style="{StaticResource Muted}" Visibility="Collapsed"/>
-                    <TextBlock Style="{StaticResource Caption}" Text="ПУНКТ УПРАВЛЕНИЯ"/>
+                    <Border x:Name="CountryBadge" DockPanel.Dock="Right" CornerRadius="9" Padding="7,2" Margin="8,0,0,0"
+                            VerticalAlignment="Center" Cursor="Hand" Background="{DynamicResource TileBgHover}"
+                            MouseLeftButtonUp="CountryBadge_Click" Visibility="Collapsed"
+                            ToolTip="Нажмите, чтобы обновить IP и страну">
+                      <TextBlock x:Name="CountryBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Fg}" Text="🌐 …"/>
+                    </Border>
+                    <TextBlock x:Name="BatteryLine" DockPanel.Dock="Right" Style="{StaticResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="ПУНКТ УПРАВЛЕНИЯ" VerticalAlignment="Center"/>
                   </DockPanel>
                   <UniformGrid x:Name="ControlTiles" Columns="7" Margin="0,12,0,0"/>
                   <WrapPanel x:Name="PowerButtons" Margin="0,10,0,0"/>
@@ -1496,6 +1537,12 @@
                               Content="Приоритет караоке (аудио-фокус поверх других активностей)"/>
                     <CheckBox x:Name="ShowDataWithKaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Показывать данные (время, погода, батарея) при караоке"/>
+                    <CheckBox x:Name="ScheduleEnabledSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
+                              Content="Расписание пар / уроков (вкладка «Календарь»)"/>
+                    <CheckBox x:Name="ShowScheduleInPillSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
+                              Content="Показывать текущую/ближайшую пару в пилюле"/>
+                    <CheckBox x:Name="ShowCountryIndicatorSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
+                              Content="Индикатор страны (IP / VPN) в Пункте управления"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>

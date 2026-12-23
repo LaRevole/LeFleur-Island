@@ -59,6 +59,18 @@ public sealed class Reminder
     public bool Notified { get; set; }
 }
 
+/// <summary>A recurring class/lesson entry for the built-in Schedule planner.</summary>
+public sealed class ScheduleItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Title { get; set; } = "";
+    public string StartTime { get; set; } = "09:00";
+    public string EndTime { get; set; } = "10:30";
+    public string Room { get; set; } = "";
+    /// <summary>-1 = every day, 1..7 = Mon..Sun (ISO weekday).</summary>
+    public int DayOfWeek { get; set; } = -1;
+}
+
 public sealed class CustomTheme
 {
     public string Id { get; set; } = "";
@@ -131,6 +143,14 @@ public sealed class Settings
     public Dictionary<string, int> AmbientLevels { get; set; } = [];
     /// <summary>Show a standalone floating camera indicator dot beside the island when the camera is in use.</summary>
     public bool ShowCameraSideDot { get; set; } = true;
+    /// <summary>Enable the built-in class/lesson Schedule feature.</summary>
+    public bool ScheduleEnabled { get; set; } = true;
+    /// <summary>Show the active or upcoming class/lesson inside the folded pill.</summary>
+    public bool ShowScheduleInPill { get; set; } = true;
+    /// <summary>User-entered class/lesson schedule items.</summary>
+    public List<ScheduleItem> ScheduleItems { get; set; } = [];
+    /// <summary>Show a clickable public-IP country flag badge in the Control Center header.</summary>
+    public bool ShowCountryIndicator { get; set; } = true;
 
     /// <summary>Orange light under the island while a Claude character is on.</summary>
     public bool ClaudeGlow { get; set; } = true;

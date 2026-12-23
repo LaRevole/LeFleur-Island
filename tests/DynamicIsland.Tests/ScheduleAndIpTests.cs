@@ -1,0 +1,162 @@
+using System.Text.Json;
+using DynamicIsland.Services;
+using Xunit;
+
+namespace DynamicIsland.Tests;
+
+public sealed class ScheduleAndIpTests
+{
+    [Theory]
+    [InlineData("09:00", 9, 0)]
+    [InlineData("9:05", 9, 5)]
+    [InlineData(" 23:59 ", 23, 59)]
+    [InlineData("00:00", 0, 0)]
+    public void ParseTime_AcceptsValidHhMm(string input, int hours, int minutes)
+    {
+        var parsed = ScheduleService.ParseTime(input);
+        Assert.Equal(new TimeSpan(hours, minutes, 0), parsed);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("24:00")]
+    [InlineData("12:60")]
+    [InlineData("-1:00")]
+    [InlineData("abc")]
+    public void ParseTime_RejectsInvalidValues(string input)
+    {
+        Assert.Null(ScheduleService.ParseTime(input));
+    }
+
+    [Fact]
+    public void GetStatus_FindsCurrentWithProgressAndRemaining()
+    {
+        var items = new List<ScheduleItem>
+        {
+            new() { Id = "1", Title = "Математика", StartTime = "09:00", EndTime = "10:00", DayOfWeek = -1 },
+            new() { Id = "2", Title = "Физика", StartTime = "10:15", EndTime = "11:45", DayOfWeek = -1 },
+        };
+
+        // Wednesday 09:30 -> halfway through Математика
+        var now = new DateTime(2026, 12, 23, 9, 30, 0);
+        var status = ScheduleService.GetStatus(items, now);
+
+        Assert.NotNull(status.Current);
+        Assert.Equal("Математика", status.Current!.Title);
+        Assert.Equal(TimeSpan.FromMinutes(30), status.Remaining);
+        Assert.InRange(status.Progress, 0.49, 0.51);
+        Assert.Equal("Физика", status.Next?.Title);
+        Assert.Equal(TimeSpan.FromMinutes(45), status.StartsIn);
+        Assert.Equal("Математика · 30 мин", ScheduleService.FormatPillText(status));
+    }
+
+    [Fact]
+    public void GetStatus_RespectsWeekdayFilterAndDailyItems()
+    {
+        // 2026-12-23 is Wednesday (ISO day 3)
+        var wednesday = new DateTime(2026, 12, 23, 8, 45, 0);
+        var items = new List<ScheduleItem>
+        {
+            new() { Id = "mon", Title = "История", StartTime = "08:50", EndTime = "10:00", DayOfWeek = 1 },
+            new() { Id = "wed", Title = "Информатика", StartTime = "09:00", EndTime = "10:30", DayOfWeek = 3 },
+            new() { Id = "all", Title = "Физкультура", StartTime = "12:00", EndTime = "13:00", DayOfWeek = -1 },
+        };
+
+        var status = ScheduleService.GetStatus(items, wednesday);
+        Assert.Null(status.Current);
+        Assert.Equal("Информатика", status.Next?.Title);
+        Assert.Equal(TimeSpan.FromMinutes(15), status.StartsIn);
+        Assert.Equal("Далее: Информатика · через 15 мин", ScheduleService.FormatPillText(status));
+
+        // 2026-12-27 is Sunday (ISO day 7) -> only daily item applies
+        var sunday = new DateTime(2026, 12, 27, 8, 45, 0);
+        var sunStatus = ScheduleService.GetStatus(items, sunday);
+        Assert.Null(sunStatus.Current);
+        Assert.Equal("Физкультура", sunStatus.Next?.Title);
+    }
+
+    [Fact]
+    public void FormatCountdown_FormatsSubMinuteMinutesAndHours()
+    {
+        Assert.Equal("< 1 мин", ScheduleService.FormatCountdown(TimeSpan.FromSeconds(25)));
+        Assert.Equal("15 мин", ScheduleService.FormatCountdown(TimeSpan.FromMinutes(15)));
+        Assert.Equal("1 ч", ScheduleService.FormatCountdown(TimeSpan.FromMinutes(60)));
+        Assert.Equal("1 ч 15 мин", ScheduleService.FormatCountdown(TimeSpan.FromMinutes(75)));
+    }
+
+    [Theory]
+    [InlineData("RU", "🇷🇺")]
+    [InlineData("us", "🇺🇸")]
+    [InlineData(" de ", "🇩🇪")]
+    [InlineData("NL", "🇳🇱")]
+    [InlineData("", "")]
+    [InlineData("R", "")]
+    [InlineData("RUS", "")]
+    [InlineData("12", "")]
+    public void CountryCodeToFlag_ConvertsValidIsoCodesOnly(string input, string expected)
+    {
+        Assert.Equal(expected, IpInfoService.CountryCodeToFlag(input));
+    }
+
+    [Fact]
+    public void ParseIpWhoIs_ParsesSuccessAndRejectsFailure()
+    {
+        var t = new DateTimeOffset(2026, 12, 24, 2, 0, 0, TimeSpan.Zero);
+        var okJson = """{"success":true,"ip":"203.0.113.10","country":"Germany","country_code":"de","city":"Frankfurt"}""";
+        var snap = IpInfoService.ParseIpWhoIs(okJson, t);
+        Assert.NotNull(snap);
+        Assert.Equal("203.0.113.10", snap!.Ip);
+        Assert.Equal("Germany", snap.Country);
+        Assert.Equal("DE", snap.CountryCode);
+        Assert.Equal("Frankfurt", snap.City);
+        Assert.Equal(t, snap.FetchedAt);
+
+        Assert.Null(IpInfoService.ParseIpWhoIs("""{"success":false,"message":"invalid"}""", t));
+        Assert.Null(IpInfoService.ParseIpWhoIs("not-json", t));
+    }
+
+    [Fact]
+    public void ParseIpApi_ParsesSuccessAndRejectsError()
+    {
+        var t = new DateTimeOffset(2026, 12, 24, 2, 0, 0, TimeSpan.Zero);
+        var okJson = """{"ip":"198.51.100.7","country_name":"Netherlands","country_code":"NL","city":"Amsterdam"}""";
+        var snap = IpInfoService.ParseIpApi(okJson, t);
+        Assert.NotNull(snap);
+        Assert.Equal("198.51.100.7", snap!.Ip);
+        Assert.Equal("Netherlands", snap.Country);
+        Assert.Equal("NL", snap.CountryCode);
+        Assert.Equal("Amsterdam", snap.City);
+
+        Assert.Null(IpInfoService.ParseIpApi("""{"error":true,"reason":"RateLimited"}""", t));
+    }
+
+    [Fact]
+    public void Settings_ScheduleAndIpFieldsRoundTrip()
+    {
+        var s = new Settings();
+        Assert.True(s.ScheduleEnabled);
+        Assert.True(s.ShowScheduleInPill);
+        Assert.True(s.ShowCountryIndicator);
+        Assert.Empty(s.ScheduleItems);
+
+        s.ScheduleEnabled = false;
+        s.ShowScheduleInPill = false;
+        s.ShowCountryIndicator = false;
+        s.ScheduleItems =
+        [
+            new ScheduleItem { Id = "a1", Title = "Алгебра", StartTime = "08:30", EndTime = "10:00", Room = "304", DayOfWeek = 2 },
+        ];
+
+        var loaded = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(s))!;
+        Assert.False(loaded.ScheduleEnabled);
+        Assert.False(loaded.ShowScheduleInPill);
+        Assert.False(loaded.ShowCountryIndicator);
+        Assert.Single(loaded.ScheduleItems);
+        Assert.Equal("Алгебра", loaded.ScheduleItems[0].Title);
+        Assert.Equal("08:30", loaded.ScheduleItems[0].StartTime);
+        Assert.Equal("10:00", loaded.ScheduleItems[0].EndTime);
+        Assert.Equal("304", loaded.ScheduleItems[0].Room);
+        Assert.Equal(2, loaded.ScheduleItems[0].DayOfWeek);
+    }
+}

@@ -17,6 +17,7 @@ public partial class MainWindow
 {
     private readonly DispatcherTimer _controlTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Dictionary<string, (Border Circle, TextBlock Sub, Color On)> _toggles = [];
+    private readonly IpInfoService _ipInfo = new();
     private bool _controlBusy;
     /// <summary>Demo / recording: made-up states, and clicks never touch the real radios, VPN or power.</summary>
     private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true, ["out"] = false };
@@ -60,8 +61,78 @@ public partial class MainWindow
 
     private void UpdateControlTimer()
     {
-        if (SystemPage.IsVisible) { _controlTimer.Start(); _ = RefreshControlsAsync(); }
+        if (SystemPage.IsVisible)
+        {
+            _controlTimer.Start();
+            _ = RefreshControlsAsync();
+            if (_settings.ShowCountryIndicator && !Settings.ReadOnly) _ = _ipInfo.RefreshAsync();
+        }
         else _controlTimer.Stop();
+    }
+
+    private void InitIpInfo()
+    {
+        _ipInfo.Changed += () => Dispatcher.BeginInvoke(UpdateCountryBadge);
+        UpdateCountryBadge();
+        if (_settings.ShowCountryIndicator && !Settings.ReadOnly)
+            _ = _ipInfo.RefreshAsync();
+    }
+
+    private void RefreshCountryIndicator()
+    {
+        UpdateCountryBadge();
+        if (_settings.ShowCountryIndicator && !Settings.ReadOnly)
+            _ = _ipInfo.RefreshAsync();
+    }
+
+    private void UpdateCountryBadge()
+    {
+        if (CountryBadge == null) return;
+        if (!_settings.ShowCountryIndicator)
+        {
+            CountryBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+        CountryBadge.Visibility = Visibility.Visible;
+        if (Settings.ReadOnly)
+        {
+            CountryBadgeText.Text = $"{IpInfoService.CountryCodeToFlag("RU")} RU";
+            CountryBadge.ToolTip = L.T("Россия, Москва · демо");
+            return;
+        }
+        if (_ipInfo.Current is { } info)
+        {
+            var flag = IpInfoService.CountryCodeToFlag(info.CountryCode);
+            var code = info.CountryCode.Length > 0 ? info.CountryCode : info.Country;
+            CountryBadgeText.Text = string.IsNullOrEmpty(flag) ? code : $"{flag} {code}";
+            var place = string.IsNullOrEmpty(info.City) ? info.Country : $"{info.Country}, {info.City}";
+            var line = string.IsNullOrEmpty(info.Ip) ? place : $"{place} · {info.Ip}";
+            CountryBadge.ToolTip = $"{line}\n{L.T("Нажмите, чтобы обновить")}";
+        }
+        else
+        {
+            CountryBadgeText.Text = "🌐 …";
+            CountryBadge.ToolTip = L.T("Определяю страну… нажмите, чтобы обновить");
+        }
+    }
+
+    private async void CountryBadge_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (!_settings.ShowCountryIndicator || Settings.ReadOnly) return;
+        CountryBadgeText.Text = "🌐 …";
+        await _ipInfo.RefreshAsync(force: true);
+        UpdateCountryBadge();
+    }
+
+    private void ScheduleIpRefreshAfterVpn()
+    {
+        if (!_settings.ShowCountryIndicator || Settings.ReadOnly) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(2500).ConfigureAwait(false);
+            await _ipInfo.RefreshAsync(force: true).ConfigureAwait(false);
+        });
     }
 
     private bool ConfirmPower(string question) =>
@@ -210,6 +281,7 @@ public partial class MainWindow
         if (connected != null)
         {
             await ControlCenter.DisconnectVpnAsync(connected);
+            ScheduleIpRefreshAfterVpn();
             return;
         }
         Paint("vpn", false, L.T("подключаю…"));
@@ -217,6 +289,10 @@ public partial class MainWindow
         {
             ShowToast("", L.T("VPN не подключился"), L.T("Откройте настройки VPN, чтобы ввести данные"));
             ControlCenter.OpenVpnSettings();
+        }
+        else
+        {
+            ScheduleIpRefreshAfterVpn();
         }
     }
 
@@ -309,6 +385,7 @@ public partial class MainWindow
     /// <summary>On exit: give the desktop icons back.</summary>
     private void ShutdownControlCenter()
     {
+        _ipInfo.Dispose();
         if (_settings.CleanDesktop) CleanDesktop.Apply(false, _settings.TaskbarWasAutoHide, _settings.IconsWereVisible);
     }
 }

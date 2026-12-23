@@ -136,6 +136,8 @@ public partial class MainWindow
                 var mins = (int)Math.Ceiling((ev.Start - DateTime.Now).TotalMinutes);
                 lives.Add(("event", "\uE787", mins <= 0 ? L.F("Сейчас: {0}", Shorten(ev.Title, 26)) : L.F("{0} · через {1} мин", Shorten(ev.Title, 22), mins), -1, ringBrush));
             }
+            if (SchedulePillEntry() is { } sched)
+                lives.Add(("schedule", "\uE787", sched.Text, sched.Progress, ScheduleRingBrush));
             if (MusicOn)
             {
                 string? karaoke = _settings.Karaoke && !NoKaraokeHere && _currentLyrics?.Synced == true && LyricCur.Text is { Length: > 0 } line && line != "♪" ? line : null;   // the whole line: the island grows to fit it
@@ -440,6 +442,8 @@ public partial class MainWindow
             _caffeine.Tick();
             if (_mode == Mode.Expanded && TabSystem.IsChecked == true) RefreshCaffeineUi();
         }
+        if (_settings.ScheduleEnabled && _mode == Mode.Expanded && CalendarPage.IsVisible && _slowCount % 5 == 0)
+            RefreshScheduleUi();
         if (_slowCount % 30 == 1) WatchBattery();
         if (_slowCount % 30 == 0 && _settings.CaptureHidden == null)   // NVIDIA's recorder may start later
         {

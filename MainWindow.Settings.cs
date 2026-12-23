@@ -268,6 +268,10 @@ public partial class MainWindow
         KaraokePrioritySwitch.IsChecked = _settings.KaraokePriority;
         KaraokePrioritySwitch.IsEnabled = true;
         ShowDataWithKaraokeSwitch.IsChecked = _settings.ShowDataWithKaraoke;
+        ScheduleEnabledSwitch.IsChecked = _settings.ScheduleEnabled;
+        ShowScheduleInPillSwitch.IsChecked = _settings.ShowScheduleInPill;
+        ShowScheduleInPillSwitch.IsEnabled = _settings.ScheduleEnabled;
+        ShowCountryIndicatorSwitch.IsChecked = _settings.ShowCountryIndicator;
         NotifySwitch.IsChecked = _settings.MirrorNotifications;
         RefreshNotifyHint();
         NotifyAllSwitch.IsChecked = _settings.MirrorAllApps;
@@ -426,6 +430,13 @@ public partial class MainWindow
         _settings.Karaoke = KaraokeSwitch.IsChecked == true;
         _settings.KaraokePriority = KaraokePrioritySwitch.IsChecked == true;
         _settings.ShowDataWithKaraoke = ShowDataWithKaraokeSwitch.IsChecked == true;
+        _settings.ScheduleEnabled = ScheduleEnabledSwitch.IsChecked == true;
+        _settings.ShowScheduleInPill = ShowScheduleInPillSwitch.IsChecked == true;
+        ShowScheduleInPillSwitch.IsEnabled = _settings.ScheduleEnabled;
+        _settings.ShowCountryIndicator = ShowCountryIndicatorSwitch.IsChecked == true;
+        RefreshScheduleUi();
+        RefreshCountryIndicator();
+        UpdateLive();
         UpdateCameraSideDot();
         _media.StickyFocus = _settings.KaraokePriority;
         KaraokePrioritySwitch.IsEnabled = true;
@@ -968,6 +979,8 @@ public partial class MainWindow
         SyncLayoutFix();
         SyncTypingSounds();
         RefreshCaffeineUi();
+        RefreshScheduleUi();
+        RefreshCountryIndicator();
         InitAmbientMixer();
         UpdateCameraSideDot();
         RegisterOpenHotkey();
