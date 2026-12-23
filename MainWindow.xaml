@@ -342,6 +342,21 @@
                     Click="MenuButton_Click" ToolTip="Меню острова">
               <v:MenuToggleIcon x:Name="MenuToggle"/>
             </Button>
+            <Border x:Name="CountryBadge" Width="22" Height="15" CornerRadius="3" Margin="0,0,7,0"
+                    VerticalAlignment="Center" Cursor="Hand"
+                    Background="{DynamicResource ChipBg}" BorderBrush="{DynamicResource TileStroke}" BorderThickness="0.6"
+                    MouseLeftButtonUp="CountryBadge_Click" Visibility="Collapsed"
+                    ToolTip="Нажмите, чтобы обновить IP и страну">
+              <Grid>
+                <Image x:Name="CountryFlagImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed">
+                  <Image.Clip>
+                    <RectangleGeometry Rect="0,0,22,15" RadiusX="2.5" RadiusY="2.5"/>
+                  </Image.Clip>
+                </Image>
+                <TextBlock x:Name="CountryFlagFallback" Text="&#xE774;" FontFamily="{StaticResource IconFont}"
+                           FontSize="10" Foreground="{DynamicResource Fg3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
             <TextBlock x:Name="ExpandedTime" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <RadioButton x:Name="TabSettings" Style="{StaticResource TabButton}" GroupName="Tabs" Content="Настройки" Tag="&#xE713;" Checked="Tab_Checked"/>
             <Button x:Name="PinButton" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="12" Content="&#xE718;"
@@ -971,7 +986,10 @@
                       <TextBlock x:Name="ScheduleSummary" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" Text="Добавьте пару или урок ниже"/>
                     </StackPanel>
                   </DockPanel>
-                  <StackPanel x:Name="ScheduleList" Margin="0,8,0,0"/>
+                  <ScrollViewer x:Name="ScheduleListScroll" MaxHeight="185" Margin="0,8,0,0"
+                                VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ScheduleList" Margin="0,0,4,0"/>
+                  </ScrollViewer>
                   <Grid Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
@@ -1020,12 +1038,6 @@
               <Border Uid="control" Style="{StaticResource Tile}" Margin="0,0,0,10">
                 <StackPanel>
                   <DockPanel>
-                    <Border x:Name="CountryBadge" DockPanel.Dock="Right" CornerRadius="9" Padding="7,2" Margin="8,0,0,0"
-                            VerticalAlignment="Center" Cursor="Hand" Background="{DynamicResource TileBgHover}"
-                            MouseLeftButtonUp="CountryBadge_Click" Visibility="Collapsed"
-                            ToolTip="Нажмите, чтобы обновить IP и страну">
-                      <TextBlock x:Name="CountryBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Fg}" Text="🌐 …"/>
-                    </Border>
                     <TextBlock x:Name="BatteryLine" DockPanel.Dock="Right" Style="{StaticResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
                     <TextBlock Style="{StaticResource Caption}" Text="ПУНКТ УПРАВЛЕНИЯ" VerticalAlignment="Center"/>
                   </DockPanel>
@@ -1542,7 +1554,7 @@
                     <CheckBox x:Name="ShowScheduleInPillSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Показывать текущую/ближайшую пару в пилюле"/>
                     <CheckBox x:Name="ShowCountryIndicatorSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
-                              Content="Индикатор страны (IP / VPN) в Пункте управления"/>
+                              Content="Флаг страны (IP / VPN) рядом с часами в открытом острове"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>

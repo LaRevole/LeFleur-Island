@@ -220,4 +220,41 @@ public sealed class ScheduleAndIpTests
         Assert.Null(ScheduleService.GetStatus(items, sun).Current);
         Assert.Null(ScheduleService.GetStatus(items, sun).Next);
     }
+
+    [Theory]
+    [InlineData("RU", "https://flagcdn.com/w40/ru.png")]
+    [InlineData("de", "https://flagcdn.com/w40/de.png")]
+    [InlineData(" US ", "https://flagcdn.com/w40/us.png")]
+    [InlineData("", "")]
+    [InlineData("12", "")]
+    [InlineData("RUS", "")]
+    public void GetFlagImageUrl_BuildsValidUrlsOnly(string code, string expected)
+    {
+        Assert.Equal(expected, IpInfoService.GetFlagImageUrl(code));
+    }
+
+    [Fact]
+    public async Task EnsureFlagImageAsync_ReturnsCachedValidPngWithoutNetwork()
+    {
+        var tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lfi-flags-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            System.IO.Directory.CreateDirectory(tmpDir);
+            byte[] fakePng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D];
+            var path = IpInfoService.GetFlagCachePath("RU", tmpDir);
+            await System.IO.File.WriteAllBytesAsync(path, fakePng);
+
+            Assert.True(IpInfoService.IsValidPng(fakePng));
+            Assert.False(IpInfoService.IsValidPng([1, 2, 3, 4, 5, 6, 7, 8]));
+
+            using var svc = new IpInfoService();
+            var resolved = await svc.EnsureFlagImageAsync("ru", tmpDir);
+            Assert.Equal(path, resolved);
+            Assert.Null(await svc.EnsureFlagImageAsync("INVALID", tmpDir));
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(tmpDir, true); } catch { }
+        }
+    }
 }

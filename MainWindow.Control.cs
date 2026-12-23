@@ -1,8 +1,10 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using DynamicIsland.Services;
 using Windows.Devices.Radios;
@@ -18,6 +20,8 @@ public partial class MainWindow
     private readonly DispatcherTimer _controlTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Dictionary<string, (Border Circle, TextBlock Sub, Color On)> _toggles = [];
     private readonly IpInfoService _ipInfo = new();
+    private string _loadedFlagCode = "";
+    private bool _flagLoadBusy;
     private bool _controlBusy;
     /// <summary>Demo / recording: made-up states, and clicks never touch the real radios, VPN or power.</summary>
     private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true, ["out"] = false };
@@ -96,31 +100,93 @@ public partial class MainWindow
         CountryBadge.Visibility = Visibility.Visible;
         if (Settings.ReadOnly)
         {
-            CountryBadgeText.Text = $"{IpInfoService.CountryCodeToFlag("RU")} RU";
+            LoadFlagImageForCode("RU");
             CountryBadge.ToolTip = L.T("Россия, Москва · демо");
             return;
         }
         if (_ipInfo.Current is { } info)
         {
-            var flag = IpInfoService.CountryCodeToFlag(info.CountryCode);
-            var code = info.CountryCode.Length > 0 ? info.CountryCode : info.Country;
-            CountryBadgeText.Text = string.IsNullOrEmpty(flag) ? code : $"{flag} {code}";
+            LoadFlagImageForCode(info.CountryCode);
             var place = string.IsNullOrEmpty(info.City) ? info.Country : $"{info.Country}, {info.City}";
             var line = string.IsNullOrEmpty(info.Ip) ? place : $"{place} · {info.Ip}";
             CountryBadge.ToolTip = $"{line}\n{L.T("Нажмите, чтобы обновить")}";
         }
         else
         {
-            CountryBadgeText.Text = "🌐 …";
+            CountryFlagImage.Visibility = Visibility.Collapsed;
+            CountryFlagFallback.Visibility = Visibility.Visible;
             CountryBadge.ToolTip = L.T("Определяю страну… нажмите, чтобы обновить");
         }
+    }
+
+    private void LoadFlagImageForCode(string? code)
+    {
+        var cc = (code ?? "").Trim().ToUpperInvariant();
+        if (cc.Length != 2)
+        {
+            CountryFlagImage.Visibility = Visibility.Collapsed;
+            CountryFlagFallback.Visibility = Visibility.Visible;
+            return;
+        }
+        if (string.Equals(_loadedFlagCode, cc, StringComparison.Ordinal) && CountryFlagImage.Source != null)
+        {
+            CountryFlagImage.Visibility = Visibility.Visible;
+            CountryFlagFallback.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_flagLoadBusy) return;
+        _flagLoadBusy = true;
+
+        _ = Task.Run(async () =>
+        {
+            var path = await _ipInfo.EnsureFlagImageAsync(cc).ConfigureAwait(false);
+            BitmapImage? bmp = null;
+            if (path != null && File.Exists(path))
+            {
+                try
+                {
+                    var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(false);
+                    if (IpInfoService.IsValidPng(bytes))
+                    {
+                        var img = new BitmapImage();
+                        using var ms = new MemoryStream(bytes);
+                        img.BeginInit();
+                        img.CacheOption = BitmapCacheOption.OnLoad;
+                        img.StreamSource = ms;
+                        img.EndInit();
+                        img.Freeze();
+                        bmp = img;
+                    }
+                }
+                catch { bmp = null; }
+            }
+
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                _flagLoadBusy = false;
+                if (bmp != null)
+                {
+                    _loadedFlagCode = cc;
+                    CountryFlagImage.Source = bmp;
+                    CountryFlagImage.Visibility = Visibility.Visible;
+                    CountryFlagFallback.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    CountryFlagImage.Visibility = Visibility.Collapsed;
+                    CountryFlagFallback.Visibility = Visibility.Visible;
+                }
+            });
+        });
     }
 
     private async void CountryBadge_Click(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         if (!_settings.ShowCountryIndicator || Settings.ReadOnly) return;
-        CountryBadgeText.Text = "🌐 …";
+        CountryFlagImage.Visibility = Visibility.Collapsed;
+        CountryFlagFallback.Visibility = Visibility.Visible;
+        _loadedFlagCode = "";
         await _ipInfo.RefreshAsync(force: true);
         UpdateCountryBadge();
     }
