@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using DynamicIsland.Services;
@@ -5,13 +7,15 @@ using DynamicIsland.Services;
 namespace DynamicIsland;
 
 /// <summary>
-/// Compact procedural ambient sound mixer panel inside the Music tab.
+/// Hybrid ambient sound mixer panel inside the Music tab: built-in musical synths (warm chord pad, singing bowls),
+/// seamless real recordings downloaded on demand (MIT <c>remvze/moodist</c>), and user custom audio loops.
 /// </summary>
 public partial class MainWindow
 {
     private readonly AmbientMixerService _ambient = new();
     private readonly Dictionary<string, Views.Scrubber> _ambientSliders = new(StringComparer.OrdinalIgnoreCase);
     private bool _ambientUiLoading;
+    private bool _ambientDownloading;
 
     private void InitAmbientMixer()
     {
@@ -20,6 +24,14 @@ public partial class MainWindow
             _ambient.ApplyLevels(_settings.AmbientLevels);
         BuildAmbientRows();
         RefreshAmbientUi();
+    }
+
+    private static string AmbientChannelLabel(AmbientMixerService.ChannelInfo ch)
+    {
+        if (ch.Id is "pad" or "chimes") return ch.Name + " · синтез";
+        if (ch.Id == "custom")
+            return AmbientMixerService.HasLocalFile("custom") ? ch.Name + " · файл" : ch.Name + " (не выбран)";
+        return AmbientMixerService.HasLocalFile(ch.Id) ? ch.Name + " · файл" : ch.Name + " · синтез";
     }
 
     private void BuildAmbientRows()
@@ -33,7 +45,7 @@ public partial class MainWindow
                 Minimum = 0,
                 Maximum = 100,
                 Step = 1,
-                Label = ch.Name,
+                Label = AmbientChannelLabel(ch),
                 Format = v => $"{v:0}%",
                 Margin = new Thickness(0, 0, 0, 6),
                 Value = _ambient.GetLevel(id),
@@ -80,8 +92,21 @@ public partial class MainWindow
         AmbientMasterSlider.Label = L.T("Общая громкость");
         AmbientMasterSlider.Format = v => $"{v:0}%";
         AmbientMasterSlider.Value = Math.Clamp(_settings.AmbientMasterVolume, 0, 100);
-        foreach (var (id, slider) in _ambientSliders)
-            slider.Value = _ambient.GetLevel(id);
+        foreach (var ch in AmbientMixerService.Channels)
+        {
+            if (_ambientSliders.TryGetValue(ch.Id, out var slider))
+            {
+                slider.Label = AmbientChannelLabel(ch);
+                slider.Value = _ambient.GetLevel(ch.Id);
+            }
+        }
+        var (have, total) = AmbientMixerService.CountDownloaded();
+        AmbientDownloadButton.Content = _ambientDownloading
+            ? L.T("Загрузка…")
+            : have >= total
+                ? L.F("Звуки: {0}/{1}", have, total)
+                : L.F("Скачать звуки ({0}/{1})", have, total);
+        AmbientDownloadButton.IsEnabled = !_ambientDownloading;
         _ambientUiLoading = false;
         RefreshAmbientPlayState();
     }
@@ -109,7 +134,6 @@ public partial class MainWindow
     {
         if (!_ambient.HasActiveChannel && !_ambient.IsPlaying)
         {
-            // First click with no channels set starts the cozy rain+fire default
             var def = AmbientMixerService.Presets[0].Levels;
             _settings.AmbientLevels = new Dictionary<string, int>(def);
             _ambient.ApplyLevels(def);
@@ -128,6 +152,79 @@ public partial class MainWindow
         _ambient.ResetLevels();
         _settings.Save();
         RefreshAmbientUi();
+    }
+
+    private async void AmbientDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_ambientDownloading) return;
+        _ambientDownloading = true;
+        AmbientDownloadButton.IsEnabled = false;
+        AmbientStatusText.Visibility = Visibility.Visible;
+        AmbientStatusText.Text = L.T("Подключаюсь к серверу…");
+
+        var progress = new Progress<string>(msg => AmbientStatusText.Text = msg);
+        try
+        {
+            var (ok, fail) = await AmbientMixerService.DownloadAllAsync(progress);
+            _ambient.ReloadLocalFiles();
+            AmbientStatusText.Text = fail == 0
+                ? L.F("Готово: загружено {0} аудиолупов (~9 МБ)", ok)
+                : L.F("Загружено {0}, ошибок: {1}. Недостающие работают в режиме синтеза.", ok, fail);
+        }
+        catch (Exception ex)
+        {
+            AmbientStatusText.Text = L.F("Ошибка загрузки: {0}", ex.Message);
+        }
+        finally
+        {
+            _ambientDownloading = false;
+            RefreshAmbientUi();
+            Remeasure();
+        }
+    }
+
+    private void AmbientPickCustom_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = L.T("Выберите файл эмбиента"),
+            Filter = L.T("Аудио (MP3, WAV)") + "|*.mp3;*.wav",
+        };
+        if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
+        try
+        {
+            if (AmbientMixerService.ImportCustomFile(dlg.FileName) != null)
+            {
+                _ambient.ReloadLocalFiles();
+                _settings.AmbientLevels["custom"] = Math.Max(45, _ambient.GetLevel("custom"));
+                _ambient.SetLevel("custom", _settings.AmbientLevels["custom"]);
+                _ambient.SetPlaying(true);
+                _settings.Save();
+                AmbientStatusText.Visibility = Visibility.Visible;
+                AmbientStatusText.Text = L.F("Загружен свой файл: {0}", Path.GetFileName(dlg.FileName));
+                RefreshAmbientUi();
+                Remeasure();
+            }
+        }
+        catch (Exception ex)
+        {
+            AmbientStatusText.Visibility = Visibility.Visible;
+            AmbientStatusText.Text = L.F("Не удалось импортировать файл: {0}", ex.Message);
+        }
+    }
+
+    private void AmbientFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = AmbientMixerService.AmbientDir;
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Write("ambient: open folder: " + ex.Message);
+        }
     }
 
     private void AmbientMaster_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

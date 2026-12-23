@@ -35,16 +35,18 @@ public sealed class QoLFeaturesTests
     }
 
     [Theory]
+    [InlineData("pad")]
+    [InlineData("chimes")]
     [InlineData("rain")]
     [InlineData("fire")]
+    [InlineData("ocean")]
     [InlineData("wind")]
-    [InlineData("brown")]
-    [InlineData("white")]
     [InlineData("cafe")]
     public void AmbientMixer_ProducesFiniteBoundedSamplesForEveryChannel(string channelId)
     {
         var provider = AmbientMixerService.CreateTestProvider(channelId, levelPercent: 80, masterPercent: 80);
-        var buf = new float[8192];
+        // Chimes trigger after an initial pause of ~0.5 s; read enough frames to hear a note.
+        var buf = new float[channelId == "chimes" ? 48000 : 8192];
         int read = provider.Read(buf);
         Assert.Equal(buf.Length, read);
 
@@ -56,6 +58,28 @@ public sealed class QoLFeaturesTests
             if (a > peak) peak = a;
         }
         Assert.InRange(peak, 0.001f, 0.95f);
+    }
+
+    [Fact]
+    public void AmbientMixer_CountsAndImportsCustomFilesCleanly()
+    {
+        var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lfi-amb-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            System.IO.Directory.CreateDirectory(tmp);
+            Assert.Equal((0, 5), AmbientMixerService.CountDownloaded(tmp));
+
+            var src = System.IO.Path.Combine(tmp, "my-loop.wav");
+            System.IO.File.WriteAllBytes(src, [1, 2, 3, 4]);
+            var imported = AmbientMixerService.ImportCustomFile(src, tmp);
+            Assert.NotNull(imported);
+            Assert.True(System.IO.File.Exists(imported));
+            Assert.True(AmbientMixerService.HasLocalFile("custom", tmp));
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(tmp, true); } catch { }
+        }
     }
 
     [Fact]

@@ -20,3 +20,9 @@ LeFleur Island is distributed as a combined work under the **GNU General Public 
 | `Microsoft.Web.WebView2` | `1.0.4314.35` | Microsoft WebView2 SDK License (`LICENSE.txt` distributed with the package) |
 
 > **System library / runtime note:** LeFleur Island invokes the **Microsoft Edge WebView2 Runtime** (a separate system component distributed by Microsoft). Under Section 1 of GPL-3.0, the WebView2 Runtime is treated as a System Library / separately distributed runtime rather than part of the GPL-licensed source code.
+
+## Optional On-Demand Ambient Audio
+
+When the user explicitly clicks **Download sounds** inside the Ambient Mixer, audio loops are downloaded directly into `%APPDATA%\DynamicIsland\ambient\` (not bundled inside the installer):
+
+- **Moodist** (`https://github.com/remvze/moodist`) — Copyright (c) 2023 MAZE, **MIT License**.

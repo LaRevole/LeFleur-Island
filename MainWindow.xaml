@@ -611,7 +611,16 @@
                     </StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="ЭМБИЕНТ-МИКШЕР" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <WrapPanel x:Name="AmbientPresetsRow" Margin="0,0,0,6"/>
+                  <WrapPanel x:Name="AmbientPresetsRow" Margin="0,0,0,4"/>
+                  <WrapPanel Margin="0,0,0,6">
+                    <Button x:Name="AmbientDownloadButton" Style="{StaticResource GhostPill}" Padding="10,4" Margin="0,0,6,4"
+                            Content="Скачать звуки" ToolTip="Загрузить живые аудиолупы (MIT, remvze/moodist, ~9 МБ) в папку ambient" Click="AmbientDownload_Click"/>
+                    <Button Style="{StaticResource GhostPill}" Padding="10,4" Margin="0,0,6,4"
+                            Content="Свой файл" ToolTip="Выбрать свой .mp3 или .wav для канала «Свой эмбиент»" Click="AmbientPickCustom_Click"/>
+                    <Button Style="{StaticResource GhostPill}" Padding="10,4" Margin="0,0,0,4"
+                            Content="Папка" ToolTip="Открыть папку %APPDATA%\DynamicIsland\ambient" Click="AmbientFolder_Click"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="AmbientStatusText" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,-2,0,6" Visibility="Collapsed"/>
                   <v:Scrubber x:Name="AmbientMasterSlider" Minimum="0" Maximum="100" Step="1" Margin="0,0,0,8" ValueChanged="AmbientMaster_ValueChanged"/>
                   <StackPanel x:Name="AmbientRows"/>
                 </StackPanel>
