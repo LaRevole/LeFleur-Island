@@ -123,6 +123,14 @@ public sealed class Settings
     public bool TypingSoundMuteInGames { get; set; } = true;
     /// <summary>Pause typing sounds during an active Discord call or microphone capture.</summary>
     public bool TypingSoundMuteInCalls { get; set; } = true;
+    /// <summary>Default Caffeine (Keep Awake) duration in minutes (0 = indefinite).</summary>
+    public int CaffeineDefaultMinutes { get; set; } = 60;
+    /// <summary>Ambient sound mixer master volume (0..100%).</summary>
+    public int AmbientMasterVolume { get; set; } = 40;
+    /// <summary>Saved per-channel ambient sound mixer levels (0..100%).</summary>
+    public Dictionary<string, int> AmbientLevels { get; set; } = [];
+    /// <summary>Show a standalone floating camera indicator dot beside the island when the camera is in use.</summary>
+    public bool ShowCameraSideDot { get; set; } = true;
 
     /// <summary>Orange light under the island while a Claude character is on.</summary>
     public bool ClaudeGlow { get; set; } = true;

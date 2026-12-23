@@ -579,6 +579,8 @@
                 <Button x:Name="MusicBackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" FontSize="13" Width="32" Height="32"
                         Margin="0,0,6,0" ToolTip="Назад" Click="MusicBack_Click" Visibility="Collapsed"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                  <Button x:Name="AmbientToggleButton" Style="{StaticResource ToolChip}" Content="Эмбиент" Margin="0,0,6,0"
+                          ToolTip="Фоновый эмбиент-микшер (дождь, костёр, ветер, шум, кафе)" Click="AmbientToggle_Click"/>
                   <Button x:Name="MusicPlaylistsButton" Style="{StaticResource ToolChip}" Content="Плейлисты" Click="MusicPlaylists_Click"/>
                   <Button x:Name="MusicFolderButton" Style="{StaticResource IconButton}" Content="&#xE8B7;" FontSize="13" Width="32" Height="32"
                           Margin="6,0,0,0" ToolTip="Выберите папку с музыкой" Click="MusicFolder_Click" Visibility="Collapsed"/>
@@ -595,6 +597,20 @@
               <ScrollViewer x:Name="MusicResultsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="190" Margin="0,8,0,0" Visibility="Collapsed">
                 <StackPanel x:Name="MusicResults"/>
               </ScrollViewer>
+              <Border x:Name="AmbientPanel" Style="{StaticResource Tile}" Margin="0,8,0,0" Visibility="Collapsed">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button x:Name="AmbientPlayButton" Style="{StaticResource AccentPill}" Padding="12,5" Margin="0,0,6,0" Content="Играть" Click="AmbientPlay_Click"/>
+                      <Button Style="{StaticResource GhostPill}" Padding="10,5" Content="Сброс" Click="AmbientReset_Click"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="ЭМБИЕНТ-МИКШЕР" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <WrapPanel x:Name="AmbientPresetsRow" Margin="0,0,0,6"/>
+                  <v:Scrubber x:Name="AmbientMasterSlider" Minimum="0" Maximum="100" Step="1" Margin="0,0,0,8" ValueChanged="AmbientMaster_ValueChanged"/>
+                  <StackPanel x:Name="AmbientRows"/>
+                </StackPanel>
+              </Border>
               <Border x:Name="MusicWebFrame" CornerRadius="18" Height="430" Margin="0,8,0,0" Background="{DynamicResource TileBg}"
                       BorderBrush="{DynamicResource TileStroke}" BorderThickness="1" ClipToBounds="True" Visibility="Collapsed">
                 <Grid x:Name="MusicWebHost" Width="758" Height="428" HorizontalAlignment="Left" VerticalAlignment="Top">
@@ -966,6 +982,23 @@
                 <StackPanel>
                   <TextBlock Style="{StaticResource Caption}" Text="ГРОМКОСТЬ ПРОГРАММ"/>
                   <StackPanel x:Name="MixerRows" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+              <Border Uid="caffeine" Style="{StaticResource Tile}" Margin="0,0,0,10">
+                <StackPanel>
+                  <DockPanel>
+                    <CheckBox x:Name="CaffeineToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center" Click="CaffeineToggle_Click"/>
+                    <StackPanel>
+                      <TextBlock Style="{StaticResource Caption}" Text="НЕ СПАТЬ (CAFFEINE)"/>
+                      <TextBlock x:Name="CaffeineStatus" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,3,0,0" Text="Выключен · обычный сон Windows"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <WrapPanel x:Name="CaffeineDurationRow" Margin="0,8,0,0">
+                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="30" Content="30 мин" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="60" Content="1 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="180" Content="3 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="0" Content="∞" Checked="CaffeineDuration_Checked"/>
+                  </WrapPanel>
                 </StackPanel>
               </Border>
               <UniformGrid x:Name="SystemLoads" Columns="3">
@@ -1449,6 +1482,8 @@
                               Content="Приоритет караоке (аудио-фокус поверх других активностей)"/>
                     <CheckBox x:Name="ShowDataWithKaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Показывать данные (время, погода, батарея) при караоке"/>
+                    <CheckBox x:Name="ShowCameraSideDotSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
+                              Content="Показывать кружок камеры рядом с островом"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>

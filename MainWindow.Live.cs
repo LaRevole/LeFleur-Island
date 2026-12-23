@@ -143,6 +143,7 @@ public partial class MainWindow
                 else lives.Add(("music", null, karaoke, -1, ringBrush));   // the cover, the equaliser and the eyes
             }
             if (_sleep.Active) lives.Add(("sleep", "", SleepPillText(), SleepProgress(), _sleepBrush));
+            if (_caffeine.Active) lives.Add(("caffeine", "\uEC32", CaffeinePillText(), _caffeine.Progress(), CaffeineRingBrush));
         }
         if (_atelier && _atelierPart == "clock") lives.Clear();   // the Atelier shows the clock itself, not what covers it
         var pick = lives.FirstOrDefault(l => l.Id == _liveChoice);
@@ -154,6 +155,7 @@ public partial class MainWindow
         UpdateSplit(other.Id, other.Icon, other.Ring, other.Brush);
         UpdateLiveDots(pick.Id);
         UpdateDiscordPill();
+        UpdateCameraSideDot();
 
         LiveSlot.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
         if (icon != null)
@@ -201,7 +203,7 @@ public partial class MainWindow
 
         // right side: privacy dots + unread badge
         MicDot.Visibility = _privacy.Mic.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        CamDot.Visibility = _privacy.Camera.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCameraSideDot();
         UnreadBadge.Visibility = _unread > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_unread != _lastUnread)
         {
@@ -433,6 +435,11 @@ public partial class MainWindow
         if (_slowCount % 2 == 0 && _settings.MirrorNotifications) await Measure("notifications", PollNotificationsAsync);
         if (_slowCount % 900 == 0) _ = _calendar.RefreshAsync();
         TrackHabits();
+        if (_caffeine.Active)
+        {
+            _caffeine.Tick();
+            if (_mode == Mode.Expanded && TabSystem.IsChecked == true) RefreshCaffeineUi();
+        }
         if (_slowCount % 30 == 1) WatchBattery();
         if (_slowCount % 30 == 0 && _settings.CaptureHidden == null)   // NVIDIA's recorder may start later
         {
@@ -690,6 +697,7 @@ public partial class MainWindow
 
         UpdateMicMuteBadge();
         UpdateDiscordPill();
+        UpdateCameraSideDot();
         if (SystemPage.IsVisible)
         {
             _ = RefreshSystemAsync(false);
@@ -717,6 +725,7 @@ public partial class MainWindow
             muted ? Color.FromRgb(0xFF, 0x45, 0x3A) : Color.FromRgb(0x30, 0xD1, 0x58),
             kind: "mic");
         UpdateDiscordPill();
+        UpdateCameraSideDot();
         UpdateMicMuteBadge();
         _ = RefreshSystemAsync(false);
     }
