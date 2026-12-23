@@ -386,7 +386,7 @@ public partial class MainWindow
             else if (!_privacyBusy)
             {
                 _privacyBusy = true;
-                _ = Task.Run(PrivacyMonitor.Read).ContinueWith(t =>
+                _ = Task.Run(() => PrivacyMonitor.Read(_cameraMonitor.ActiveApps)).ContinueWith(t =>
                 {
                     _privacyBusy = false;
                     if (!t.IsFaulted) { _privacy = t.Result; SyncTypingSoundsState(); }

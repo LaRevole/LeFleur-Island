@@ -3390,6 +3390,7 @@ public partial class MainWindow : Window
         Safely("typing sounds", SyncTypingSounds);
         Safely("caffeine", InitCaffeine);
         Safely("ambient mixer", InitAmbientMixer);
+        Safely("camera monitor", InitCameraMonitor);
     }
 
     private enum HotkeyStatus { Ok, Backup, Conflict, Off }
@@ -3751,6 +3752,7 @@ public partial class MainWindow : Window
         _typingSounds?.Dispose();
         _caffeine.Dispose();
         _ambient.Dispose();
+        _cameraMonitor.Dispose();
         _viz.Stop();
         _vizTimer.Stop();
         _snowfall?.Close();

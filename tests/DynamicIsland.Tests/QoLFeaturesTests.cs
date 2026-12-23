@@ -74,6 +74,8 @@ public sealed class QoLFeaturesTests
         Assert.Equal("", MainWindow.FormatCameraApps([]));
         Assert.Equal("Discord", MainWindow.FormatCameraApps(["Discord"]));
         Assert.Equal("Zoom, chrome", MainWindow.FormatCameraApps(["Zoom", "chrome", "Chrome", " "]));
+        Assert.Equal("Windows Camera", CameraActivityMonitor.MapFriendlyName("WindowsCamera"));
+        Assert.Equal("OBS Studio", CameraActivityMonitor.MapFriendlyName("obs64"));
     }
 
     [Fact]

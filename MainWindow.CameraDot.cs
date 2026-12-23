@@ -20,6 +20,13 @@ public partial class MainWindow
     private bool _camSideShown;
     private bool _camSideHovered;
     private string _camSideApps = "";
+    private readonly CameraActivityMonitor _cameraMonitor = new();
+
+    private void InitCameraMonitor()
+    {
+        _cameraMonitor.Changed += () => Dispatcher.BeginInvoke(UpdateCameraSideDot);
+        _cameraMonitor.Start();
+    }
 
     internal static string FormatCameraApps(IReadOnlyList<string> apps)
     {
@@ -29,7 +36,8 @@ public partial class MainWindow
 
     private void UpdateCameraSideDot()
     {
-        string apps = FormatCameraApps(_privacy.Camera);
+        var merged = _privacy.Camera.Concat(_cameraMonitor.ActiveApps).ToList();
+        string apps = FormatCameraApps(merged);
         bool want = _settings.ShowCameraSideDot && apps.Length > 0 && !_hidden && !_fullscreenHidden && IsLoaded;
         // Avoid duplicating inside the folded pill when the external circle is shown
         CamDot.Visibility = !_settings.ShowCameraSideDot && apps.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

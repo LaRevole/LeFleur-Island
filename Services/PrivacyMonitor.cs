@@ -14,14 +14,36 @@ public static class PrivacyMonitor
 
     public static Usage Read() => new(InUse("microphone"), InUse("webcam"));
 
+    public static Usage Read(IReadOnlyList<string>? liveCameraApps)
+    {
+        var mic = InUse("microphone");
+        var cam = InUse("webcam");
+        if (liveCameraApps is { Count: > 0 })
+        {
+            foreach (var app in liveCameraApps)
+            {
+                if (!string.IsNullOrWhiteSpace(app) && !cam.Contains(app, StringComparer.OrdinalIgnoreCase))
+                    cam.Add(app);
+            }
+        }
+        return new Usage(mic, cam);
+    }
+
     private static List<string> InUse(string capability)
     {
         var apps = new List<string>();
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            ScanHive(hive, capability, apps);
+        return apps.Where(a => !a.Equals("DynamicIsland", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static void ScanHive(RegistryKey hive, string capability, List<string> apps)
+    {
         try
         {
-            using var root = Registry.CurrentUser.OpenSubKey(
+            using var root = hive.OpenSubKey(
                 $@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}");
-            if (root == null) return apps;
+            if (root == null) return;
 
             foreach (var name in root.GetSubKeyNames())
             {
@@ -49,7 +71,6 @@ public static class PrivacyMonitor
             }
         }
         catch (Exception ex) { Log.Error("privacy monitor", ex); }
-        return apps.Where(a => !a.Equals("DynamicIsland", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
     }
 
     private static bool Active(RegistryKey? k)
@@ -57,7 +78,7 @@ public static class PrivacyMonitor
         if (k == null) return false;
         var start = k.GetValue("LastUsedTimeStart") is long s ? s : 0;
         var stop = k.GetValue("LastUsedTimeStop") is long e ? e : 0;
-        if (start <= 0 || stop != 0) return false;
+        if (start <= 0 || (stop != 0 && stop >= start)) return false;
         // a "still recording" mark older than a day is a leftover, not a live session
         try { return DateTime.Now - DateTime.FromFileTime(start) < TimeSpan.FromHours(24); }
         catch { return false; }
