@@ -11,8 +11,8 @@ public sealed record ScheduleStatus(
     TimeSpan StartsIn);
 
 /// <summary>
-/// Pure scheduling helpers for classes/lessons: time parsing, active/next lookup,
-/// weekday filtering, and pill/countdown formatting.
+/// Pure scheduling helpers for classes/lessons: time parsing, multi-day masks,
+/// day-specific overrides, active/next lookup, and pill/countdown formatting.
 /// </summary>
 public static class ScheduleService
 {
@@ -29,8 +29,30 @@ public static class ScheduleService
     public static int IsoDayOfWeek(DayOfWeek day) =>
         day == DayOfWeek.Sunday ? 7 : (int)day;
 
-    public static bool AppliesToDay(ScheduleItem item, DayOfWeek day) =>
-        item.DayOfWeek < 1 || item.DayOfWeek > 7 || item.DayOfWeek == IsoDayOfWeek(day);
+    public static List<int> NormalizeDays(IEnumerable<int>? days)
+    {
+        if (days == null) return [];
+        return days.Where(d => d is >= 1 and <= 7).Distinct().OrderBy(d => d).ToList();
+    }
+
+    /// <summary>Returns sorted ISO weekdays (1..7) for an item, or empty if it applies every day.</summary>
+    public static IReadOnlyList<int> EffectiveDays(ScheduleItem item)
+    {
+        if (item.Days is { Count: > 0 })
+        {
+            var norm = NormalizeDays(item.Days);
+            if (norm.Count > 0) return norm.Count == 7 ? [] : norm;
+        }
+        return item.DayOfWeek is >= 1 and <= 7 ? [item.DayOfWeek] : [];
+    }
+
+    public static bool IsDaily(ScheduleItem item) => EffectiveDays(item).Count == 0;
+
+    public static bool AppliesToDay(ScheduleItem item, DayOfWeek day)
+    {
+        var days = EffectiveDays(item);
+        return days.Count == 0 || days.Contains(IsoDayOfWeek(day));
+    }
 
     public static string DayLabel(int dayOfWeek) => dayOfWeek switch
     {
@@ -44,9 +66,83 @@ public static class ScheduleService
         _ => L.T("Каждый день"),
     };
 
+    /// <summary>Formats a weekday mask compactly, e.g. "Пн", "Вт–Сб", "Пн, Ср, Пт", or "Каждый день".</summary>
+    public static string FormatDays(ScheduleItem item) => FormatDays(EffectiveDays(item));
+
+    public static string FormatDays(IEnumerable<int>? days)
+    {
+        var norm = NormalizeDays(days);
+        if (norm.Count == 0 || norm.Count == 7) return L.T("Каждый день");
+
+        var parts = new List<string>();
+        int start = norm[0], prev = norm[0];
+        for (int i = 1; i < norm.Count; i++)
+        {
+            if (norm[i] == prev + 1)
+            {
+                prev = norm[i];
+                continue;
+            }
+            parts.Add(FormatRange(start, prev));
+            start = prev = norm[i];
+        }
+        parts.Add(FormatRange(start, prev));
+        return string.Join(", ", parts);
+    }
+
+    private static string FormatRange(int start, int end)
+    {
+        if (start == end) return DayLabel(start);
+        if (end == start + 1) return $"{DayLabel(start)}, {DayLabel(end)}";
+        return $"{DayLabel(start)}–{DayLabel(end)}";
+    }
+
+    /// <summary>
+    /// Resolves effective entries for a given weekday.
+    /// Specific-day entries automatically override daily entries with the same title (case-insensitive).
+    /// </summary>
+    public static (List<ScheduleItem> Active, HashSet<string> OverriddenIds) ResolveForDay(
+        IReadOnlyList<ScheduleItem>? items, DayOfWeek day)
+    {
+        var active = new List<ScheduleItem>();
+        var overridden = new HashSet<string>(StringComparer.Ordinal);
+        if (items == null || items.Count == 0) return (active, overridden);
+
+        var overriddenTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var specific = new List<ScheduleItem>();
+        var daily = new List<ScheduleItem>();
+
+        foreach (var item in items)
+        {
+            if (string.IsNullOrWhiteSpace(item.Title)) continue;
+            if (!AppliesToDay(item, day)) continue;
+            if (IsDaily(item))
+            {
+                daily.Add(item);
+            }
+            else
+            {
+                specific.Add(item);
+                overriddenTitles.Add(item.Title.Trim());
+            }
+        }
+
+        active.AddRange(specific);
+        foreach (var item in daily)
+        {
+            if (overriddenTitles.Contains(item.Title.Trim()))
+                overridden.Add(item.Id);
+            else
+                active.Add(item);
+        }
+
+        return (active, overridden);
+    }
+
     public static ScheduleStatus GetStatus(IReadOnlyList<ScheduleItem>? items, DateTime now)
     {
-        if (items == null || items.Count == 0)
+        var (effective, _) = ResolveForDay(items, now.DayOfWeek);
+        if (effective.Count == 0)
             return new ScheduleStatus(null, TimeSpan.Zero, 0, null, TimeSpan.Zero);
 
         var tod = now.TimeOfDay;
@@ -58,10 +154,8 @@ public static class ScheduleService
         ScheduleItem? next = null;
         TimeSpan nextStart = TimeSpan.MaxValue;
 
-        foreach (var item in items)
+        foreach (var item in effective)
         {
-            if (string.IsNullOrWhiteSpace(item.Title)) continue;
-            if (!AppliesToDay(item, now.DayOfWeek)) continue;
             if (ParseTime(item.StartTime) is not { } start) continue;
             if (ParseTime(item.EndTime) is not { } end || end <= start) continue;
 
@@ -90,10 +184,11 @@ public static class ScheduleService
     public static List<ScheduleItem> SortedEntries(IReadOnlyList<ScheduleItem>? items, DayOfWeek today)
     {
         if (items == null || items.Count == 0) return [];
+        var (_, overridden) = ResolveForDay(items, today);
         return items
-            .OrderBy(i => AppliesToDay(i, today) ? 0 : 1)
-            .ThenBy(i => i.DayOfWeek < 1 || i.DayOfWeek > 7 ? 0 : i.DayOfWeek)
+            .OrderBy(i => !AppliesToDay(i, today) ? 2 : overridden.Contains(i.Id) ? 1 : 0)
             .ThenBy(i => ParseTime(i.StartTime) ?? TimeSpan.MaxValue)
+            .ThenBy(i => EffectiveDays(i).Count == 0 ? 0 : EffectiveDays(i)[0])
             .ThenBy(i => i.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }

@@ -159,4 +159,65 @@ public sealed class ScheduleAndIpTests
         Assert.Equal("304", loaded.ScheduleItems[0].Room);
         Assert.Equal(2, loaded.ScheduleItems[0].DayOfWeek);
     }
+
+    [Theory]
+    [InlineData(new int[0], "Каждый день")]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7 }, "Каждый день")]
+    [InlineData(new[] { 1 }, "Пн")]
+    [InlineData(new[] { 2, 3, 4, 5, 6, 7 }, "Вт–Вс")]
+    [InlineData(new[] { 1, 2, 3, 4, 5 }, "Пн–Пт")]
+    [InlineData(new[] { 1, 3, 5 }, "Пн, Ср, Пт")]
+    [InlineData(new[] { 1, 2 }, "Пн, Вт")]
+    public void FormatDays_FormatsRangesCompactly(int[] days, string expected)
+    {
+        Assert.Equal(expected, ScheduleService.FormatDays(days));
+    }
+
+    [Fact]
+    public void GetStatus_SpecificDayOverridesDailyWithSameTitle()
+    {
+        // User's scenario: "1 лента" has one time normally and a different time on Mondays.
+        var items = new List<ScheduleItem>
+        {
+            new() { Id = "def1", Title = "1 лента", StartTime = "08:30", EndTime = "10:00", Days = [] },
+            new() { Id = "def2", Title = "2 лента", StartTime = "10:15", EndTime = "11:45", Days = [] },
+            new() { Id = "mon1", Title = "1 лента", StartTime = "09:00", EndTime = "10:10", Days = [1] },
+        };
+
+        // Monday 08:45 -> overridden "1 лента" hasn't started yet; "2 лента" still applies.
+        var mon = new DateTime(2026, 12, 21, 8, 45, 0);
+        Assert.Equal(DayOfWeek.Monday, mon.DayOfWeek);
+        var (monActive, monOverridden) = ScheduleService.ResolveForDay(items, mon.DayOfWeek);
+        Assert.Contains("def1", monOverridden);
+        Assert.Equal(2, monActive.Count);
+        var monStatus = ScheduleService.GetStatus(items, mon);
+        Assert.Null(monStatus.Current);
+        Assert.Equal("mon1", monStatus.Next?.Id);
+        Assert.Equal(TimeSpan.FromMinutes(15), monStatus.StartsIn);
+
+        // Tuesday 08:45 -> default "1 лента" (08:30-10:00) is active.
+        var tue = new DateTime(2026, 12, 22, 8, 45, 0);
+        var tueStatus = ScheduleService.GetStatus(items, tue);
+        Assert.Equal("def1", tueStatus.Current?.Id);
+        Assert.Equal("def2", tueStatus.Next?.Id);
+    }
+
+    [Fact]
+    public void GetStatus_MultiDayMaskMatchesConfiguredDaysOnly()
+    {
+        var items = new List<ScheduleItem>
+        {
+            new() { Id = "mon", Title = "1 лента", StartTime = "09:00", EndTime = "10:20", Days = [1] },
+            new() { Id = "other", Title = "1 лента", StartTime = "08:30", EndTime = "10:00", Days = [2, 3, 4, 5, 6] },
+        };
+
+        var mon = new DateTime(2026, 12, 21, 9, 10, 0);
+        var wed = new DateTime(2026, 12, 23, 8, 40, 0);
+        var sun = new DateTime(2026, 12, 27, 9, 10, 0);
+
+        Assert.Equal("mon", ScheduleService.GetStatus(items, mon).Current?.Id);
+        Assert.Equal("other", ScheduleService.GetStatus(items, wed).Current?.Id);
+        Assert.Null(ScheduleService.GetStatus(items, sun).Current);
+        Assert.Null(ScheduleService.GetStatus(items, sun).Next);
+    }
 }

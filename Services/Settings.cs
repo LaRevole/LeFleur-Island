@@ -67,8 +67,10 @@ public sealed class ScheduleItem
     public string StartTime { get; set; } = "09:00";
     public string EndTime { get; set; } = "10:30";
     public string Room { get; set; } = "";
-    /// <summary>-1 = every day, 1..7 = Mon..Sun (ISO weekday).</summary>
+    /// <summary>Legacy single-day selector: -1 = every day, 1..7 = Mon..Sun (ISO weekday).</summary>
     public int DayOfWeek { get; set; } = -1;
+    /// <summary>Flexible list of weekdays (1..7 = Mon..Sun). Empty falls back to <see cref="DayOfWeek"/>.</summary>
+    public List<int> Days { get; set; } = [];
 }
 
 public sealed class CustomTheme

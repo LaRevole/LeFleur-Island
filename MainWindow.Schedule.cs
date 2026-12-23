@@ -7,12 +7,17 @@ using DynamicIsland.Services;
 namespace DynamicIsland;
 
 /// <summary>
-/// Built-in class/lesson Schedule planner inside the Calendar tab and live pill activity.
+/// Built-in flexible Schedule planner (supports "лента" entries, multi-day masks,
+/// day-specific overrides, and inline editing) inside the Calendar tab and live pill.
 /// </summary>
 public partial class MainWindow
 {
     private static readonly SolidColorBrush ScheduleRingBrush = MakeFrozenBrush(0x5E, 0x9C, 0xFF);
     private static readonly SolidColorBrush ScheduleWarnBrush = MakeFrozenBrush(0xFF, 0x9F, 0x0A);
+    private static readonly SolidColorBrush ScheduleChipActiveBg = MakeFrozenArgbBrush(48, 0x5E, 0x9C, 0xFF);
+
+    private readonly HashSet<int> _selectedScheduleDays = [1, 2, 3, 4, 5, 6, 7];
+    private string? _editingScheduleId;
     private bool _scheduleUiLoading;
 
     private static SolidColorBrush MakeFrozenBrush(byte r, byte g, byte b)
@@ -22,24 +27,117 @@ public partial class MainWindow
         return brush;
     }
 
+    private static SolidColorBrush MakeFrozenArgbBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     private void InitSchedule()
     {
-        if (ScheduleDayBox.Items.Count == 0)
-        {
-            foreach (int day in new[] { -1, 1, 2, 3, 4, 5, 6, 7 })
-            {
-                ScheduleDayBox.Items.Add(new ComboBoxItem
-                {
-                    Content = ScheduleService.DayLabel(day),
-                    Tag = day,
-                });
-            }
-            ScheduleDayBox.SelectedIndex = 0;
-        }
-        if (string.IsNullOrWhiteSpace(ScheduleStartBox.Text)) ScheduleStartBox.Text = "09:00";
-        if (string.IsNullOrWhiteSpace(ScheduleEndBox.Text)) ScheduleEndBox.Text = "10:30";
-
+        if (string.IsNullOrWhiteSpace(ScheduleStartBox.Text)) ScheduleStartBox.Text = "08:30";
+        if (string.IsNullOrWhiteSpace(ScheduleEndBox.Text)) ScheduleEndBox.Text = "10:00";
+        RebuildScheduleDayChips();
+        RefreshScheduleHint();
         RefreshScheduleUi();
+    }
+
+    private void RebuildScheduleDayChips()
+    {
+        if (ScheduleDaysRow == null) return;
+        ScheduleDaysRow.Children.Clear();
+
+        bool allSelected = _selectedScheduleDays.Count == 7;
+        ScheduleDaysRow.Children.Add(MakeDayChip(L.T("Все"), allSelected, () =>
+        {
+            if (_selectedScheduleDays.Count == 7)
+                _selectedScheduleDays.Clear();
+            else
+            {
+                for (int d = 1; d <= 7; d++) _selectedScheduleDays.Add(d);
+            }
+            RebuildScheduleDayChips();
+            RefreshScheduleHint();
+        }));
+
+        for (int day = 1; day <= 7; day++)
+        {
+            int d = day;
+            bool selected = _selectedScheduleDays.Contains(d);
+            ScheduleDaysRow.Children.Add(MakeDayChip(ScheduleService.DayLabel(d), selected, () =>
+            {
+                if (!_selectedScheduleDays.Remove(d))
+                    _selectedScheduleDays.Add(d);
+                RebuildScheduleDayChips();
+                RefreshScheduleHint();
+            }));
+        }
+    }
+
+    private Border MakeDayChip(string label, bool active, Action onClick)
+    {
+        var chip = new Border
+        {
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(7, 4, 7, 4),
+            Margin = new Thickness(0, 0, 4, 3),
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(1),
+            ToolTip = label == L.T("Все")
+                ? L.T("Выбрать все дни / сбросить выбор")
+                : L.T("Нажмите, чтобы включить или исключить день"),
+        };
+        if (active)
+        {
+            chip.Background = ScheduleChipActiveBg;
+            chip.BorderBrush = ScheduleRingBrush;
+        }
+        else
+        {
+            chip.SetResourceReference(Border.BackgroundProperty, "ChipBg");
+            chip.BorderBrush = Brushes.Transparent;
+        }
+
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 11,
+            FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+        };
+        text.SetResourceReference(TextBlock.ForegroundProperty, active ? "Fg" : "Fg3");
+        chip.Child = text;
+        chip.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            onClick();
+        };
+        return chip;
+    }
+
+    private void RefreshScheduleHint(string? error = null)
+    {
+        if (ScheduleHint == null) return;
+        if (error != null)
+        {
+            ScheduleHint.Text = error;
+            ScheduleHint.Foreground = ScheduleWarnBrush;
+            return;
+        }
+
+        if (_selectedScheduleDays.Count == 0)
+        {
+            ScheduleHint.Text = L.T("Выберите хотя бы один день недели (или нажмите «Все»).");
+            ScheduleHint.Foreground = ScheduleWarnBrush;
+            return;
+        }
+
+        var dayText = ScheduleService.FormatDays(_selectedScheduleDays);
+        if (_selectedScheduleDays.Count == 7)
+            ScheduleHint.Text = L.F("Выбрано: {0}. Кликните по дню (напр. «Пн»), чтобы исключить его.", dayText);
+        else
+            ScheduleHint.Text = L.F("Выбрано: {0}. Совпадающее название перекроет «Каждый день» в эти дни.", dayText);
+        ScheduleHint.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
     }
 
     private void RefreshScheduleUi()
@@ -53,6 +151,7 @@ public partial class MainWindow
             if (!_settings.ScheduleEnabled) return;
 
             var now = DateTime.Now;
+            var (_, overriddenIds) = ScheduleService.ResolveForDay(_settings.ScheduleItems, now.DayOfWeek);
             var status = ScheduleService.GetStatus(_settings.ScheduleItems, now);
 
             if (status.Current is { } cur)
@@ -69,12 +168,12 @@ public partial class MainWindow
             }
             else if (_settings.ScheduleItems.Count > 0)
             {
-                ScheduleSummary.Text = L.T("На сегодня больше нет пар");
+                ScheduleSummary.Text = L.T("На сегодня больше нет занятий");
                 ScheduleSummary.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
             }
             else
             {
-                ScheduleSummary.Text = L.T("Добавьте пару или урок ниже");
+                ScheduleSummary.Text = L.T("Добавьте ленту, пару или урок ниже");
                 ScheduleSummary.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
             }
 
@@ -84,7 +183,8 @@ public partial class MainWindow
             {
                 bool isCurrent = status.Current?.Id == item.Id;
                 bool isToday = ScheduleService.AppliesToDay(item, now.DayOfWeek);
-                ScheduleList.Children.Add(BuildScheduleRow(item, isCurrent, isToday, status));
+                bool isOverridden = overriddenIds.Contains(item.Id);
+                ScheduleList.Children.Add(BuildScheduleRow(item, isCurrent, isToday, isOverridden, status));
             }
         }
         finally
@@ -93,17 +193,19 @@ public partial class MainWindow
         }
     }
 
-    private FrameworkElement BuildScheduleRow(ScheduleItem item, bool isCurrent, bool isToday, ScheduleStatus status)
+    private FrameworkElement BuildScheduleRow(
+        ScheduleItem item, bool isCurrent, bool isToday, bool isOverridden, ScheduleStatus status)
     {
+        bool isEditing = _editingScheduleId == item.Id;
         var card = new Border
         {
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(10, 7, 6, 7),
             Margin = new Thickness(0, 0, 0, 6),
-            Opacity = isToday ? 1.0 : 0.62,
+            Opacity = isToday && !isOverridden ? 1.0 : 0.56,
         };
-        card.SetResourceReference(Border.BackgroundProperty, isCurrent ? "TileBgHover" : "ChipBg");
-        if (isCurrent)
+        card.SetResourceReference(Border.BackgroundProperty, isCurrent || isEditing ? "TileBgHover" : "ChipBg");
+        if (isCurrent || isEditing)
         {
             card.BorderThickness = new Thickness(1);
             card.BorderBrush = ScheduleRingBrush;
@@ -126,7 +228,7 @@ public partial class MainWindow
         timeText.SetResourceReference(TextBlock.ForegroundProperty, isCurrent ? "Fg" : "Fg2");
         row.Children.Add(timeText);
 
-        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 6, 0) };
         var titleBlock = new TextBlock
         {
             Text = item.Title,
@@ -137,9 +239,11 @@ public partial class MainWindow
         titleBlock.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
         titleStack.Children.Add(titleBlock);
 
-        var metaParts = new List<string> { ScheduleService.DayLabel(item.DayOfWeek) };
+        var metaParts = new List<string> { ScheduleService.FormatDays(item) };
         if (!string.IsNullOrWhiteSpace(item.Room)) metaParts.Add(item.Room.Trim());
-        if (isCurrent) metaParts.Add(L.F("осталось {0}", ScheduleService.FormatCountdown(status.Remaining)));
+        if (isOverridden) metaParts.Add(L.T("перекрыто сегодня"));
+        else if (isCurrent) metaParts.Add(L.F("осталось {0}", ScheduleService.FormatCountdown(status.Remaining)));
+
         var metaBlock = new TextBlock
         {
             Text = string.Join(" · ", metaParts),
@@ -150,6 +254,25 @@ public partial class MainWindow
         titleStack.Children.Add(metaBlock);
         Grid.SetColumn(titleStack, 1);
         row.Children.Add(titleStack);
+
+        var edit = new Button
+        {
+            Content = "\uE70F",
+            FontFamily = (FontFamily)FindResource("IconFont"),
+            Width = 24,
+            Height = 24,
+            FontSize = 11,
+            Padding = new Thickness(0),
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            ToolTip = L.T("Изменить"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        edit.SetResourceReference(Button.ForegroundProperty, isEditing ? "Accent" : "Fg3");
+        edit.Click += (_, _) => BeginEditScheduleItem(item);
+        Grid.SetColumn(edit, 2);
+        row.Children.Add(edit);
 
         var del = new Button
         {
@@ -167,6 +290,7 @@ public partial class MainWindow
         del.SetResourceReference(Button.ForegroundProperty, "Fg3");
         del.Click += (_, _) =>
         {
+            if (_editingScheduleId == item.Id) CancelEditScheduleItem();
             _settings.ScheduleItems.RemoveAll(x => x.Id == item.Id);
             _settings.Save();
             RefreshScheduleUi();
@@ -203,11 +327,57 @@ public partial class MainWindow
         return card;
     }
 
+    private void BeginEditScheduleItem(ScheduleItem item)
+    {
+        _editingScheduleId = item.Id;
+        ScheduleTitleBox.Text = item.Title;
+        ScheduleStartBox.Text = item.StartTime;
+        ScheduleEndBox.Text = item.EndTime;
+        ScheduleRoomBox.Text = item.Room;
+
+        _selectedScheduleDays.Clear();
+        var days = ScheduleService.EffectiveDays(item);
+        if (days.Count == 0)
+        {
+            for (int d = 1; d <= 7; d++) _selectedScheduleDays.Add(d);
+        }
+        else
+        {
+            foreach (int d in days) _selectedScheduleDays.Add(d);
+        }
+
+        ScheduleAddButton.Content = L.T("Сохранить");
+        ScheduleCancelEditButton.Visibility = Visibility.Visible;
+        RebuildScheduleDayChips();
+        RefreshScheduleHint();
+        RefreshScheduleUi();
+        ScheduleTitleBox.Focus();
+    }
+
+    private void CancelEditScheduleItem()
+    {
+        _editingScheduleId = null;
+        ScheduleTitleBox.Text = "";
+        ScheduleRoomBox.Text = "";
+        ScheduleAddButton.Content = L.T("Добавить");
+        ScheduleCancelEditButton.Visibility = Visibility.Collapsed;
+        RefreshScheduleHint();
+        RefreshScheduleUi();
+    }
+
+    private void ScheduleCancelEdit_Click(object sender, RoutedEventArgs e) =>
+        CancelEditScheduleItem();
+
     private void Schedule_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
             ScheduleAdd_Click(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _editingScheduleId != null)
+        {
+            CancelEditScheduleItem();
             e.Handled = true;
         }
     }
@@ -219,35 +389,61 @@ public partial class MainWindow
         var end = ScheduleService.ParseTime(ScheduleEndBox.Text);
         if (title.Length == 0)
         {
-            ScheduleHint.Text = L.T("Введите название пары или урока.");
-            ScheduleHint.Foreground = ScheduleWarnBrush;
+            RefreshScheduleHint(L.T("Введите название ленты, пары или урока."));
             ScheduleTitleBox.Focus();
             return;
         }
         if (start == null || end == null || end <= start)
         {
-            ScheduleHint.Text = L.T("Укажите время в формате ЧЧ:ММ, где конец позже начала.");
-            ScheduleHint.Foreground = ScheduleWarnBrush;
+            RefreshScheduleHint(L.T("Укажите время в формате ЧЧ:ММ, где конец позже начала."));
+            return;
+        }
+        if (_selectedScheduleDays.Count == 0)
+        {
+            RefreshScheduleHint(L.T("Выберите хотя бы один день недели (или нажмите «Все»)."));
             return;
         }
 
-        int day = ScheduleDayBox.SelectedItem is ComboBoxItem { Tag: int d } ? d : -1;
-        var entry = new ScheduleItem
-        {
-            Id = Guid.NewGuid().ToString("N")[..8],
-            Title = title,
-            StartTime = $"{start.Value.Hours:00}:{start.Value.Minutes:00}",
-            EndTime = $"{end.Value.Hours:00}:{end.Value.Minutes:00}",
-            Room = ScheduleRoomBox.Text.Trim(),
-            DayOfWeek = day,
-        };
-        _settings.ScheduleItems.Add(entry);
-        _settings.Save();
+        var normalizedDays = ScheduleService.NormalizeDays(_selectedScheduleDays);
+        bool daily = normalizedDays.Count == 7;
+        var daysToSave = daily ? new List<int>() : normalizedDays;
+        int legacyDay = daily ? -1 : normalizedDays.Count == 1 ? normalizedDays[0] : -1;
 
+        var startStr = $"{start.Value.Hours:00}:{start.Value.Minutes:00}";
+        var endStr = $"{end.Value.Hours:00}:{end.Value.Minutes:00}";
+        var room = ScheduleRoomBox.Text.Trim();
+
+        if (_editingScheduleId != null
+            && _settings.ScheduleItems.FirstOrDefault(x => x.Id == _editingScheduleId) is { } existing)
+        {
+            existing.Title = title;
+            existing.StartTime = startStr;
+            existing.EndTime = endStr;
+            existing.Room = room;
+            existing.Days = daysToSave;
+            existing.DayOfWeek = legacyDay;
+            _editingScheduleId = null;
+            ScheduleAddButton.Content = L.T("Добавить");
+            ScheduleCancelEditButton.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            _settings.ScheduleItems.Add(new ScheduleItem
+            {
+                Id = Guid.NewGuid().ToString("N")[..8],
+                Title = title,
+                StartTime = startStr,
+                EndTime = endStr,
+                Room = room,
+                Days = daysToSave,
+                DayOfWeek = legacyDay,
+            });
+        }
+
+        _settings.Save();
         ScheduleTitleBox.Text = "";
         ScheduleRoomBox.Text = "";
-        ScheduleHint.Text = L.T("Время: ЧЧ:ММ (например, 09:00 и 10:30). Кабинет можно оставить пустым.");
-        ScheduleHint.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
+        RefreshScheduleHint();
         RefreshScheduleUi();
         UpdateLive();
     }
