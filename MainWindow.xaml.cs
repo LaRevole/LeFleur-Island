@@ -3387,6 +3387,7 @@ public partial class MainWindow : Window
 
         await SafelyAsync("media", InitMediaAsync);
         await SafelyAsync("weather", InitWeatherAsync);
+        Safely("typing sounds", SyncTypingSounds);
     }
 
     private enum HotkeyStatus { Ok, Backup, Conflict, Off }
@@ -3745,6 +3746,7 @@ public partial class MainWindow : Window
         _atelierPanel?.ReleaseContent();
         _atelierPanel?.Close();
         _fixer?.Stop();
+        _typingSounds?.Dispose();
         _viz.Stop();
         _vizTimer.Stop();
         _snowfall?.Close();

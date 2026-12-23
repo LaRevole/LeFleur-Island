@@ -1459,6 +1459,33 @@
                     <CheckBox x:Name="DiscordSideSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Звонок Discord — отдельным островком справа"/>
                   </StackPanel>
                 </Border>
+                <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="ЗВУК КЛАВИАТУРЫ" Margin="0,0,0,10"/>
+                    <CheckBox x:Name="TypingSoundsSwitch" Style="{StaticResource Switch}" Click="TypingSounds_Click" Content="Звук при вводе текста с клавиатуры"
+                              ToolTip="Воспроизводит короткий тактильный звук при нажатии клавиш (без задержки, отключается в паролях)"/>
+                    <StackPanel x:Name="TypingSoundsOptions" Visibility="Collapsed" Margin="0,6,0,0">
+                      <TextBlock Text="Набор звуков" FontSize="12.5" Margin="0,0,0,6"/>
+                      <WrapPanel x:Name="TypingSoundPackChoice" Margin="0,0,0,8">
+                        <RadioButton Style="{StaticResource Segment}" GroupName="TypingPack" Tag="mechanical" Content="Механика" Margin="0,0,4,4" Checked="TypingSoundPack_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="TypingPack" Tag="typewriter" Content="Машинка" Margin="0,0,4,4" Checked="TypingSoundPack_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="TypingPack" Tag="lefleur" Content="LeFleur" Margin="0,0,4,4" Checked="TypingSoundPack_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="TypingPack" Tag="larcorp" Content="LaRCorp" Margin="0,0,4,4" Checked="TypingSoundPack_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="TypingPack" Tag="custom" Content="Свои звуки" Margin="0,0,4,4" Checked="TypingSoundPack_Checked"/>
+                      </WrapPanel>
+                      <TextBlock x:Name="TypingSoundCustomHint" Style="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,-2,0,8" Visibility="Collapsed"
+                                 Text="Положите файлы key.wav, space.wav, enter.wav, backspace.wav в папку key-sounds. Недостающие звуки подставятся из key.wav или LeFleur."/>
+                      <v:Scrubber x:Name="TypingSoundVolumeSlider" Minimum="5" Maximum="100" Step="1" Margin="0,0,0,8" ValueChanged="TypingSoundVolume_ValueChanged"/>
+                      <CheckBox x:Name="TypingSoundJitterSwitch" Style="{StaticResource Switch}" Click="TypingSounds_Click" Content="Лёгкая вариация тона и громкости"/>
+                      <CheckBox x:Name="TypingSoundMuteGamesSwitch" Style="{StaticResource Switch}" Click="TypingSounds_Click" Content="Отключать в полноэкранных играх"/>
+                      <CheckBox x:Name="TypingSoundMuteCallsSwitch" Style="{StaticResource Switch}" Click="TypingSounds_Click" Content="Отключать во время звонков и микрофона"/>
+                      <WrapPanel Margin="0,6,0,0">
+                        <Button Style="{StaticResource GhostPill}" Padding="12,6" Margin="0,0,8,4" Content="Прослушать" Click="TypingSoundPreview_Click"/>
+                        <Button Style="{StaticResource GhostPill}" Padding="12,6" Margin="0,0,0,4" Content="Папка звуков" Click="TypingSoundFolder_Click"/>
+                      </WrapPanel>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
                 <StackPanel x:Name="SoundHost"/>
                   </StackPanel>
                   <StackPanel Tag="Действия|&#xE756;" Visibility="Collapsed">

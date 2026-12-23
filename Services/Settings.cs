@@ -111,6 +111,18 @@ public sealed class Settings
     public bool MusicWaves { get; set; } = true;
     /// <summary>The sound-reactive wave line under the seek bar in the expanded music player.</summary>
     public bool MusicPlayerWave { get; set; } = true;
+    /// <summary>Play a low-latency mechanical/themed sound on every keypress.</summary>
+    public bool TypingSounds { get; set; }
+    /// <summary>Typing sound pack id: mechanical, typewriter, lefleur, larcorp, custom.</summary>
+    public string TypingSoundPack { get; set; } = "mechanical";
+    /// <summary>Typing sound volume (5..100%).</summary>
+    public int TypingSoundVolume { get; set; } = 35;
+    /// <summary>Apply subtle random pitch and gain variation on each keypress.</summary>
+    public bool TypingSoundPitchJitter { get; set; } = true;
+    /// <summary>Pause typing sounds while a fullscreen game is active.</summary>
+    public bool TypingSoundMuteInGames { get; set; } = true;
+    /// <summary>Pause typing sounds during an active Discord call or microphone capture.</summary>
+    public bool TypingSoundMuteInCalls { get; set; } = true;
 
     /// <summary>Orange light under the island while a Claude character is on.</summary>
     public bool ClaudeGlow { get; set; } = true;

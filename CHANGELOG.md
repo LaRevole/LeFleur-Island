@@ -2,6 +2,17 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.5.1 — 2026-12-24
+
+### LeFleur Island Additions & Fixes
+- **Keyboard Typing Sounds (`TypingSoundService`):** optional low-latency sound feedback on every keypress driven by a lightweight non-blocking `WH_KEYBOARD_LL` hook and a single persistent polyphonic `WaveOut` voice mixer (`NAudio.WinMM`). Includes 4 synthesized built-in sound packs (**Mechanical**, **Typewriter** with carriage bell on `Enter`, **LeFleur** soft droplet tap, **LaRCorp** tactical micro-impulse) plus **Custom** WAV folder support (`%APPDATA%\DynamicIsland\key-sounds\`), distinct `Key` / `Space` / `Enter` / `Backspace` sounds, optional pitch/volume jitter, preview button, and independent `5–100%` volume control.
+- **Smart auto-pause:** automatically mutes typing sounds during fullscreen games, active Discord calls / microphone capture, and password input fields, and uses zero hooks or audio devices while disabled.
+
+### По-русски
+
+- **Звук при вводе текста с клавиатуры (`TypingSoundService`):** опциональный отклик на нажатие клавиш через лёгкий неблокирующий `WH_KEYBOARD_LL`-хук и единый полифонический микшер `WaveOut` (без новых зависимостей). Доступны 4 встроенных синтезированных набора (**Механика**, **Печатная машинка** с «дзынь» на `Enter`, **LeFleur** — мягкая стеклянно-деревянная капля, **LaRCorp** — тактический микро-импульс) и **Свои звуки** из `%APPDATA%\DynamicIsland\key-sounds\` (`key.wav`, `space.wav`, `enter.wav`, `backspace.wav`), отдельные звуки спецклавиш, лёгкая вариация тона/громкости, кнопка **«Прослушать»** и независимая громкость `5–100%`.
+- **Умная автопауза:** автоматическое отключение в полноэкранных играх, во время звонков / работы микрофона и в полях ввода паролей; при выключенном тумблере хук и аудиоустройство не задействуются.
+
 ## 2.5.0 — 2026-12-17
 
 ### LeFleur Island Additions & Fixes

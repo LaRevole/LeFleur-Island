@@ -387,7 +387,7 @@ public partial class MainWindow
                 _ = Task.Run(PrivacyMonitor.Read).ContinueWith(t =>
                 {
                     _privacyBusy = false;
-                    if (!t.IsFaulted) _privacy = t.Result;
+                    if (!t.IsFaulted) { _privacy = t.Result; SyncTypingSoundsState(); }
                 }, TaskScheduler.FromCurrentSynchronizationContext());
             }
         }
@@ -421,6 +421,7 @@ public partial class MainWindow
                 if (inCall) { _discordInCall = true; _callMisses = 0; }
                 else if (++_callMisses >= 2) _discordInCall = false;
                 _discordSpeaking = _discordInCall && speaking;
+                SyncTypingSoundsState();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
         if (_liveDemo) _discordInCall = _discordSpeaking = _demoDiscord;

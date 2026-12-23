@@ -180,6 +180,7 @@ public partial class MainWindow
         MusicWavesSwitch.IsChecked = _settings.MusicWaves;
         MusicPlayerWaveSwitch.IsChecked = _settings.MusicPlayerWave;
         RefreshMusicWaveVisibility();
+        RefreshTypingSoundsUi();
 
         ClaudeGlowSwitch.IsChecked = _settings.ClaudeGlow;
         CleanDesktopSwitch.IsChecked = _settings.CleanDesktop;
@@ -964,6 +965,7 @@ public partial class MainWindow
         RebuildMusicChips();
         PassFixLists();
         SyncLayoutFix();
+        SyncTypingSounds();
         RegisterOpenHotkey();
         RegisterCommandHotkey();
         RegisterTranslateHotkey();
