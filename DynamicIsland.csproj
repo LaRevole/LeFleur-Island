@@ -24,7 +24,7 @@
     <Product>LeFleur Island</Product>
     <AssemblyTitle>LeFleur Island</AssemblyTitle>
     <Description>LeFleur Island, a minimalist Dynamic Island-style island for Windows: music (AIMP, Yandex Music, VK Music, etc.), lyrics, weather, timers, screenshots, chat and more.</Description>
-    <Copyright>Copyright (c) 2026 mykolaichechelnytskyi, LaRevole, MIT License</Copyright>
+    <Copyright>Copyright (c) 2026 LaRevole (GPL-3.0-or-later); upstream Atoll by mykolaichechelnytskyi (MIT License)</Copyright>
     <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
 
     <!-- ScreenRecorderLib is native x64; keep the output path without a platform folder. -->
@@ -65,6 +65,9 @@
     <None Update="Assets\claude-hook.ps1" CopyToOutputDirectory="PreserveNewest" />
     <!-- шимы сайтов для встроенного плеера (ВК): правятся без пересборки, копия пользователя главнее -->
     <None Update="Assets\music-extras\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LICENSE-UPSTREAM-MIT" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\icon.ico" />
     <EmbeddedResource Include="Assets\lang\*.json" />
     <EmbeddedResource Include="CHANGELOG.md" LogicalName="DynamicIsland.CHANGELOG.md" />

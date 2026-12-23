@@ -196,7 +196,12 @@
                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Margin="0,0,5,0" Visibility="Collapsed"/>
-            <Ellipse x:Name="CamDot" Width="7" Height="7" Fill="#30D158" Margin="0,0,5,0" Visibility="Collapsed"/>
+            <Border x:Name="CamDot" Width="10" Height="10" CornerRadius="5" Margin="0,0,5,0"
+                    Background="Transparent" VerticalAlignment="Center" Cursor="Arrow"
+                    ToolTipService.InitialShowDelay="80" Visibility="Collapsed">
+              <Ellipse Width="8" Height="8" Fill="#30D158" Stroke="#99FFFFFF" StrokeThickness="0.6"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
             <Border x:Name="UnreadBadge" Background="{DynamicResource AccentBlue}" CornerRadius="8" Padding="6,1"
                     Margin="0,0,6,0" Visibility="Collapsed">
               <TextBlock x:Name="UnreadText" FontSize="10.5" FontWeight="SemiBold" Foreground="White"/>
@@ -1482,8 +1487,6 @@
                               Content="Приоритет караоке (аудио-фокус поверх других активностей)"/>
                     <CheckBox x:Name="ShowDataWithKaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Показывать данные (время, погода, батарея) при караоке"/>
-                    <CheckBox x:Name="ShowCameraSideDotSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
-                              Content="Показывать кружок камеры рядом с островом"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>

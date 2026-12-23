@@ -17,7 +17,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 [![Download](https://img.shields.io/github/v/release/LaRevole/LeFleur-Island?label=Download&style=for-the-badge&color=30D158)](https://github.com/LaRevole/LeFleur-Island/releases/latest)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0A84FF?style=for-the-badge&logo=windows)
 ![.NET 10](https://img.shields.io/badge/.NET-10-5E5CE6?style=for-the-badge&logo=dotnet)
-[![MIT License](https://img.shields.io/badge/license-MIT-8E8E93?style=for-the-badge)](LICENSE)
+[![GPL-3.0 License](https://img.shields.io/badge/license-GPL--3.0-blue?style=for-the-badge)](LICENSE)
 
 </div>
 
@@ -358,7 +358,7 @@ and a chat that can't launch programs. Found a problem? Please report it as desc
 
 ## FAQ
 
-**Is it free?** Yes, completely: no subscription, no ads, MIT license.
+**Is it free?** Yes, completely: no subscription, no ads, GPL-3.0 license (original upstream Atoll notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)).
 
 **Is it safe / virus-free?** Yes. All the code is open in this repository, so you can read it or build it yourself. LeFleur Island installs without admin rights.
 
@@ -448,6 +448,6 @@ Every push is built by GitHub Actions; the ready zip is under **Actions → arti
 
 <div align="center">
 
-Made with love for the little things · [MIT License](LICENSE)
+Made with love for the little things · [GPL-3.0 License](LICENSE) · [Upstream MIT](LICENSE-UPSTREAM-MIT) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 </div>

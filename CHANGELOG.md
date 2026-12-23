@@ -9,7 +9,8 @@ All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). �
 - **Smart auto-pause:** automatically mutes typing sounds during fullscreen games, active Discord calls / microphone capture, and password input fields, and uses zero hooks or audio devices while disabled.
 - **Caffeine / Keep Awake (`CaffeineService`):** dedicated tile in the **System** tab to prevent display/PC sleep (`30m`, `1h`, `3h`, `∞`) with a compact cup indicator and countdown in the pill; always restores normal Windows sleep state on exit.
 - **Ambient Sound Mixer (`AmbientMixerService`):** procedural offline sound mixer inside the **Music** tab (**Ambient** button) with 6 looping channels (**Rain**, **Fireplace**, **Wind**, **Brown Noise**, **White Noise**, **Cafe**), 3 one-click presets, master volume, saved mix levels, and zero CPU/audio usage when paused.
-- **Standalone Camera Indicator Dot (`MainWindow.CameraDot.cs`):** floating emerald circle beside the island whenever any app accesses the webcam (powered by `PrivacyMonitor`), showing the app name(s) in a capsule tooltip on hover, with a **Show camera dot beside the island** toggle (`ShowCameraSideDot`) in *Settings → Notifications*.
+- **Camera Indicator Dot inside the Island (`MainWindow.CameraDot.cs`, `CameraActivityMonitor`):** glowing green dot inside the folded pill whenever any app accesses the webcam (powered by `MFCreateSensorActivityMonitor` for Windows 11 24H2–26H2 plus `ConsentStore` fallback), showing the app name(s) on hover.
+- **License switched to GPL-3.0 (`GPL-3.0-or-later`):** upstream MIT license preserved in `LICENSE-UPSTREAM-MIT` and dependency notices documented in `THIRD_PARTY_NOTICES.md`.
 
 ### По-русски
 
@@ -17,7 +18,8 @@ All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). �
 - **Умная автопауза:** автоматическое отключение в полноэкранных играх, во время звонков / работы микрофона и в полях ввода паролей; при выключенном тумблере хук и аудиоустройство не задействуются.
 - **Caffeine / Не спать (`CaffeineService`):** плитка во вкладке **«Система»** (`30 мин`, `1 ч`, `3 ч`, `∞`), предотвращающая выключение экрана и сон ПК, с иконкой чашки и обратным отсчётом в пилюле и гарантированным сбросом при выходе.
 - **Фоновый эмбиент-микшер (`AmbientMixerService`):** офлайн-микшер во вкладке **«Музыка»** (кнопка **«Эмбиент»**) с 6 процедурными каналами (**Дождь**, **Костёр**, **Ветер**, **Коричневый шум**, **Белый шум**, **Кафе**), 3 готовыми пресетами, общей громкостью, сохранением микса и нулевой нагрузкой на паузе.
-- **Отдельный кружок-индикатор камеры (`MainWindow.CameraDot.cs`):** зелёный кружок сбоку от острова, когда камера используется любым приложением (`PrivacyMonitor`), с отображением названия приложения при наведении курсора и переключателем `ShowCameraSideDot` в *Настройки → Уведомления → На острове*.
+- **Индикатор камеры внутри острова (`MainWindow.CameraDot.cs`, `CameraActivityMonitor`):** зелёный кружок внутри пилюли при использовании камеры любым приложением (`MFCreateSensorActivityMonitor` для Windows 11 24H2–26H2 + резерв через `ConsentStore`), с показом названия приложения при наведении.
+- **Смена лицензии на GPLv3** (`GPL-3.0-or-later`; уведомление MIT оригинального Atoll сохранено в `LICENSE-UPSTREAM-MIT`, список сторонних лицензий — в `THIRD_PARTY_NOTICES.md`).
 
 ## 2.5.0 — 2026-12-17
 

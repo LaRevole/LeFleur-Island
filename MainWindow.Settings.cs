@@ -268,7 +268,6 @@ public partial class MainWindow
         KaraokePrioritySwitch.IsChecked = _settings.KaraokePriority;
         KaraokePrioritySwitch.IsEnabled = true;
         ShowDataWithKaraokeSwitch.IsChecked = _settings.ShowDataWithKaraoke;
-        ShowCameraSideDotSwitch.IsChecked = _settings.ShowCameraSideDot;
         NotifySwitch.IsChecked = _settings.MirrorNotifications;
         RefreshNotifyHint();
         NotifyAllSwitch.IsChecked = _settings.MirrorAllApps;
@@ -427,7 +426,6 @@ public partial class MainWindow
         _settings.Karaoke = KaraokeSwitch.IsChecked == true;
         _settings.KaraokePriority = KaraokePrioritySwitch.IsChecked == true;
         _settings.ShowDataWithKaraoke = ShowDataWithKaraokeSwitch.IsChecked == true;
-        _settings.ShowCameraSideDot = ShowCameraSideDotSwitch.IsChecked == true;
         UpdateCameraSideDot();
         _media.StickyFocus = _settings.KaraokePriority;
         KaraokePrioritySwitch.IsEnabled = true;

@@ -19,7 +19,7 @@
 [![Скачать](https://img.shields.io/github/v/release/LaRevole/LeFleur-Island?label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&style=for-the-badge&color=30D158)](https://github.com/LaRevole/LeFleur-Island/releases/latest)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0A84FF?style=for-the-badge&logo=windows)
 ![.NET 10](https://img.shields.io/badge/.NET-10-5E5CE6?style=for-the-badge&logo=dotnet)
-[![Лицензия MIT](https://img.shields.io/badge/license-MIT-8E8E93?style=for-the-badge)](LICENSE)
+[![Лицензия GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=for-the-badge)](LICENSE)
 
 </div>
 
@@ -351,7 +351,7 @@
 
 ## Частые вопросы
 
-**Это бесплатно?** Да, полностью: без подписок и рекламы, лицензия MIT.
+**Это бесплатно?** Да, полностью: без подписок и рекламы, лицензия GPL-3.0 (уведомление MIT оригинального Atoll сохранено в [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)).
 
 **Там нет вирусов?** Нет. Весь код открыт в этом репозитории — его можно прочитать или собрать самому. LeFleur Island ставится без прав администратора.
 
@@ -410,6 +410,6 @@ DynamicIsland.exe --snapshot docs/screenshots
 
 <div align="center">
 
-Сделано с любовью к мелочам · [MIT License](LICENSE)
+Сделано с любовью к мелочам · [GPL-3.0 License](LICENSE) · [Upstream MIT](LICENSE-UPSTREAM-MIT) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 </div>
