@@ -26,3 +26,10 @@ LeFleur Island is distributed as a combined work under the **GNU General Public 
 When the user explicitly clicks **Download sounds** inside the Ambient Mixer, audio loops are downloaded directly into `%APPDATA%\DynamicIsland\ambient\` (not bundled inside the installer):
 
 - **Moodist** (`https://github.com/remvze/moodist`) — Copyright (c) 2023 MAZE, **MIT License**.
+
+## Optional Online Services (IP & Flag Images)
+
+Only used when the **Country flag (IP / VPN)** indicator is enabled in Settings (zero network requests when disabled):
+
+- **IP geolocation:** `https://ipwho.is/` (primary) and `https://ipapi.co/json/` (fallback), cached for 5 minutes and refreshed on click or VPN toggle.
+- **Flag PNG images:** `https://flagcdn.com/w40/{code}.png` (public-domain country flag assets served by Flagpedia/FlagCDN), cached locally in `%APPDATA%\DynamicIsland\flags\`.

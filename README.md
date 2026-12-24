@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.5.0 update](#fork-additions-250)
+- [Fork additions & v2.5.1 update](#fork-additions-251)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,20 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-250"></a>
-## Fork additions & v2.5.0 update
+<a id="fork-additions-251"></a>
+## Fork additions & v2.5.1 update
 
-Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
+Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) under **`GPL-3.0-or-later`** (upstream MIT notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.5.1`:**
+    - **Keyboard Typing Sounds (`TypingSoundService`):** low-latency non-blocking `WH_KEYBOARD_LL` hook with 4 synthesized packs (**Mechanical**, **Typewriter** with `Enter` bell, **LeFleur**, **LaRCorp**) + **Custom** WAV folder support (`%APPDATA%\DynamicIsland\key-sounds\`), pitch/volume jitter, preview button, `5–100%` volume, and smart auto-pause in fullscreen games, calls/mic usage, and password fields.
+    - **Caffeine / Keep Awake (`CaffeineService`):** dedicated tile in **System** (`30m`, `1h`, `3h`, `∞`) with a pill cup indicator and countdown; guarantees normal Windows sleep state on exit.
+    - **Hybrid Ambient Sound Mixer (`AmbientMixerService`):** inside the **Music** tab (**Ambient** button) — calm procedural layers (**Warm Pad**, **Chimes**) + soft nature fallbacks, on-demand download of MIT `remvze/moodist` real audio loops (~9 MB, zero installer bloat), and custom user `.mp3`/`.wav` loops with 3 presets and saved mixes.
+    - **Camera Indicator Dot inside the Island (`CameraActivityMonitor`):** glowing green dot inside the folded pill powered by real-time `MFCreateSensorActivityMonitor` (Windows 11 24H2–26H2 + `ConsentStore` fallback) showing the app name(s) on hover.
+    - **Flexible Class / Lesson Schedule (`ScheduleService`):** scrollable feed in **Calendar** with clickable multi-day pills (`All`, `Mon–Sun`), automatic day-specific overrides for matching titles, inline edit, separate `SchedulePill` chip that keeps clock & weather visible, optional compact countdown chip during karaoke/music (`ShowScheduleWithKaraoke`), global pause-for-today hotkey (**`Ctrl+Alt+L`**, backup **`Ctrl+Shift+L`**, auto-resumes next day, plus **Pause** button in the tile), and an explicit **Settings** on/off switch.
+    - **Country Flag Indicator (`IpInfoService`):** clickable rounded PNG flag image (no text code; cached in `%APPDATA%\DynamicIsland\flags\`) beside the clock in the **expanded island header** only, showing country/city/IP on hover, 5-min cached polling, click-to-refresh, automatic refresh after VPN toggle, and a **Settings** toggle.
+    - **License switched to `GPL-3.0-or-later`:** full GPLv3 text in [LICENSE](LICENSE), verbatim upstream MIT notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT), and all NuGet / optional-asset / online-service notices listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
   - **What's New in `v2.5.0`:**
     - **Smart Favorites for AIMP & Yandex Music "My Wave":** AIMP favorites preserve `{GUID}` playlist IDs and verify track switches via `AimpRemote` to play existing `.aimppl4` playlist entries without duplicating tracks (falling back cleanly to launching the file if needed); Yandex Music tracks (including "My Wave") resolve direct track URLs via API/DOM and auto-play inside LFI's built-in player instead of stopping on a search page.
     - **Data & Clock Display During Karaoke (`ShowDataWithKaraoke`):** keep the clock alongside weather or battery and the equalizer while karaoke lyrics are active without overlapping elements.
