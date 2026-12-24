@@ -151,10 +151,25 @@ public partial class MainWindow
             if (!_settings.ScheduleEnabled) return;
 
             var now = DateTime.Now;
+            bool pausedToday = IsSchedulePausedToday();
             var (_, overriddenIds) = ScheduleService.ResolveForDay(_settings.ScheduleItems, now.DayOfWeek);
             var status = ScheduleService.GetStatus(_settings.ScheduleItems, now);
 
-            if (status.Current is { } cur)
+            if (SchedulePauseButton != null)
+            {
+                SchedulePauseButton.Content = pausedToday ? L.T("Вернуть") : L.T("Пауза");
+                var shortcut = ActiveScheduleToggleShortcut();
+                SchedulePauseButton.ToolTip = shortcut != null
+                    ? L.F(pausedToday ? "Возобновить отсчёт расписания ({0})" : "Остановить отсчёт на сегодня ({0})", shortcut)
+                    : L.T(pausedToday ? "Возобновить отсчёт расписания" : "Остановить отсчёт на сегодня");
+            }
+
+            if (pausedToday)
+            {
+                ScheduleSummary.Text = L.T("Отсчёт остановлен на сегодня · завтра продолжится");
+                ScheduleSummary.Foreground = ScheduleWarnBrush;
+            }
+            else if (status.Current is { } cur)
             {
                 ScheduleSummary.Text = L.F("Сейчас: {0} · осталось {1}",
                     cur.Title, ScheduleService.FormatCountdown(status.Remaining));
@@ -181,10 +196,10 @@ public partial class MainWindow
             var sorted = ScheduleService.SortedEntries(_settings.ScheduleItems, now.DayOfWeek);
             foreach (var item in sorted)
             {
-                bool isCurrent = status.Current?.Id == item.Id;
+                bool isCurrent = !pausedToday && status.Current?.Id == item.Id;
                 bool isToday = ScheduleService.AppliesToDay(item, now.DayOfWeek);
                 bool isOverridden = overriddenIds.Contains(item.Id);
-                ScheduleList.Children.Add(BuildScheduleRow(item, isCurrent, isToday, isOverridden, status));
+                ScheduleList.Children.Add(BuildScheduleRow(item, isCurrent, isToday && !pausedToday, isOverridden, status));
             }
         }
         finally
@@ -459,9 +474,43 @@ public partial class MainWindow
         UpdateLive();
     }
 
+    private bool IsSchedulePausedToday() =>
+        ScheduleService.IsPausedForDate(_settings.SchedulePausedDate, DateTime.Now);
+
+    private void SchedulePauseButton_Click(object sender, RoutedEventArgs e) =>
+        ToggleSchedulePause();
+
+    private void ToggleSchedulePause()
+    {
+        if (!_settings.ScheduleEnabled)
+        {
+            ShowToast("\uE787", L.T("Расписание выключено в Настройках"), null);
+            return;
+        }
+
+        bool wasPaused = IsSchedulePausedToday();
+        if (wasPaused)
+        {
+            _settings.SchedulePausedDate = "";
+            _settings.Save();
+            ShowToast("\uE787", L.T("Отсчёт расписания возобновлён"), null);
+        }
+        else
+        {
+            _settings.SchedulePausedDate = ScheduleService.TodayPauseKey(DateTime.Now);
+            _settings.Save();
+            var hint = ActiveScheduleToggleShortcut() is { } key
+                ? L.F("Нажмите {0} для возврата · завтра продолжится сам", key)
+                : L.T("Завтра отсчёт продолжится автоматически");
+            ShowToast("\uE787", L.T("Отсчёт расписания остановлен на сегодня"), hint);
+        }
+        RefreshScheduleUi();
+        UpdateLive();
+    }
+
     private (string Text, double Progress, string Tooltip)? SchedulePillEntry(bool compact = false)
     {
-        if (!_settings.ScheduleEnabled || !_settings.ShowScheduleInPill || _settings.ScheduleItems.Count == 0)
+        if (!_settings.ScheduleEnabled || !_settings.ShowScheduleInPill || _settings.ScheduleItems.Count == 0 || IsSchedulePausedToday())
             return null;
         var status = ScheduleService.GetStatus(_settings.ScheduleItems, DateTime.Now);
         if (status.Current is { } cur)

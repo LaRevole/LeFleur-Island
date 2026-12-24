@@ -104,6 +104,21 @@ public sealed class ScheduleAndIpTests
         Assert.Equal("", ScheduleService.FormatCompactKaraokeText(empty));
     }
 
+    [Fact]
+    public void IsPausedForDate_MatchesSameDayOnlyAndAutoResumesNextDay()
+    {
+        var today = new DateTime(2026, 12, 24, 13, 0, 0);
+        var tomorrow = today.AddDays(1);
+        var key = ScheduleService.TodayPauseKey(today);
+
+        Assert.Equal("2026-12-24", key);
+        Assert.True(ScheduleService.IsPausedForDate(key, today));
+        Assert.True(ScheduleService.IsPausedForDate(" 2026-12-24 ", today));
+        Assert.False(ScheduleService.IsPausedForDate(key, tomorrow));
+        Assert.False(ScheduleService.IsPausedForDate("", today));
+        Assert.False(ScheduleService.IsPausedForDate(null, today));
+    }
+
     [Theory]
     [InlineData("RU", "🇷🇺")]
     [InlineData("us", "🇺🇸")]
@@ -157,12 +172,16 @@ public sealed class ScheduleAndIpTests
         Assert.True(s.ScheduleEnabled);
         Assert.True(s.ShowScheduleInPill);
         Assert.False(s.ShowScheduleWithKaraoke);
+        Assert.Equal("Ctrl+Alt+L", s.ScheduleToggleHotkey);
+        Assert.Equal("", s.SchedulePausedDate);
         Assert.True(s.ShowCountryIndicator);
         Assert.Empty(s.ScheduleItems);
 
         s.ScheduleEnabled = false;
         s.ShowScheduleInPill = false;
         s.ShowScheduleWithKaraoke = true;
+        s.ScheduleToggleHotkey = "Alt+Shift+L";
+        s.SchedulePausedDate = "2026-12-24";
         s.ShowCountryIndicator = false;
         s.ScheduleItems =
         [
@@ -173,6 +192,8 @@ public sealed class ScheduleAndIpTests
         Assert.False(loaded.ScheduleEnabled);
         Assert.False(loaded.ShowScheduleInPill);
         Assert.True(loaded.ShowScheduleWithKaraoke);
+        Assert.Equal("Alt+Shift+L", loaded.ScheduleToggleHotkey);
+        Assert.Equal("2026-12-24", loaded.SchedulePausedDate);
         Assert.False(loaded.ShowCountryIndicator);
         Assert.Single(loaded.ScheduleItems);
         Assert.Equal("Алгебра", loaded.ScheduleItems[0].Title);

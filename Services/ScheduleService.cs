@@ -29,6 +29,13 @@ public static class ScheduleService
     public static int IsoDayOfWeek(DayOfWeek day) =>
         day == DayOfWeek.Sunday ? 7 : (int)day;
 
+    public static string TodayPauseKey(DateTime now) =>
+        now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    public static bool IsPausedForDate(string? pausedDate, DateTime now) =>
+        !string.IsNullOrWhiteSpace(pausedDate)
+        && string.Equals(pausedDate.Trim(), TodayPauseKey(now), StringComparison.Ordinal);
+
     public static List<int> NormalizeDays(IEnumerable<int>? days)
     {
         if (days == null) return [];

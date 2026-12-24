@@ -3438,6 +3438,7 @@ public partial class MainWindow : Window
         RegisterInvulnerableHotkey();
         RegisterMicMuteHotkey();
         RegisterSoundMuteHotkey();
+        RegisterScheduleToggleHotkey();
         bool voiceOk = Native.RegisterHotKey(_hwnd, 10, Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT, 0x52u);
         if (!voiceOk) Log.Write("Ctrl+Shift+R is taken by another program");
         RecordHotkey("voice", "Диктофон", "Ctrl+Shift+R", voiceOk ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
@@ -3630,6 +3631,26 @@ public partial class MainWindow : Window
         ? null
         : _soundMuteBackupOnly ? "Ctrl+Shift+U" : _settings.SoundMuteHotkey;
 
+    // ---------------------------------------------------------------- schedule countdown pause hotkey
+
+    public static readonly (string Name, uint Mods, uint Vk)[] ScheduleToggleHotkeys =
+    [
+        ("Ctrl+Alt+L", Native.MOD_CONTROL | Native.MOD_ALT, 0x4C),
+        ("Ctrl+Shift+L", Native.MOD_CONTROL | 0x4, 0x4C),
+        ("Alt+Shift+L", Native.MOD_ALT | 0x4, 0x4C),
+        ("Ctrl+Alt+K", Native.MOD_CONTROL | Native.MOD_ALT, 0x4B),
+    ];
+
+    private bool _scheduleToggleBackupOnly;
+
+    private bool RegisterScheduleToggleHotkey() => RegisterBackedHotkey(
+        "schedule", "Пауза расписания", 16, 17, ScheduleToggleHotkeys, _settings.ScheduleToggleHotkey,
+        "Ctrl+Alt+L", "Ctrl+Shift+L", Native.MOD_CONTROL | 0x4, 0x4Cu, out _scheduleToggleBackupOnly);
+
+    private string? ActiveScheduleToggleShortcut() => string.IsNullOrEmpty(_settings.ScheduleToggleHotkey)
+        ? null
+        : _scheduleToggleBackupOnly ? "Ctrl+Shift+L" : _settings.ScheduleToggleHotkey;
+
     private void ToggleInvulnerableMode()
     {
         _invulnerable = !_invulnerable;
@@ -3731,6 +3752,7 @@ public partial class MainWindow : Window
                 case 11: ToggleInvulnerableMode(); break;
                 case 13 or 14: ToggleSoundMute(); break;
                 case 15: ToggleDebugPanel(); break;
+                case 16 or 17: ToggleSchedulePause(); break;
             }
             handled = true;
         }
@@ -3743,7 +3765,7 @@ public partial class MainWindow : Window
     {
         if (_shutDown) return;
         _shutDown = true;
-        for (int id = 1; id <= 15; id++) Native.UnregisterHotKey(_hwnd, id);
+        for (int id = 1; id <= 17; id++) Native.UnregisterHotKey(_hwnd, id);
         CloseDebugPanel();
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();

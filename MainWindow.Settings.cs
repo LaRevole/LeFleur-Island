@@ -262,6 +262,13 @@ public partial class MainWindow
         SoundMuteHotkeyBox.SelectedIndex = Array.FindIndex(SoundMuteHotkeys, h => h.Name == _settings.SoundMuteHotkey) is int si && si >= 0 ? si : SoundMuteHotkeys.Length;
         SoundMuteHotkeyStatus.Text = SoundMuteHotkeyHint();
         SoundMuteDotSwitch.IsChecked = _settings.ShowSoundMuteDot;
+        if (ScheduleToggleHotkeyBox.Items.Count == 0)
+        {
+            foreach (var h in ScheduleToggleHotkeys) ScheduleToggleHotkeyBox.Items.Add(h.Name);
+            ScheduleToggleHotkeyBox.Items.Add(L.T("Выключено"));
+        }
+        ScheduleToggleHotkeyBox.SelectedIndex = Array.FindIndex(ScheduleToggleHotkeys, h => h.Name == _settings.ScheduleToggleHotkey) is int sci && sci >= 0 ? sci : ScheduleToggleHotkeys.Length;
+        ScheduleToggleHotkeyStatus.Text = ScheduleToggleHotkeyHint();
         DonateButton.Visibility = DonateUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshFpsAccess();
         KaraokeSwitch.IsChecked = _settings.Karaoke;
@@ -592,6 +599,24 @@ public partial class MainWindow
             ? SoundMuteHotkeyHint()
             : L.T("Это сочетание уже занято другой программой — выберите другое.");
         RefreshTraySoundLabel();
+    }
+
+    private string ScheduleToggleHotkeyHint() => _settings.ScheduleToggleHotkey != "Ctrl+Alt+L"
+        ? L.T("Останавливает отсчёт расписания до конца дня; завтра он продолжится автоматически.")
+        : _scheduleToggleBackupOnly
+            ? L.T("Ctrl+Alt+L занят другой программой — работает Ctrl+Shift+L.")
+            : L.T("Останавливает отсчёт на сегодня (резерв Ctrl+Shift+L). Завтра продолжится сам.");
+
+    private void ScheduleToggleHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_settingsLoading || ScheduleToggleHotkeyBox.SelectedIndex < 0) return;
+        int i = ScheduleToggleHotkeyBox.SelectedIndex;
+        _settings.ScheduleToggleHotkey = i < ScheduleToggleHotkeys.Length ? ScheduleToggleHotkeys[i].Name : "";
+        _settings.Save();
+        ScheduleToggleHotkeyStatus.Text = RegisterScheduleToggleHotkey()
+            ? ScheduleToggleHotkeyHint()
+            : L.T("Это сочетание уже занято другой программой — выберите другое.");
+        RefreshScheduleUi();
     }
 
     private void LiquidSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -993,6 +1018,7 @@ public partial class MainWindow
         RegisterInvulnerableHotkey();
         RegisterMicMuteHotkey();
         RegisterSoundMuteHotkey();
+        RegisterScheduleToggleHotkey();
         RefreshSettingsPage();
         UpdateLive();
         Remeasure();

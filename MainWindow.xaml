@@ -991,6 +991,9 @@
                   <DockPanel>
                     <CheckBox x:Name="SchedulePillSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center"
                               Content="В пилюле" Click="SchedulePillSwitch_Click"/>
+                    <Button x:Name="SchedulePauseButton" DockPanel.Dock="Right" Style="{StaticResource ToolChip}"
+                            Content="Пауза" Margin="0,0,8,0" VerticalAlignment="Center"
+                            ToolTip="Остановить / возобновить отсчёт на сегодня" Click="SchedulePauseButton_Click"/>
                     <StackPanel>
                       <TextBlock Style="{StaticResource Caption}" Text="РАСПИСАНИЕ"/>
                       <TextBlock x:Name="ScheduleSummary" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" Text="Добавьте пару или урок ниже"/>
@@ -1696,6 +1699,14 @@
                       </StackPanel>
                     </DockPanel>
                     <CheckBox x:Name="SoundMuteDotSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Индикатор выключенного звука в острове"/>
+                    <DockPanel Margin="0,8,0,0">
+                      <ComboBox x:Name="ScheduleToggleHotkeyBox" DockPanel.Dock="Right" Style="{StaticResource SoftCombo}" Width="200"
+                                SelectionChanged="ScheduleToggleHotkey_Changed"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Пауза расписания на сегодня" FontSize="13"/>
+                        <TextBlock x:Name="ScheduleToggleHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
                   </StackPanel>
                 </Border>
                   </StackPanel>

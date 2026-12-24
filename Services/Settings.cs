@@ -151,6 +151,10 @@ public sealed class Settings
     public bool ShowScheduleInPill { get; set; } = true;
     /// <summary>Show a compact countdown badge for the schedule while karaoke/music is active.</summary>
     public bool ShowScheduleWithKaraoke { get; set; }
+    /// <summary>Global hotkey that pauses/resumes the schedule countdown for today (e.g. early dismissal).</summary>
+    public string ScheduleToggleHotkey { get; set; } = "Ctrl+Alt+L";
+    /// <summary>Local date ("yyyy-MM-dd") on which the schedule countdown is paused; auto-resumes next day.</summary>
+    public string SchedulePausedDate { get; set; } = "";
     /// <summary>User-entered class/lesson schedule items.</summary>
     public List<ScheduleItem> ScheduleItems { get; set; } = [];
     /// <summary>Show a clickable public-IP country flag badge in the Control Center header.</summary>
