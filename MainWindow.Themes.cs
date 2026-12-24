@@ -205,14 +205,17 @@ public partial class MainWindow
             var src = new BitmapImage();
             src.BeginInit();
             src.CacheOption = BitmapCacheOption.OnLoad;
-            src.UriSource = new Uri(dlg.FileName);
+            src.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            src.StreamSource = new MemoryStream(File.ReadAllBytes(dlg.FileName));
             src.DecodePixelWidth = 1400;
             src.EndInit();
             src.Freeze();
             Directory.CreateDirectory(Path.GetDirectoryName(PhotoPath)!);
             var enc = new JpegBitmapEncoder { QualityLevel = 90 };
             enc.Frames.Add(BitmapFrame.Create(src));
-            using (var fs = File.Create(PhotoPath)) enc.Save(fs);
+            var tmp = PhotoPath + ".tmp";
+            using (var fs = File.Create(tmp)) enc.Save(fs);
+            File.Move(tmp, PhotoPath, overwrite: true);
             _settings.IslandPhoto = true;
             _settings.Save();
             ApplyPhoto();
@@ -245,12 +248,14 @@ public partial class MainWindow
                 img = new BitmapImage();
                 img.BeginInit();
                 img.CacheOption = BitmapCacheOption.OnLoad;
-                img.UriSource = new Uri(PhotoPath);
+                img.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                img.StreamSource = new MemoryStream(File.ReadAllBytes(PhotoPath));
                 img.EndInit();
                 img.Freeze();
             }
             catch { img = null; }
         }
+        PhotoImage.Source = null;
         PhotoImage.Source = img;
         PhotoHost.Visibility = img != null ? Visibility.Visible : Visibility.Collapsed;
         ApplyGlass();

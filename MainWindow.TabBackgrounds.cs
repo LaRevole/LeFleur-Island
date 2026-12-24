@@ -48,8 +48,9 @@ public partial class MainWindow
             var img = new BitmapImage();
             img.BeginInit();
             img.CacheOption = BitmapCacheOption.OnLoad;
+            img.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             img.DecodePixelWidth = decodeWidth;
-            img.UriSource = new Uri(path);
+            img.StreamSource = new MemoryStream(File.ReadAllBytes(path));
             img.EndInit();
             img.Freeze();
             _tabBgCache[safe] = img;
@@ -70,17 +71,20 @@ public partial class MainWindow
             var src = new BitmapImage();
             src.BeginInit();
             src.CacheOption = BitmapCacheOption.OnLoad;
+            src.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             src.DecodePixelWidth = maxWidth;
-            src.UriSource = new Uri(sourcePath);
+            src.StreamSource = new MemoryStream(File.ReadAllBytes(sourcePath));
             src.EndInit();
             src.Freeze();
 
             Directory.CreateDirectory(Settings.TabBgsDir);
             var safe = Path.GetFileName(targetFileName);
             var dest = Path.Combine(Settings.TabBgsDir, safe);
+            var tmp = dest + ".tmp";
             var enc = new JpegBitmapEncoder { QualityLevel = 85 };
             enc.Frames.Add(BitmapFrame.Create(src));
-            using (var fs = File.Create(dest)) enc.Save(fs);
+            using (var fs = File.Create(tmp)) enc.Save(fs);
+            File.Move(tmp, dest, overwrite: true);
 
             _tabBgCache.Remove(safe);
             _cachedTileBgKey = "";
@@ -116,9 +120,12 @@ public partial class MainWindow
             Filter = L.T("Изображения") + "|*.jpg;*.jpeg;*.png;*.bmp;*.webp",
         };
         if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
-        var saved = ImportBgImage(dlg.FileName, $"{tabName}.jpg", MaxTabBgDecodeWidth);
+        var oldFile = _settings.TabBackgrounds.TryGetValue(tabName, out var prev) ? prev : null;
+        var saved = ImportBgImage(dlg.FileName, $"{tabName}-{Guid.NewGuid():N}.jpg", MaxTabBgDecodeWidth);
         if (saved == null) return;
         _settings.TabBackgrounds[tabName] = saved;
+        if (oldFile != null && !string.Equals(oldFile, saved, StringComparison.OrdinalIgnoreCase))
+            DeleteBgFile(oldFile);
         if (!_settings.TabBackgroundOpacity.ContainsKey(tabName))
             _settings.TabBackgroundOpacity[tabName] = DefaultTabBgOpacity;
         _settings.Save();
@@ -143,9 +150,12 @@ public partial class MainWindow
             Filter = L.T("Изображения") + "|*.jpg;*.jpeg;*.png;*.bmp;*.webp",
         };
         if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
-        var saved = ImportBgImage(dlg.FileName, "tiles.jpg", MaxTileBgDecodeWidth);
+        var oldFile = _settings.TileBackground;
+        var saved = ImportBgImage(dlg.FileName, $"tiles-{Guid.NewGuid():N}.jpg", MaxTileBgDecodeWidth);
         if (saved == null) return;
         _settings.TileBackground = saved;
+        if (!string.IsNullOrWhiteSpace(oldFile) && !string.Equals(oldFile, saved, StringComparison.OrdinalIgnoreCase))
+            DeleteBgFile(oldFile);
         _settings.Save();
         ApplyTheme();
     }
