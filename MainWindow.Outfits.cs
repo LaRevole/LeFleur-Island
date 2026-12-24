@@ -23,6 +23,14 @@ public partial class MainWindow
         PillRight = _settings.PillRight, TabIcons = _settings.TabIcons, Character = _settings.Character, Font = _settings.Font,
         ThemeId = _settings.ThemeId, Dark = _settings.DarkTheme, Island = _settings.IslandColor, Accent = _settings.AccentColor,
         Aura = _settings.Aura, Scene = _settings.Scene,
+        IdleOpacity = _settings.IdleOpacity, InvulnerableOpacity = _settings.InvulnerableOpacity,
+        ShowShadow = _settings.ShowShadow, MenuButton = _settings.MenuButton, GlassTint = _settings.GlassTint,
+        ShowScheduleInPill = _settings.ShowScheduleInPill, ShowScheduleWithKaraoke = _settings.ShowScheduleWithKaraoke,
+        ShowCountryIndicator = _settings.ShowCountryIndicator, ShowCameraSideDot = _settings.ShowCameraSideDot,
+        ShowMicMuteDot = _settings.ShowMicMuteDot, ShowSoundMuteDot = _settings.ShowSoundMuteDot,
+        ShowDataWithKaraoke = _settings.ShowDataWithKaraoke, MusicPlayerWave = _settings.MusicPlayerWave,
+        MusicWaves = _settings.MusicWaves, KaraokePriority = _settings.KaraokePriority,
+        WheelSwitchesTabs = _settings.WheelSwitchesTabs, MergeTimerCalendar = _settings.MergeTimerCalendar,
     };
 
     /// <summary>The outfit on the island: its looks, its pill, its font, its theme (if it is another one).</summary>
@@ -38,6 +46,23 @@ public partial class MainWindow
         _settings.PillRight = o.PillRight;
         _settings.TabIcons = o.TabIcons;
         _settings.Font = o.Font;
+        if (o.IdleOpacity is int idle) _settings.IdleOpacity = idle;
+        if (o.InvulnerableOpacity is int inv) _settings.InvulnerableOpacity = inv;
+        if (o.ShowShadow is bool sh) _settings.ShowShadow = sh;
+        if (o.MenuButton is bool mb) _settings.MenuButton = mb;
+        if (o.GlassTint is int gt) _settings.GlassTint = gt;
+        if (o.ShowScheduleInPill is bool sp) _settings.ShowScheduleInPill = sp;
+        if (o.ShowScheduleWithKaraoke is bool sk) _settings.ShowScheduleWithKaraoke = sk;
+        if (o.ShowCountryIndicator is bool ci) _settings.ShowCountryIndicator = ci;
+        if (o.ShowCameraSideDot is bool cd) _settings.ShowCameraSideDot = cd;
+        if (o.ShowMicMuteDot is bool md) _settings.ShowMicMuteDot = md;
+        if (o.ShowSoundMuteDot is bool sd) _settings.ShowSoundMuteDot = sd;
+        if (o.ShowDataWithKaraoke is bool dk) _settings.ShowDataWithKaraoke = dk;
+        if (o.MusicPlayerWave is bool mpw) _settings.MusicPlayerWave = mpw;
+        if (o.MusicWaves is bool mw) _settings.MusicWaves = mw;
+        if (o.KaraokePriority is bool kp) { _settings.KaraokePriority = kp; _media.StickyFocus = kp; }
+        if (o.WheelSwitchesTabs is bool wt) _settings.WheelSwitchesTabs = wt;
+        if (o.MergeTimerCalendar is bool mt && _settings.MergeTimerCalendar != mt) { _settings.MergeTimerCalendar = mt; ApplyTimerCalendarMerge(); }
         if (_settings.Character != o.Character) UseCharacterHere(o.Character);
         if (_settings.ThemeId != o.ThemeId || _settings.DarkTheme != o.Dark || _settings.IslandColor != o.Island
             || _settings.AccentColor != o.Accent || _settings.Aura != o.Aura || _settings.Scene != o.Scene)

@@ -4146,6 +4146,7 @@ public partial class MainWindow : Window
         if (shrank && _mode == Mode.Compact)
         {
             CompactFrostBuffers();
+        TrimUnusedTabBackgrounds();
             // Recycle the cached shadow surface so WPF frees the expanded-size D3D render target back to compact size.
             if (ShadowHost.CacheMode != null)
             {
@@ -4353,6 +4354,7 @@ public partial class MainWindow : Window
 
         MorphTo(TargetSize(mode));
         UpdateEyesVisibility();
+        ApplyTabBackground();
         ApplyGlass();
         UpdateWebViewsMemoryState();
     }
@@ -4525,6 +4527,7 @@ public partial class MainWindow : Window
         Reveal(next, 0.98, slide, 0);
         UpdatePageDots();
         FitTabStrip();   // each page has its own width
+        ApplyTabBackground();
         if (_mode == Mode.Expanded)
         {
             Kick(1.5);
@@ -5228,6 +5231,8 @@ public partial class MainWindow : Window
     {
         Theme.Apply(_settings.DarkTheme, _settings.IslandColor, _settings.GlassOpacity, _settings.AccentColor);
         ApplyLiquidBrushes();
+        ApplyTileBackground();
+        ApplyTabBackground();
     }
 
     private void ToggleTheme()

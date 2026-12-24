@@ -955,9 +955,12 @@ public partial class MainWindow
         if (wasExpanded) SetMode(Mode.Compact);
         bool wasTopmost = Topmost;
         Topmost = false;
+        bool wasAtelierTopmost = _atelierPanel?.Topmost == true;
+        if (_atelierPanel != null) _atelierPanel.Topmost = false;
         try { return show(); }
         finally
         {
+            if (_atelierPanel != null && wasAtelierTopmost) _atelierPanel.Topmost = true;
             Topmost = wasTopmost;
             if (wasTopmost && _hwnd != IntPtr.Zero && !_hidden) Native.KeepTopmost(_hwnd);
             if (wasPinned) _pinnedOpen = true;

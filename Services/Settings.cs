@@ -34,6 +34,24 @@ public sealed class IslandOutfit
     public string Accent { get; set; } = "";
     public string Aura { get; set; } = "aurora";
     public string Scene { get; set; } = "";
+    // LFI synced look & pill options (optional with safe defaults for older saved outfits)
+    public int? IdleOpacity { get; set; }
+    public int? InvulnerableOpacity { get; set; }
+    public bool? ShowShadow { get; set; }
+    public bool? MenuButton { get; set; }
+    public int? GlassTint { get; set; }
+    public bool? ShowScheduleInPill { get; set; }
+    public bool? ShowScheduleWithKaraoke { get; set; }
+    public bool? ShowCountryIndicator { get; set; }
+    public bool? ShowCameraSideDot { get; set; }
+    public bool? ShowMicMuteDot { get; set; }
+    public bool? ShowSoundMuteDot { get; set; }
+    public bool? ShowDataWithKaraoke { get; set; }
+    public bool? MusicPlayerWave { get; set; }
+    public bool? MusicWaves { get; set; }
+    public bool? KaraokePriority { get; set; }
+    public bool? WheelSwitchesTabs { get; set; }
+    public bool? MergeTimerCalendar { get; set; }
     /// <summary>Put on while one of these programs is in front ("photoshop, steam").</summary>
     public string Apps { get; set; } = "";
     /// <summary>Put on from this hour to that one (-1: no hours).</summary>
@@ -120,6 +138,14 @@ public sealed class Settings
     public string Scene { get; set; } = "";
     /// <summary>Your own photo inside the island (a copy is kept in the settings folder).</summary>
     public bool IslandPhoto { get; set; }
+    /// <summary>Per-tab custom background images (tab Name → filename inside tab-bgs/; local only, never exported).</summary>
+    public Dictionary<string, string> TabBackgrounds { get; set; } = [];
+    /// <summary>Per-tab background image opacity (5..85%, default 38).</summary>
+    public Dictionary<string, int> TabBackgroundOpacity { get; set; } = [];
+    /// <summary>Shared custom background image for tile/block cards (filename inside tab-bgs/; local only).</summary>
+    public string TileBackground { get; set; } = "";
+    /// <summary>Shared tile background image opacity (5..85%, default 30).</summary>
+    public int TileBackgroundOpacity { get; set; } = 30;
     /// <summary>1 = solid (readable). Kept for old settings files.</summary>
     public double GlassOpacity { get; set; } = 1;
     /// <summary>Jelly / ripple physics (off = calm, smooth animation).</summary>
@@ -890,6 +916,7 @@ public sealed class Settings
 
     internal static string ConfigsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "configs");
     internal static string PinnedClipsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "pinned-clips");
+    internal static string TabBgsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "tab-bgs");
 
     internal static string SanitizeConfigName(string name)
     {

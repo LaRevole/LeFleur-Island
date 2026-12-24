@@ -144,6 +144,7 @@ public partial class MainWindow
     }
 
     private string _lastMiniArtRingKey = "";
+    private string _lastMiniArtTrackKey = "";
 
     private (TimeSpan Position, TimeSpan Duration)? EffectiveMediaTimeline(MediaSnapshot? m)
     {
@@ -178,8 +179,12 @@ public partial class MainWindow
         _lastMiniArtRingKey = key;
 
         MiniArtTrack.Width = MiniArtTrack.Height = MiniArtRing.Width = MiniArtRing.Height = w;
-        if (MiniArtTrack.Data == null || Math.Abs(MiniArtTrack.Data.Bounds.Width - w) > 0.5)
+        var trackKey = $"{w:0.#}:{cr:0.#}";
+        if (MiniArtTrack.Data == null || trackKey != _lastMiniArtTrackKey)
+        {
+            _lastMiniArtTrackKey = trackKey;
             MiniArtTrack.Data = RoundedRingGeometry(w, cr, 1.8, 1.0);
+        }
         MiniArtRing.Data = RoundedRingGeometry(w, cr, 1.8, step / 200.0);
     }
 

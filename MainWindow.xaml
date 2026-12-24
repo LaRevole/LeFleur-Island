@@ -115,6 +115,10 @@
           <Image x:Name="PhotoImage" Stretch="UniformToFill"/>
         </Canvas>
         <Path x:Name="IslandShape" Fill="{DynamicResource IslandBg}" Stroke="{DynamicResource GlassRim}" StrokeThickness="1"/>
+        <!-- per-tab custom background image (shown only when Expanded on a tab with a configured image; clipped to outline) -->
+        <Canvas x:Name="TabBgHost" Visibility="Collapsed" IsHitTestVisible="False">
+          <Image x:Name="TabBgImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+        </Canvas>
         <!-- a message lights the edge in its app's colour for a moment -->
         <Path x:Name="FlashRim" Data="{Binding Data, ElementName=IslandShape}" StrokeThickness="2" Opacity="0" IsHitTestVisible="False"/>
         <!-- the animated season (spring, summer, autumn, winter themes) -->

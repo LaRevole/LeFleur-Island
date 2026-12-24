@@ -34,7 +34,11 @@ public partial class MainWindow
     private DateTime _undoAt;
 
     private sealed record AtelierState(Dictionary<string, string> Looks, int Roundness, int Scale, int Extra,
-                                       string PillClock, bool Clock12, bool Seconds, string PillRight, string TabIcons, string Character);
+                                       string PillClock, bool Clock12, bool Seconds, string PillRight, string TabIcons, string Character,
+                                       int IdleOpacity, int InvulnerableOpacity, bool ShowShadow, bool MenuButton, int GlassTint,
+                                       bool ShowScheduleInPill, bool ShowScheduleWithKaraoke, bool ShowCountryIndicator,
+                                       bool ShowCameraSideDot, bool ShowMicMuteDot, bool ShowSoundMuteDot, bool ShowDataWithKaraoke,
+                                       bool MusicPlayerWave, bool MusicWaves, bool KaraokePriority, bool WheelSwitchesTabs, bool MergeTimerCalendar);
 
     private static (string Id, string Name)[] AtelierParts() =>
     [
@@ -89,10 +93,10 @@ public partial class MainWindow
         for (; d != null && d != Root; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
         {
             if (d is not FrameworkElement fe) continue;
-            string? part = fe == CompactTime || fe == ExpandedTime ? "clock"
-                         : fe == MiniArt ? "cover"
+            string? part = fe == CompactTime || fe == ExpandedTime || fe == SchedulePill || fe == CountryBadge ? "clock"
+                         : fe == MiniArt || fe == MiniArtHost || fe == MiniArtTrack || fe == MiniArtRing ? "cover"
                          : fe == Eyes || fe == MenuBuddy ? "character"
-                         : fe == right ? "right"
+                         : fe == right || fe == MicMuteBadge || fe == SoundMuteBadge || fe == CamDot || fe == PinDot ? "right"
                          : fe is RadioButton rb && tabs.Contains(rb) || fe == TabArea ? "tabs"
                          : fe is Border b && IsTile(b.Style) ? "tiles"
                          : fe == Island ? "pill" : null;
@@ -393,6 +397,8 @@ public partial class MainWindow
         MiniArt.Width = MiniArt.Height = art;
         MiniArt.CornerRadius = new CornerRadius(shape switch { "square" => art * 0.12, "circle" or "record" => art / 2, _ => art * 7 / 22 });
         MiniArt.Child = shape == "record" ? RecordGrooves(art) : null;
+        _lastMiniArtRingKey = "";
+        _lastMiniArtTrackKey = "";
         UpdateCoverSpin(restart: true);
 
         double k = Math.Clamp(LookNum("character.size", 100), 60, 160) / 100;
@@ -478,6 +484,12 @@ public partial class MainWindow
         UpdateLive();
         UpdatePillRight();
         UpdateEyesVisibility();
+        UpdateCountryBadge();
+        UpdateCameraSideDot();
+        UpdateMicMuteBadge();
+        RefreshMusicWaveVisibility();
+        UpdateProgress();
+        ApplyTabBackground();
         bool icons = _atelier && _atelierPart == "tabs" || _settings.TabIcons == "always";
         if (icons != _iconsShown) ShowTabIcons(icons, animate: false);
         FitPill();
@@ -494,7 +506,11 @@ public partial class MainWindow
     // ================================================================ undo, reset
 
     private AtelierState AtelierNow() => new(new Dictionary<string, string>(_settings.Atelier), _settings.Roundness, _settings.IslandScale, _settings.PillExtra,
-        _settings.PillClock, _settings.Clock12, _settings.ClockSeconds, _settings.PillRight, _settings.TabIcons, _settings.Character);
+        _settings.PillClock, _settings.Clock12, _settings.ClockSeconds, _settings.PillRight, _settings.TabIcons, _settings.Character,
+        _settings.IdleOpacity, _settings.InvulnerableOpacity, _settings.ShowShadow, _settings.MenuButton, _settings.GlassTint,
+        _settings.ShowScheduleInPill, _settings.ShowScheduleWithKaraoke, _settings.ShowCountryIndicator,
+        _settings.ShowCameraSideDot, _settings.ShowMicMuteDot, _settings.ShowSoundMuteDot, _settings.ShowDataWithKaraoke,
+        _settings.MusicPlayerWave, _settings.MusicWaves, _settings.KaraokePriority, _settings.WheelSwitchesTabs, _settings.MergeTimerCalendar);
 
     /// <summary>Before a change: the state to go back to. One drag of a slider (changes of one thing close together) is one step.</summary>
     private void Remember(string key)
@@ -524,6 +540,26 @@ public partial class MainWindow
         _settings.ClockSeconds = s.Seconds;
         _settings.PillRight = s.PillRight;
         _settings.TabIcons = s.TabIcons;
+        _settings.IdleOpacity = s.IdleOpacity;
+        _settings.InvulnerableOpacity = s.InvulnerableOpacity;
+        _settings.ShowShadow = s.ShowShadow;
+        _settings.MenuButton = s.MenuButton;
+        _settings.GlassTint = s.GlassTint;
+        _settings.ShowScheduleInPill = s.ShowScheduleInPill;
+        _settings.ShowScheduleWithKaraoke = s.ShowScheduleWithKaraoke;
+        _settings.ShowCountryIndicator = s.ShowCountryIndicator;
+        _settings.ShowCameraSideDot = s.ShowCameraSideDot;
+        _settings.ShowMicMuteDot = s.ShowMicMuteDot;
+        _settings.ShowSoundMuteDot = s.ShowSoundMuteDot;
+        _settings.ShowDataWithKaraoke = s.ShowDataWithKaraoke;
+        _settings.MusicPlayerWave = s.MusicPlayerWave;
+        _settings.MusicWaves = s.MusicWaves;
+        _settings.KaraokePriority = s.KaraokePriority;
+        _settings.WheelSwitchesTabs = s.WheelSwitchesTabs;
+        bool mergeChanged = _settings.MergeTimerCalendar != s.MergeTimerCalendar;
+        _settings.MergeTimerCalendar = s.MergeTimerCalendar;
+        _media.StickyFocus = _settings.KaraokePriority;
+        if (mergeChanged) ApplyTimerCalendarMerge();
         if (_settings.Character != s.Character) UseCharacterHere(s.Character);
         AtelierRefresh(all: true);
         if (_atelierPanel == null) return;
@@ -598,7 +634,36 @@ public partial class MainWindow
         }),
         AtelierSlider(L.T("Обводка"), 0, 3, 0.5, LookNum("pill.stroke", 1), v => v < 0.01 ? L.T("нет") : v.ToString("0.#", CultureInfo.CurrentCulture), "pill.stroke",
             v => SetLookNum("pill.stroke", v, 1)),
-        AtelierColors(L.T("Цвет обводки"), "pill.strokeColor", "GlassRim"));
+        AtelierColors(L.T("Цвет обводки"), "pill.strokeColor", "GlassRim"),
+        AtelierSlider(L.T("Прозрачность в покое"), 30, 100, 5, _settings.IdleOpacity, v => $"{v:0}%", "pill.idleOpacity", v =>
+        {
+            _settings.IdleOpacity = (int)Math.Round(v);
+            ApplyLook();
+            _settings.SaveSoon();
+        }),
+        AtelierSlider(L.T("Прозрачность (неуязвимость)"), 20, 100, 5, _settings.InvulnerableOpacity, v => $"{v:0}%", "pill.invulnOpacity", v =>
+        {
+            _settings.InvulnerableOpacity = (int)Math.Round(v);
+            _settings.SaveSoon();
+        }),
+        AtelierSlider(L.T("Затемнение стекла"), 20, 100, 5, _settings.GlassTint, v => $"{v:0}%", "pill.glassTint", v =>
+        {
+            _settings.GlassTint = (int)Math.Round(v);
+            ApplyGlass();
+            _settings.SaveSoon();
+        }),
+        AtelierSwitch(L.T("Тень под островом"), _settings.ShowShadow, "pill.shadow", v =>
+        {
+            _settings.ShowShadow = v;
+            ApplyLook();
+            _settings.SaveSoon();
+        }),
+        AtelierSwitch(L.T("Кнопка меню (☰)"), _settings.MenuButton, "pill.menuBtn", v =>
+        {
+            _settings.MenuButton = v;
+            ApplyLook();
+            _settings.SaveSoon();
+        }));
 
     private static (string Id, string Name)[] Weights() =>
         [("Light", L.T("Тонкий")), ("Normal", L.T("Обычный")), ("Medium", L.T("Средний")), ("SemiBold", L.T("Полужирный")), ("Bold", L.T("Жирный")), ("Black", L.T("Сверхжирный"))];
@@ -624,6 +689,9 @@ public partial class MainWindow
             AtelierSwitch(L.T("Показывать секунды"), _settings.ClockSeconds, "clock.seconds", v => { _settings.ClockSeconds = v; AtelierRefresh(); }),
             AtelierSwitch(L.T("Двоеточие мигает"), Look("clock.blink") == "1", "clock.blink", v => { SetLook("clock.blink", v ? "1" : ""); AtelierRefresh(); }),
             AtelierSwitch(L.T("Цифры перелистываются"), Look("clock.roll", "1") == "1", "clock.roll", v => { SetLook("clock.roll", v ? "1" : "0"); AtelierRefresh(); }),
+            AtelierSwitch(L.T("Расписание в пилюле"), _settings.ShowScheduleInPill, "clock.schedule", v => { _settings.ShowScheduleInPill = v; AtelierRefresh(); }),
+            AtelierSwitch(L.T("Кратко показывать отсчёт при караоке / музыке"), _settings.ShowScheduleWithKaraoke, "clock.scheduleKaraoke", v => { _settings.ShowScheduleWithKaraoke = v; AtelierRefresh(); }),
+            AtelierSwitch(L.T("Флаг страны (IP / VPN) рядом с часами"), _settings.ShowCountryIndicator, "clock.country", v => { _settings.ShowCountryIndicator = v; AtelierRefresh(); }),
             ClockLooks());
     }
 
@@ -674,7 +742,10 @@ public partial class MainWindow
         AtelierSlider(L.T("Размер"), 16, 30, 1, LookNum("cover.size", 22), v => v.ToString("0", CultureInfo.CurrentCulture), "cover.size", v => SetLookNum("cover.size", v, 22)),
         AtelierSwitch(L.T("Крутится, пока играет музыка"), Look("cover.spin") == "1", "cover.spin", v => { SetLook("cover.spin", v ? "1" : ""); AtelierRefresh(); }),
         AtelierSwitch(L.T("Акцент — из цвета обложки"), Look("cover.accent") == "1", "cover.accent", v => { SetLook("cover.accent", v ? "1" : ""); AtelierRefresh(); UpdateCoverAccent(); }),
-        AtelierHint(L.T("Пока играет музыка, цвет акцента плавно перетекает в цвет обложки, а после — обратно.")));
+        AtelierHint(L.T("Пока играет музыка, цвет акцента плавно перетекает в цвет обложки, а после — обратно.")),
+        AtelierSwitch(L.T("Волна под полосой перемотки"), _settings.MusicPlayerWave, "cover.playerWave", v => { _settings.MusicPlayerWave = v; AtelierRefresh(); }),
+        AtelierSwitch(L.T("Волны края под музыку"), _settings.MusicWaves, "cover.musicWaves", v => { _settings.MusicWaves = v; AtelierRefresh(); }),
+        AtelierSwitch(L.T("Приоритет караоке"), _settings.KaraokePriority, "cover.karaokePriority", v => { _settings.KaraokePriority = v; _media.StickyFocus = v; AtelierRefresh(); }));
 
     private UIElement CharacterBody()
     {
@@ -722,7 +793,11 @@ public partial class MainWindow
         options.Add(("none", L.T("Ничего")));
         return AtelierStack(
             AtelierChoice(L.T("Справа на пилюле"), options.ToArray(), _settings.PillRight, "right.show", v => { _settings.PillRight = v; AtelierRefresh(); }),
-            AtelierHint(L.T("Пока играет музыка, здесь пляшут полоски в такт.")));
+            AtelierHint(L.T("Пока играет музыка, здесь пляшут полоски в такт.")),
+            AtelierSwitch(L.T("Показывать данные при караоке"), _settings.ShowDataWithKaraoke, "right.karaokeData", v => { _settings.ShowDataWithKaraoke = v; AtelierRefresh(); }),
+            AtelierSwitch(L.T("Индикатор камеры"), _settings.ShowCameraSideDot, "right.cameraDot", v => { _settings.ShowCameraSideDot = v; AtelierRefresh(); }),
+            AtelierSwitch(L.T("Индикатор выкл. микрофона"), _settings.ShowMicMuteDot, "right.micMuteDot", v => { _settings.ShowMicMuteDot = v; AtelierRefresh(); }),
+            AtelierSwitch(L.T("Индикатор выкл. звука"), _settings.ShowSoundMuteDot, "right.soundMuteDot", v => { _settings.ShowSoundMuteDot = v; AtelierRefresh(); }));
     }
 
     private static readonly string[] TabGlyphs =
@@ -790,24 +865,91 @@ public partial class MainWindow
             UpdatePageDots();   // the header's page name
         };
 
+        bool hasTabBg = _settings.TabBackgrounds.TryGetValue(tab.Name, out var tabBgFile) && !string.IsNullOrWhiteSpace(tabBgFile);
+        var bgRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var pickTabBg = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Выбрать фон…"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0) };
+        pickTabBg.Click += (_, _) =>
+        {
+            PickTabBackground(tab.Name);
+            _atelierPanel?.ShowPart("tabs", TabsBody());
+        };
+        bgRow.Children.Add(pickTabBg);
+        if (hasTabBg)
+        {
+            var clearTabBg = new Button { Style = (Style)FindResource("DangerPill"), Content = L.T("Убрать фон"), Padding = new Thickness(12, 6, 12, 6) };
+            clearTabBg.Click += (_, _) =>
+            {
+                RemoveTabBackground(tab.Name);
+                _atelierPanel?.ShowPart("tabs", TabsBody());
+            };
+            bgRow.Children.Add(clearTabBg);
+        }
+        var tabBgControls = AtelierStack(
+            bgRow,
+            hasTabBg ? AtelierSlider(L.T("Яркость фона"), 5, 85, 5, GetTabBgOpacity(tab.Name), v => $"{v:0}%", $"tab.bgOpacity.{tab.Name}", v =>
+            {
+                _settings.TabBackgroundOpacity[tab.Name] = (int)Math.Round(v);
+                ApplyTabBackground();
+                _settings.SaveSoon();
+            }) : null);
+
         return AtelierStack(
             AtelierChoice(L.T("Значки в заголовке"), [("hover", L.T("При наведении")), ("always", L.T("Всегда"))], _settings.TabIcons, "tabs.mode", v =>
             {
                 _settings.TabIcons = v;
                 AtelierRefresh();
             }),
+            AtelierSwitch(L.T("Переключение вкладок колесом мыши"), _settings.WheelSwitchesTabs, "tabs.wheel", v => { _settings.WheelSwitchesTabs = v; AtelierRefresh(); }),
+            AtelierSwitch(L.T("Объединить Таймер и Календарь"), _settings.MergeTimerCalendar, "tabs.mergeTime", v =>
+            {
+                _settings.MergeTimerCalendar = v;
+                ApplyTimerCalendarMerge();
+                AtelierRefresh();
+            }),
             AtelierLabeled(L.T("Вкладка"), which),
             AtelierLabeled(L.T("Название"), AtelierPlaceholder(title, _tabNames.GetValueOrDefault(tab.Name, tab.Name))),
+            AtelierLabeled(L.T("Фон вкладки"), tabBgControls),
             AtelierLabeled(L.T("Значок"), glyphs),
             AtelierColors(L.T("Цвет значка"), $"tab.{tab.Name}.color", "Fg2",
                 () => { if (chosenIcon != null) PaintLook(chosenIcon, TextBlock.ForegroundProperty, Look($"tab.{tab.Name}.color"), null); }));
     }
 
-    private UIElement TilesBody() => AtelierStack(
-        AtelierSlider(L.T("Скругление"), 0, 36, 1, LookNum("tiles.radius", 22), v => v.ToString("0", CultureInfo.CurrentCulture), "tiles.radius", v => SetLookNum("tiles.radius", v, 22)),
-        AtelierSlider(L.T("Рамка"), 0, 3, 0.5, LookNum("tiles.border", 1), v => v < 0.01 ? L.T("нет") : v.ToString("0.#", CultureInfo.CurrentCulture), "tiles.border",
-            v => SetLookNum("tiles.border", v, 1)),
-        AtelierHint(L.T("Плитки на «Главной» можно переставлять: зажмите Ctrl и тяните плитку.")));
+    private UIElement TilesBody()
+    {
+        bool hasTileBg = !string.IsNullOrWhiteSpace(_settings.TileBackground);
+        var bgRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var pickTileBg = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Выбрать фон…"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0) };
+        pickTileBg.Click += (_, _) =>
+        {
+            PickTileBackground();
+            _atelierPanel?.ShowPart("tiles", TilesBody());
+        };
+        bgRow.Children.Add(pickTileBg);
+        if (hasTileBg)
+        {
+            var clearTileBg = new Button { Style = (Style)FindResource("DangerPill"), Content = L.T("Убрать фон"), Padding = new Thickness(12, 6, 12, 6) };
+            clearTileBg.Click += (_, _) =>
+            {
+                RemoveTileBackground();
+                _atelierPanel?.ShowPart("tiles", TilesBody());
+            };
+            bgRow.Children.Add(clearTileBg);
+        }
+
+        return AtelierStack(
+            AtelierSlider(L.T("Скругление"), 0, 36, 1, LookNum("tiles.radius", 22), v => v.ToString("0", CultureInfo.CurrentCulture), "tiles.radius", v => SetLookNum("tiles.radius", v, 22)),
+            AtelierSlider(L.T("Рамка"), 0, 3, 0.5, LookNum("tiles.border", 1), v => v < 0.01 ? L.T("нет") : v.ToString("0.#", CultureInfo.CurrentCulture), "tiles.border",
+                v => SetLookNum("tiles.border", v, 1)),
+            AtelierLabeled(L.T("Фон блоков (плиток)"), AtelierStack(
+                bgRow,
+                hasTileBg ? AtelierSlider(L.T("Яркость фона"), 5, 85, 5, Math.Clamp(_settings.TileBackgroundOpacity, 5, 85), v => $"{v:0}%", "tiles.bgOpacity", v =>
+                {
+                    _settings.TileBackgroundOpacity = (int)Math.Round(v);
+                    ApplyTheme();
+                    _settings.SaveSoon();
+                }) : null)),
+            AtelierHint(L.T("Изображение сжимается один раз и кэшируется без лишней нагрузки на ОЗУ и GPU. Плитки на «Главной» можно переставлять: зажмите Ctrl и тяните плитку.")));
+    }
 
     // ================================================================ the panel's controls
 

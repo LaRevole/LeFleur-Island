@@ -610,6 +610,7 @@ public partial class MainWindow
         ShadowHost.Clip = outside;
         FrostHost.Clip = g;
         PhotoHost.Clip = g;
+        TabBgHost.Clip = g;
         Season.Clip = g;
         Season.Outline = g;
         Season.Width = Math.Max(1, width);
@@ -618,6 +619,8 @@ public partial class MainWindow
         if (Season.IsVisible && Season.Kind.Length > 0) Season.InvalidateVisual();   // keep scene & rim light aligned every morph frame
         PhotoImage.Width = Math.Max(1, width);
         PhotoImage.Height = Math.Max(1, Island.Height);
+        TabBgImage.Width = Math.Max(1, width);
+        TabBgImage.Height = Math.Max(1, Island.Height);
         PlaceFrost(width, Island.Height);
         CaptureFrost();
         AuraHost.Clip = g;

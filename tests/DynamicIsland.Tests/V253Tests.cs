@@ -83,4 +83,67 @@ public sealed class V253Tests : IDisposable
         Assert.True(target.ImportConfigJson(json));
         Assert.Equal(84, target.TypingSoundVolume);
     }
+
+    [Fact]
+    public void TabAndTileBackgrounds_RoundTripAndStayOutOfConfigExport()
+    {
+        var s = new Settings
+        {
+            TabBackgrounds = new() { ["TabMusic"] = "TabMusic.jpg" },
+            TabBackgroundOpacity = new() { ["TabMusic"] = 50 },
+            TileBackground = "tiles.jpg",
+            TileBackgroundOpacity = 25,
+        };
+
+        var loaded = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(s))!;
+        Assert.Equal("TabMusic.jpg", loaded.TabBackgrounds["TabMusic"]);
+        Assert.Equal(50, loaded.TabBackgroundOpacity["TabMusic"]);
+        Assert.Equal("tiles.jpg", loaded.TileBackground);
+        Assert.Equal(25, loaded.TileBackgroundOpacity);
+
+        var exported = s.ExportConfigJson();
+        var obj = JsonNode.Parse(exported)!.AsObject();
+        Assert.False(obj.ContainsKey(nameof(Settings.TabBackgrounds)));
+        Assert.False(obj.ContainsKey(nameof(Settings.TabBackgroundOpacity)));
+        Assert.False(obj.ContainsKey(nameof(Settings.TileBackground)));
+        Assert.False(obj.ContainsKey(nameof(Settings.TileBackgroundOpacity)));
+    }
+
+    [Fact]
+    public void IslandOutfit_BackwardCompatibleWithOldJson_AndPreservesLfiParams()
+    {
+        // Legacy outfit without v2.5.3 LFI optional fields
+        var legacy = JsonSerializer.Deserialize<IslandOutfit>("""{"Name":"Old","Roundness":50}""")!;
+        Assert.Equal("Old", legacy.Name);
+        Assert.Equal(50, legacy.Roundness);
+        Assert.Null(legacy.IdleOpacity);
+        Assert.Null(legacy.ShowCountryIndicator);
+        Assert.Null(legacy.KaraokePriority);
+
+        var modern = new IslandOutfit
+        {
+            Name = "LFI",
+            IdleOpacity = 80,
+            InvulnerableOpacity = 65,
+            ShowShadow = false,
+            MenuButton = true,
+            ShowScheduleInPill = false,
+            ShowCountryIndicator = true,
+            MusicPlayerWave = false,
+            KaraokePriority = true,
+            WheelSwitchesTabs = false,
+            MergeTimerCalendar = true,
+        };
+        var roundTrip = JsonSerializer.Deserialize<IslandOutfit>(JsonSerializer.Serialize(modern))!;
+        Assert.Equal(80, roundTrip.IdleOpacity);
+        Assert.Equal(65, roundTrip.InvulnerableOpacity);
+        Assert.False(roundTrip.ShowShadow);
+        Assert.True(roundTrip.MenuButton);
+        Assert.False(roundTrip.ShowScheduleInPill);
+        Assert.True(roundTrip.ShowCountryIndicator);
+        Assert.False(roundTrip.MusicPlayerWave);
+        Assert.True(roundTrip.KaraokePriority);
+        Assert.False(roundTrip.WheelSwitchesTabs);
+        Assert.True(roundTrip.MergeTimerCalendar);
+    }
 }
