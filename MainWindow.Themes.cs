@@ -205,7 +205,6 @@ public partial class MainWindow
             var src = new BitmapImage();
             src.BeginInit();
             src.CacheOption = BitmapCacheOption.OnLoad;
-            src.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             src.StreamSource = new MemoryStream(File.ReadAllBytes(dlg.FileName));
             src.DecodePixelWidth = 1400;
             src.EndInit();
@@ -248,7 +247,6 @@ public partial class MainWindow
                 img = new BitmapImage();
                 img.BeginInit();
                 img.CacheOption = BitmapCacheOption.OnLoad;
-                img.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
                 img.StreamSource = new MemoryStream(File.ReadAllBytes(PhotoPath));
                 img.EndInit();
                 img.Freeze();

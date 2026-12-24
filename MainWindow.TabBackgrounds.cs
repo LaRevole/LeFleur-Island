@@ -48,7 +48,6 @@ public partial class MainWindow
             var img = new BitmapImage();
             img.BeginInit();
             img.CacheOption = BitmapCacheOption.OnLoad;
-            img.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             img.DecodePixelWidth = decodeWidth;
             img.StreamSource = new MemoryStream(File.ReadAllBytes(path));
             img.EndInit();
@@ -71,7 +70,6 @@ public partial class MainWindow
             var src = new BitmapImage();
             src.BeginInit();
             src.CacheOption = BitmapCacheOption.OnLoad;
-            src.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             src.DecodePixelWidth = maxWidth;
             src.StreamSource = new MemoryStream(File.ReadAllBytes(sourcePath));
             src.EndInit();
