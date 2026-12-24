@@ -140,6 +140,7 @@ public partial class MainWindow
         RefreshMusicExtras();
         UpdateProgress();
         UpdateLyricLine();
+        InvalidateWidgets("media");
     }
 
     private string _lastMiniArtRingKey = "";
@@ -451,30 +452,32 @@ public partial class MainWindow
         _ => "player",
     };
 
-    private (float Volume, string Label) ReadEffectiveVolume()
+    private (float Volume, string Label) ReadEffectiveVolume(MediaSnapshot? mediaOverride = null)
     {
+        var media = mediaOverride ?? _lastMedia;
         var mode = NormalizedVolumeMode;
-        var app = _lastMedia?.AppId ?? "";
+        var app = media?.AppId ?? "";
         if (mode == "master")
             return (Math.Clamp(_audio.Master >= 0 ? _audio.Master : 0, 0f, 1f), L.T("ПК"));
 
         if (mode == "player")
         {
             if (_demoMedia == null && EmbeddedMusicControlsActive && _webVolume is float wv)
-                return (wv, _musicSite?.Name ?? _lastMedia?.SourceApp ?? L.T("Сайт"));
+                return (wv, _musicSite?.Name ?? media?.SourceApp ?? L.T("Сайт"));
             if (_demoMedia == null && _media.GetPlayerVolume() is { Supported: true, Volume: var pv })
-                return (pv, _lastMedia?.SourceApp ?? L.T("Плеер"));
+                return (pv, media?.SourceApp ?? L.T("Плеер"));
         }
 
         var (vol, perApp) = _audio.GetVolume(app);
-        return (Math.Clamp(vol, 0f, 1f), perApp && _lastMedia != null ? _lastMedia.SourceApp : L.T("Общая"));
+        return (Math.Clamp(vol, 0f, 1f), perApp && media != null ? media.SourceApp : L.T("Общая"));
     }
 
-    private void CommitVolume(float value, bool forceWeb)
+    private void CommitVolume(float value, bool forceWeb, MediaSnapshot? mediaOverride = null)
     {
+        var media = mediaOverride ?? _lastMedia;
         value = Math.Clamp(value, 0f, 1f);
         var mode = NormalizedVolumeMode;
-        var app = _lastMedia?.AppId ?? "";
+        var app = media?.AppId ?? "";
 
         if (mode == "master")
         {
@@ -488,20 +491,20 @@ public partial class MainWindow
             if (_demoMedia == null && EmbeddedMusicControlsActive)
             {
                 SetWebMusicVolume(value, forceWeb);
-                var name = _musicSite?.Name ?? _lastMedia?.SourceApp ?? L.T("Сайт");
+                var name = _musicSite?.Name ?? media?.SourceApp ?? L.T("Сайт");
                 VolumeLabel.Text = $"{name} · {Math.Round(value * 100)}%";
                 return;
             }
             if (_demoMedia == null && _media.SetPlayerVolume(value))
             {
-                VolumeLabel.Text = $"{_lastMedia?.SourceApp ?? L.T("Плеер")} · {Math.Round(value * 100)}%";
+                VolumeLabel.Text = $"{media?.SourceApp ?? L.T("Плеер")} · {Math.Round(value * 100)}%";
                 return;
             }
         }
 
         _audio.SetVolume(app, value);
         var (_, perApp) = _audio.GetVolume(app);
-        VolumeLabel.Text = (perApp && _lastMedia != null ? _lastMedia.SourceApp : L.T("Общая")) + $" · {Math.Round(value * 100)}%";
+        VolumeLabel.Text = (perApp && media != null ? media.SourceApp : L.T("Общая")) + $" · {Math.Round(value * 100)}%";
     }
 
     private void RefreshVolume()
@@ -605,9 +608,9 @@ public partial class MainWindow
     private string _lyricsLoaded = "";
 
     /// <summary>Where the lyrics are now: the smooth clock plus the user's sync shift.</summary>
-    private TimeSpan LyricsPosition()
+    private TimeSpan LyricsPosition(MediaSnapshot? mediaOverride = null)
     {
-        var m = _lastMedia;
+        var m = mediaOverride ?? _lastMedia;
         if (m == null) return TimeSpan.Zero;
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         int resyncs = _lyricsClock.Resyncs;

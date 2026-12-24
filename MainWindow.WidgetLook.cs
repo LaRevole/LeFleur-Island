@@ -76,7 +76,14 @@ public partial class MainWindow
         if (FontOf(id) is not { } font) return update;
         TextElement.SetFontFamily(view, font);
         SetFontDeep(view, font);
-        return () => { update(); SetFontDeep(view, font); };
+        // Apply custom font only when new children are actually added (not a full visual tree walk every second).
+        int lastChildren = content.Children.Count;
+        return () =>
+        {
+            update();
+            int now = content.Children.Count;
+            if (now != lastChildren) { lastChildren = now; SetFontDeep(view, font); }
+        };
     }
 
     private static void SetFontDeep(DependencyObject d, FontFamily font)

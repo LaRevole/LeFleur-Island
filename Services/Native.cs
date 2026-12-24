@@ -167,14 +167,15 @@ internal static class Native
     /// <summary>
     /// True when a game / video / F11 browser covers the whole monitor that <paramref name="ours"/> is on.
     /// </summary>
-    public static bool IsFullscreenAppActive(IntPtr ours)
-    {
-        // D3D exclusive fullscreen or presentation mode
-        if (SHQueryUserNotificationState(out int state) == 0 && (state == 3 || state == 4))
-            return true;
+    public static bool IsFullscreenAppActive(IntPtr ours) => IsFullscreenAppActiveOnMonitor(ours, ours);
 
+    /// <summary>
+    /// True when a game / video / F11 browser covers the whole monitor that <paramref name="monitorWindow"/> is on.
+    /// </summary>
+    public static bool IsFullscreenAppActiveOnMonitor(IntPtr ours, IntPtr monitorWindow)
+    {
         var fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero || fg == ours) return false;
+        if (fg == IntPtr.Zero || fg == ours || fg == monitorWindow) return false;
 
         var cls = ClassName(fg);
         if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
@@ -183,7 +184,11 @@ internal static class Native
 
         const uint MONITOR_DEFAULTTONEAREST = 2;
         var monFg = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-        if (monFg != MonitorFromWindow(ours, MONITOR_DEFAULTTONEAREST)) return false;
+        if (monFg != MonitorFromWindow(monitorWindow, MONITOR_DEFAULTTONEAREST)) return false;
+
+        // D3D exclusive fullscreen or presentation mode on this monitor
+        if (SHQueryUserNotificationState(out int state) == 0 && (state == 3 || state == 4))
+            return true;
 
         var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfo(monFg, ref mi) || !GetWindowRect(fg, out var r)) return false;

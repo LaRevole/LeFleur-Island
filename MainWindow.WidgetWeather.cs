@@ -72,15 +72,22 @@ public partial class MainWindow
         WeatherChart? chart = null;
         StackPanel? days = null;
         // the slow background: under the text, over the sky; stops whenever nobody sees it
+        var host = _buildHost;
+        bool isPreview = _buildPreview;
         var atmosphere = new WeatherAtmosphere();
         wash.Child = atmosphere;
-        bool seen = true;
-        void Breathe() => atmosphere.Running = _settings.WeatherAtmosphere && !Motion.Reduced && seen;
-        wash.Loaded += (_, _) =>
+        bool seen = !isPreview && (host == null || !host.Paused);
+        void Breathe() => atmosphere.Running = !isPreview && _settings.WeatherAtmosphere && !Motion.Reduced && seen;
+        if (host != null && !isPreview)
         {
-            if (Window.GetWindow(wash) is not Views.DesktopWidgetWindow host) return;
-            host.PausedChanged += paused => { seen = !paused; Breathe(); };
-        };
+            void OnPaused(bool paused) { seen = !paused; Breathe(); }
+            host.PausedChanged += OnPaused;
+            RegisterWidgetCleanup(() => { host.PausedChanged -= OnPaused; atmosphere.Running = false; });
+        }
+        else
+        {
+            RegisterWidgetCleanup(() => atmosphere.Running = false);
+        }
 
         switch (size)
         {

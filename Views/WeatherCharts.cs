@@ -25,6 +25,14 @@ public sealed class WeatherChart : FrameworkElement
     }
 
     private static readonly Typeface Face = new(new FontFamily("Segoe UI Variable Text"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Brush ChanceBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x48, 0xB4, 0xDC, 0xFF)));
+    private static readonly Brush RainBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xF0, 0x8C, 0xCC, 0xFF)));
+    private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)));
+    private static readonly Pen LinePen = FreezePen(new Pen(Brushes.White, 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+    private static readonly Pen NowPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF))), 1) { DashStyle = new DashStyle([2, 2], 0) });
+
+    private static Brush Freeze(Brush b) { b.Freeze(); return b; }
+    private static Pen FreezePen(Pen p) { p.Freeze(); return p; }
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -38,14 +46,12 @@ public sealed class WeatherChart : FrameworkElement
 
         // precipitation bars, along the bottom third
         double slot = w / spanH, barW = Math.Max(2, slot * 0.5);
-        var chanceBrush = new SolidColorBrush(Color.FromArgb(0x48, 0xB4, 0xDC, 0xFF));
-        var rainBrush = new SolidColorBrush(Color.FromArgb(0xF0, 0x8C, 0xCC, 0xFF));
         foreach (var hr in _hours.Take(_hours.Count - 1))
         {
             double x = X(hr.Time) + slot / 2 - barW / 2;
-            if (hr.Chance > 0) { double ch = plotH * 0.35 * hr.Chance / 100; dc.DrawRoundedRectangle(chanceBrush, null, new Rect(x, plotBottom - ch, barW, ch), 1.5, 1.5); }
+            if (hr.Chance > 0) { double ch = plotH * 0.35 * hr.Chance / 100; dc.DrawRoundedRectangle(ChanceBrush, null, new Rect(x, plotBottom - ch, barW, ch), 1.5, 1.5); }
             // 2 mm an hour is already proper rain: the bar is full there
-            if (hr.Precip > 0.05) { double ph = Math.Max(4, plotH * 0.35 * Math.Min(1, hr.Precip / 2)); dc.DrawRoundedRectangle(rainBrush, null, new Rect(x, plotBottom - ph, barW, ph), 1.5, 1.5); }
+            if (hr.Precip > 0.05) { double ph = Math.Max(4, plotH * 0.35 * Math.Min(1, hr.Precip / 2)); dc.DrawRoundedRectangle(RainBrush, null, new Rect(x, plotBottom - ph, barW, ph), 1.5, 1.5); }
         }
 
         // temperature line in the upper part
@@ -65,10 +71,9 @@ public sealed class WeatherChart : FrameworkElement
             }
         }
         line.Freeze();
-        dc.DrawGeometry(null, new Pen(Brushes.White, 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, line);
+        dc.DrawGeometry(null, LinePen, line);
 
         // the warmest and coldest hours, labelled
-        var dim = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF));
         var hot = _hours.MaxBy(x => x.Temp)!; var cold = _hours.MinBy(x => x.Temp)!;
         foreach (var (hr, above) in new[] { (hot, true), (cold, false) })
         {
@@ -83,14 +88,14 @@ public sealed class WeatherChart : FrameworkElement
         if (_now >= t0 && _now <= _hours[^1].Time)
         {
             double nx = X(_now);
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), 1) { DashStyle = new DashStyle([2, 2], 0) }, new Point(nx, plotTop - 4), new Point(nx, plotBottom));
+            dc.DrawLine(NowPen, new Point(nx, plotTop - 4), new Point(nx, plotBottom));
         }
 
         // hours along the bottom, every few hours
         int step = spanH > 14 ? 6 : 3;
         foreach (var hr in _hours.Where(x => x.Time.Hour % step == 0))
         {
-            var ft = new FormattedText(hr.Time.ToString("H:mm", CultureInfo.InvariantCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 9.5, dim, dpi);
+            var ft = new FormattedText(hr.Time.ToString("H:mm", CultureInfo.InvariantCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 9.5, DimBrush, dpi);
             double x = Math.Clamp(X(hr.Time) - ft.Width / 2, 0, w - ft.Width);
             dc.DrawText(ft, new Point(x, h - labelH));
         }
@@ -108,6 +113,18 @@ public sealed class SunArc : FrameworkElement
     public static double Progress(DateTime rise, DateTime set, DateTime now) =>
         set > rise ? (now - rise).TotalMinutes / (set - rise).TotalMinutes : -1;
 
+    private static readonly Typeface SunFace = new(new FontFamily("Segoe UI Variable Text"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Brush FaintBrush = FreezeB(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush DimBrush = FreezeB(new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush WarmBrush = FreezeB(new SolidColorBrush(Color.FromRgb(0xFF, 0xC8, 0x4A)));
+    private static readonly Brush WarmGlowBrush = FreezeB(new RadialGradientBrush(Color.FromArgb(0x90, 0xFF, 0xC8, 0x4A), Color.FromArgb(0, 0xFF, 0xC8, 0x4A)));
+    private static readonly Pen FaintLinePen = FreezeP(new Pen(FaintBrush, 1));
+    private static readonly Pen FaintDashPen = FreezeP(new Pen(FaintBrush, 1.5) { DashStyle = new DashStyle([3, 3], 0) });
+    private static readonly Pen WarmArcPen = FreezeP(new Pen(WarmBrush, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+
+    private static Brush FreezeB(Brush b) { b.Freeze(); return b; }
+    private static Pen FreezeP(Pen p) { p.Freeze(); return p; }
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
@@ -115,8 +132,7 @@ public sealed class SunArc : FrameworkElement
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         const double labelH = 14;
         double baseY = h - labelH - 4, r = Math.Min(w / 2 - 8, baseY - 6), cx = w / 2;
-        var faint = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF));
-        dc.DrawLine(new Pen(faint, 1), new Point(cx - r - 6, baseY), new Point(cx + r + 6, baseY));
+        dc.DrawLine(FaintLinePen, new Point(cx - r - 6, baseY), new Point(cx + r + 6, baseY));
         var arc = new StreamGeometry();
         using (var g = arc.Open())
         {
@@ -124,7 +140,7 @@ public sealed class SunArc : FrameworkElement
             g.ArcTo(new Point(cx + r, baseY), new Size(r, r), 0, false, SweepDirection.Clockwise, true, false);
         }
         arc.Freeze();
-        dc.DrawGeometry(null, new Pen(faint, 1.5) { DashStyle = new DashStyle([3, 3], 0) }, arc);
+        dc.DrawGeometry(null, FaintDashPen, arc);
 
         double p = Progress(_rise, _set, _now);
         bool day = p is >= 0 and <= 1;
@@ -140,15 +156,12 @@ public sealed class SunArc : FrameworkElement
                 g.ArcTo(sun, new Size(r, r), 0, false, SweepDirection.Clockwise, true, false);
             }
             done.Freeze();
-            var warm = Color.FromRgb(0xFF, 0xC8, 0x4A);
-            dc.DrawGeometry(null, new Pen(new SolidColorBrush(warm), 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, done);
-            dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(0x90, warm.R, warm.G, warm.B), Color.FromArgb(0, warm.R, warm.G, warm.B)), null, sun, 12, 12);
-            dc.DrawEllipse(new SolidColorBrush(warm), null, sun, 5.5, 5.5);
+            dc.DrawGeometry(null, WarmArcPen, done);
+            dc.DrawEllipse(WarmGlowBrush, null, sun, 12, 12);
+            dc.DrawEllipse(WarmBrush, null, sun, 5.5, 5.5);
         }
-        var face = new Typeface(new FontFamily("Segoe UI Variable Text"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
-        var dim = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF));
-        var rise = new FormattedText("↑ " + _rise.ToString("H:mm", CultureInfo.InvariantCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, 10.5, dim, dpi);
-        var set = new FormattedText(_set.ToString("H:mm", CultureInfo.InvariantCulture) + " ↓", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, 10.5, dim, dpi);
+        var rise = new FormattedText("↑ " + _rise.ToString("H:mm", CultureInfo.InvariantCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, SunFace, 10.5, DimBrush, dpi);
+        var set = new FormattedText(_set.ToString("H:mm", CultureInfo.InvariantCulture) + " ↓", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, SunFace, 10.5, DimBrush, dpi);
         dc.DrawText(rise, new Point(Math.Max(0, cx - r - rise.Width / 2), h - labelH));
         dc.DrawText(set, new Point(Math.Min(w - set.Width, cx + r - set.Width / 2), h - labelH));
     }

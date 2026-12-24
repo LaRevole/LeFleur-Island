@@ -289,9 +289,11 @@ public partial class MainWindow
     private void RebuildWidget(string id)
     {
         if (!_widgets.TryGetValue(id, out var old)) return;
-        _openWidgets.Remove(id);
+        if (_openWidgets.Remove(id, out var o)) o.Cleanup.Dispose();
+        _openWidgetEntries.Remove(id);
+        DisposeWidgetEntries(id);
         var at = new Point(old.CardX, old.CardY);
-        _widgets.Remove(id); _widgetUpdaters.Remove(id);
+        _widgets.Remove(id);
         old.Close();
         ShowWidget(id);
         if (!_widgets.TryGetValue(id, out var w)) return;

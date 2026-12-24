@@ -120,19 +120,24 @@ public partial class MainWindow
     private void SwapContent(DesktopWidgetWindow w, string id, WidgetSize size)
     {
         var (view, content, wash, build) = ShapedView(id, size);
-        _buildSize = LayoutOf(build); _buildShape = build; _buildAccent = AccentOf(id);
+        var cleanup = new WidgetCleanup();
+        _buildSize = LayoutOf(build); _buildShape = build; _buildAccent = AccentOf(id); _buildHost = w; _buildPreview = false; _buildCleanup = cleanup;
         Action update;
-        try { update = BuildWidget(id, content, wash); }
-        catch (Exception e) { Log.Write($"widget {id} build ({SizeLabel(size)}): {e}"); return; }
-        finally { _buildAccent = null; }
-        update = DressWidget(id, view, content, update);
+        try { update = DressWidget(id, view, content, BuildWidget(id, content, wash)); }
+        catch (Exception e) { cleanup.Dispose(); Log.Write($"widget {id} build ({SizeLabel(size)}): {e}"); return; }
+        finally { _buildAccent = null; _buildHost = null; _buildCleanup = null; }
+
+        // Dispose the previous content's subscriptions/timers before replacing the entry.
+        if (_widgetEntries.Remove(id, out var oldEntry)) oldEntry.Cleanup.Dispose();
 
         // a swap that hasn't finished yet: its leftovers go now
         while (w.Host.Children.Count > 1) w.Host.Children.RemoveAt(1);
         var old = w.Host.Children.Count > 0 ? w.Host.Children[0] as FrameworkElement : null;
         w.Host.Children.Insert(0, view);   // under the old one, which fades away over it
         _widgetUpdaters[id] = update;
-        try { update(); } catch (Exception e) { Log.Write($"widget {id} update: {e.Message}"); }
+        var entry = new WidgetSchedule.Entry(id, update, WidgetSchedule.IntervalFor(id), WidgetSchedule.TopicsFor(id), cleanup);
+        _widgetEntries[id] = entry;
+        RunWidgetEntry(entry, DateTime.UtcNow, w.Paused);
 
         if (Motion.Reduced) { if (old != null) w.Host.Children.Remove(old); return; }
         view.Opacity = 0;

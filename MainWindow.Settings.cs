@@ -269,6 +269,13 @@ public partial class MainWindow
         }
         ScheduleToggleHotkeyBox.SelectedIndex = Array.FindIndex(ScheduleToggleHotkeys, h => h.Name == _settings.ScheduleToggleHotkey) is int sci && sci >= 0 ? sci : ScheduleToggleHotkeys.Length;
         ScheduleToggleHotkeyStatus.Text = ScheduleToggleHotkeyHint();
+        if (PinWindowHotkeyBox.Items.Count == 0)
+        {
+            foreach (var h in PinWindowHotkeys) PinWindowHotkeyBox.Items.Add(h.Name);
+            PinWindowHotkeyBox.Items.Add(L.T("Выключено"));
+        }
+        PinWindowHotkeyBox.SelectedIndex = Array.FindIndex(PinWindowHotkeys, h => h.Name == _settings.PinWindowHotkey) is int pwi && pwi >= 0 ? pwi : PinWindowHotkeys.Length;
+        PinWindowHotkeyStatus.Text = PinWindowHotkeyHint();
         DonateButton.Visibility = DonateUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshFpsAccess();
         KaraokeSwitch.IsChecked = _settings.Karaoke;
@@ -601,6 +608,23 @@ public partial class MainWindow
         RefreshTraySoundLabel();
     }
 
+    private string PinWindowHotkeyHint() => _settings.PinWindowHotkey != "Ctrl+Alt+F"
+        ? ""
+        : _pinWindowBackupOnly
+            ? L.T("Ctrl+Alt+F занят другой программой — работает Ctrl+Shift+F.")
+            : L.T("Если Ctrl+Alt+F занят другой программой, работает Ctrl+Shift+F.");
+
+    private void PinWindowHotkey_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_settingsLoading || PinWindowHotkeyBox.SelectedIndex < 0) return;
+        int i = PinWindowHotkeyBox.SelectedIndex;
+        _settings.PinWindowHotkey = i < PinWindowHotkeys.Length ? PinWindowHotkeys[i].Name : "";
+        _settings.Save();
+        PinWindowHotkeyStatus.Text = RegisterPinWindowHotkey()
+            ? PinWindowHotkeyHint()
+            : L.T("Эта комбинация занята другой программой.");
+    }
+
     private string ScheduleToggleHotkeyHint() => _settings.ScheduleToggleHotkey != "Ctrl+Alt+L"
         ? L.T("Останавливает отсчёт расписания до конца дня; завтра он продолжится автоматически.")
         : _scheduleToggleBackupOnly
@@ -823,7 +847,7 @@ public partial class MainWindow
     {
         ConfigsHost.Children.Clear();
         ConfigsHost.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("КОНФИГУРАЦИИ"), Margin = new Thickness(0, 0, 0, 8) });
-        ConfigsHost.Children.Add(SettingsHint(L.T("Сохраняйте и переключайте профили настроек (тема, вкладки, жесты, параметры) или экспортируйте в файл.")));
+        ConfigsHost.Children.Add(SettingsHint(L.T("Сохраняются только настройки LeFleur Island (тема, вкладки, жесты, поведение) — без избранных треков, путей, расписания, заметок и ключей.")));
 
         var saveRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var saveBtn = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Сохранить профиль"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
@@ -1008,6 +1032,7 @@ public partial class MainWindow
         SyncLayoutFix();
         SyncTypingSounds();
         RefreshCaffeineUi();
+        RefreshCpuBoostUi();
         RefreshScheduleUi();
         RefreshCountryIndicator();
         InitAmbientMixer();
@@ -1019,6 +1044,7 @@ public partial class MainWindow
         RegisterMicMuteHotkey();
         RegisterSoundMuteHotkey();
         RegisterScheduleToggleHotkey();
+        RegisterPinWindowHotkey();
         RefreshSettingsPage();
         UpdateLive();
         Remeasure();

@@ -33,10 +33,9 @@ public partial class MainWindow
     /// <summary>What every lyrics block shows now: the words, or why there are none.</summary>
     private void TickMusicLyrics()
     {
-        if (Morphing) return;
-        var m = _lastMedia;
+        var m = _playerMedia;
         bool hasTrack = m is { Title.Length: > 0 };
-        TimeSpan at = hasTrack ? LyricsPosition() : TimeSpan.Zero;
+        TimeSpan at = hasTrack ? LyricsPosition(m) : TimeSpan.Zero;
         foreach (var v in LiveLyricsViews())
         {
             if (!hasTrack) v.ShowMessage(L.T("Здесь появится текст песни"));
@@ -49,7 +48,7 @@ public partial class MainWindow
     /// <summary>Once a second: the 10 Hz follow-up runs only when there is something to follow.</summary>
     private void LyricsControl()
     {
-        bool want = _lastMedia?.IsPlaying == true && _currentLyrics?.Synced == true && !_fullscreenHidden && LiveLyricsViews().Any();
+        bool want = !_widgetsAllPaused && _playerMedia?.IsPlaying == true && _currentLyrics?.Synced == true && !_fullscreenHidden && LiveLyricsViews().Any();
         if (want && !_lyricsTimer.IsEnabled) _lyricsTimer.Start();
         else if (!want && _lyricsTimer.IsEnabled) _lyricsTimer.Stop();
     }

@@ -44,7 +44,8 @@ public partial class MainWindow
 
     private void VizFrame()
     {
-        if (Morphing) return;   // the bars hold still for the moment the island moves
+        bool hasWidgets = LiveVizViews().Any();
+        if (Morphing && !hasWidgets) return;   // only island bars hold still during island morphs
         float[] bands;
         if (_vizDemo != null) bands = _vizDemo();
         else { _viz.Frame(); bands = _viz.Bands; }

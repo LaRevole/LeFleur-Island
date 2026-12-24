@@ -68,7 +68,11 @@ public partial class MainWindow
             e.Handled = true;
             if (!track.IsMouseCaptured) return;
             track.ReleaseMouseCapture(); seekKnob(false);
-            if (_lastMedia?.Duration is { } d && d > TimeSpan.Zero && track.ActualWidth > 0) _ = _media.Seek(d * Math.Clamp(e.GetPosition(track).X / track.ActualWidth, 0, 1));
+            if (_playerMedia?.Duration is { } d && d > TimeSpan.Zero && track.ActualWidth > 0)
+            {
+                _ = _media.Seek(d * Math.Clamp(e.GetPosition(track).X / track.ActualWidth, 0, 1));
+                InvalidateWidget("music");
+            }
         };
         var pos = W("0:00", 11, null, Dim); var len = W("", 11, null, Dim);
         var times = new DockPanel { Margin = new Thickness(0, 5, 0, 0) }; DockPanel.SetDock(len, Dock.Right); times.Children.Add(len); times.Children.Add(pos);
@@ -76,9 +80,9 @@ public partial class MainWindow
         var playIcon = Glyph("", 22);
         // the three playback controls share one glass capsule
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        var prev = WKey(Glyph("\uE892", 18), Brushes.Transparent, null, () => _ = _media.Previous(), 52, 52, name: L.T("Предыдущий трек"));
-        var play = WKey(playIcon, Solid(0xFF, 0xFF, 0xFF, 0x30), null, () => _ = _media.TogglePlayPause(), 60, 52, 26, name: L.T("Пауза или воспроизведение"));
-        var next = WKey(Glyph("\uE893", 18), Brushes.Transparent, null, () => _ = _media.Next(), 52, 52, name: L.T("Следующий трек"));
+        var prev = WKey(Glyph("\uE892", 18), Brushes.Transparent, null, () => { _ = _media.Previous(); InvalidateWidget("music"); }, 52, 52, name: L.T("Предыдущий трек"));
+        var play = WKey(playIcon, Solid(0xFF, 0xFF, 0xFF, 0x30), null, () => { _ = _media.TogglePlayPause(); InvalidateWidget("music"); }, 60, 52, 26, name: L.T("Пауза или воспроизведение"));
+        var next = WKey(Glyph("\uE893", 18), Brushes.Transparent, null, () => { _ = _media.Next(); InvalidateWidget("music"); }, 52, 52, name: L.T("Следующий трек"));
         play.Margin = new Thickness(10, 0, 10, 0);
         row.Children.Add(prev); row.Children.Add(play); row.Children.Add(next);
         var controls = GlassGroup(row, 32);
@@ -91,7 +95,7 @@ public partial class MainWindow
         void SetVol(MouseEventArgs e)
         {
             float v = (float)Math.Clamp(e.GetPosition(vtrack).X / Math.Max(1, vtrack.ActualWidth), 0, 1);
-            if (Settings.ReadOnly) demoVol = v; else _audio.SetVolume(_lastMedia?.AppId ?? "", v);
+            if (Settings.ReadOnly) demoVol = v; else _audio.SetVolume(_playerMedia?.AppId ?? "", v);
             vfill.Width = vtrack.ActualWidth * v;
         }
         var volKnob = GlassKnob(vtrack, vfill, 5);
@@ -107,9 +111,21 @@ public partial class MainWindow
         var stack = new StackPanel(); stack.Children.Add(head); stack.Children.Add(track); stack.Children.Add(times); stack.Children.Add(controls); stack.Children.Add(vol);
         body.Children.Add(stack);
         object? shownArt = "none";
+        void SyncBars()
+        {
+            var m = _playerMedia;
+            var d = m?.Duration ?? TimeSpan.Zero; var p = m?.CurrentPosition ?? TimeSpan.Zero;
+            if (d > TimeSpan.Zero && p > d) p = d;
+            pos.Text = $"{(int)p.TotalMinutes}:{p.Seconds:00}"; len.Text = d > TimeSpan.Zero ? $"-{(int)(d - p).TotalMinutes}:{(d - p).Seconds:00}" : "";
+            if (!track.IsMouseCaptured) fill.Width = d > TimeSpan.Zero && track.ActualWidth > 0 ? track.ActualWidth * Math.Clamp(p / d, 0, 1) : 0;
+            if (!vtrack.IsMouseCaptured && vtrack.ActualWidth > 0)
+                vfill.Width = vtrack.ActualWidth * (Settings.ReadOnly ? demoVol : Math.Clamp(_audio.GetVolume(m?.AppId ?? "").Volume, 0, 1));
+        }
+        track.SizeChanged += (_, _) => SyncBars();
+        vtrack.SizeChanged += (_, _) => SyncBars();
         return () =>
         {
-            var m = _lastMedia;
+            var m = _playerMedia;
             title.Text = m?.Title is { Length: > 0 } t ? t : L.T("Ничего не играет");
             artist.Text = m?.Artist ?? "";
             app.Text = (m?.SourceApp ?? "").ToUpperInvariant();
@@ -121,12 +137,7 @@ public partial class MainWindow
                 wash.Effect = m?.Art != null ? new BlurEffect { Radius = 60 } : null;
             }
             playIcon.Text = m?.IsPlaying == true ? "" : "";
-            var d = m?.Duration ?? TimeSpan.Zero; var p = m?.CurrentPosition ?? TimeSpan.Zero;
-            if (d > TimeSpan.Zero && p > d) p = d;
-            pos.Text = $"{(int)p.TotalMinutes}:{p.Seconds:00}"; len.Text = d > TimeSpan.Zero ? $"-{(int)(d - p).TotalMinutes}:{(d - p).Seconds:00}" : "";
-            if (!track.IsMouseCaptured) fill.Width = d > TimeSpan.Zero && track.ActualWidth > 0 ? track.ActualWidth * Math.Clamp(p / d, 0, 1) : 0;
-            if (!vtrack.IsMouseCaptured && vtrack.ActualWidth > 0)
-                vfill.Width = vtrack.ActualWidth * (Settings.ReadOnly ? demoVol : Math.Clamp(_audio.GetVolume(m?.AppId ?? "").Volume, 0, 1));
+            SyncBars();
         };
     }
 

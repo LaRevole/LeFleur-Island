@@ -66,6 +66,16 @@ public sealed class WeatherAtmosphere : FrameworkElement
         else if (!run && _timer.IsEnabled) _timer.Stop();
     }
 
+    private static readonly Brush MistBrush = Freeze(new RadialGradientBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush RainTrailBrush = Freeze(new LinearGradientBrush(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF), 90));
+    private static readonly Brush RainDropBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush SnowBrushLo = Freeze(new SolidColorBrush(Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush SnowBrushHi = Freeze(new SolidColorBrush(Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush GlareBrush = Freeze(new RadialGradientBrush(Color.FromArgb(0xFF, 0xFF, 0xD0, 0x80), Color.FromArgb(0x00, 0xFF, 0xD0, 0x80))
+    { Center = new Point(0.85, 0.05), GradientOrigin = new Point(0.85, 0.05), RadiusX = 0.7, RadiusY = 0.7 });
+
+    private static Brush Freeze(Brush b) { b.Freeze(); return b; }
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight, t = _clock.Elapsed.TotalSeconds;
@@ -76,10 +86,9 @@ public sealed class WeatherAtmosphere : FrameworkElement
             {
                 // a warm light in the upper corner, breathing over half a minute
                 double a = 0.16 + 0.05 * Math.Sin(t * 2 * Math.PI / 30);
-                var c = Color.FromRgb(0xFF, 0xD0, 0x80);
-                var b = new RadialGradientBrush(Color.FromArgb((byte)(255 * a), c.R, c.G, c.B), Color.FromArgb(0, c.R, c.G, c.B))
-                { Center = new Point(0.85, 0.05), GradientOrigin = new Point(0.85, 0.05), RadiusX = 0.7, RadiusY = 0.7 };
-                dc.DrawRectangle(b, null, new Rect(0, 0, w, h));
+                dc.PushOpacity(a);
+                dc.DrawRectangle(GlareBrush, null, new Rect(0, 0, w, h));
+                dc.Pop();
                 break;
             }
             case Kind.Mist:
@@ -87,8 +96,7 @@ public sealed class WeatherAtmosphere : FrameworkElement
                 {
                     // wide soft clouds drifting sideways, a card width in about two minutes
                     double cx = ((x + t * speed / 120) % 1.4 - 0.2) * w, cy = (0.25 + y * 0.6) * h;
-                    var b = new RadialGradientBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF));
-                    dc.DrawEllipse(b, null, new Point(cx, cy), w * 0.45 * size, h * 0.22 * size);
+                    dc.DrawEllipse(MistBrush, null, new Point(cx, cy), w * 0.45 * size, h * 0.22 * size);
                 }
                 break;
             case Kind.Rain:
@@ -97,9 +105,8 @@ public sealed class WeatherAtmosphere : FrameworkElement
                     // drops on the glass: sliding down slowly, a faint trail behind
                     double p = (y + t * speed / 14) % 1.2 - 0.1;
                     double cx = x * w + Math.Sin(t * 0.3 + phase) * 2, cy = p * h, r = 1.6 + size * 1.4;
-                    var trail = new LinearGradientBrush(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF), 90);
-                    dc.DrawRoundedRectangle(trail, null, new Rect(cx - r * 0.4, cy - 26 * size, r * 0.8, 26 * size), r * 0.4, r * 0.4);
-                    dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)), null, new Point(cx, cy), r * 0.8, r);
+                    dc.DrawRoundedRectangle(RainTrailBrush, null, new Rect(cx - r * 0.4, cy - 26 * size, r * 0.8, 26 * size), r * 0.4, r * 0.4);
+                    dc.DrawEllipse(RainDropBrush, null, new Point(cx, cy), r * 0.8, r);
                 }
                 break;
             case Kind.Snow:
@@ -107,7 +114,7 @@ public sealed class WeatherAtmosphere : FrameworkElement
                 {
                     double p = (y + t * speed / 40) % 1.1 - 0.05;
                     double cx = x * w + Math.Sin(t * 0.6 + phase) * 8, cy = p * h;
-                    dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x60 + 0x40 * size / 1.5), 0xFF, 0xFF, 0xFF)), null, new Point(cx, cy), 1.4 * size + 0.8, 1.4 * size + 0.8);
+                    dc.DrawEllipse(size > 1.0 ? SnowBrushHi : SnowBrushLo, null, new Point(cx, cy), 1.4 * size + 0.8, 1.4 * size + 0.8);
                 }
                 break;
         }

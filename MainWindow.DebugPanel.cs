@@ -211,6 +211,14 @@ public partial class MainWindow
             lines.Add(double.IsNaN(_debugGpuLast) ? L.T("Видеокарта: нет данных") : L.F("Видеокарта: {0:0.0}%", _debugGpuLast));
             lines.Add(L.F("Память: {0} МБ своей, {1} МБ в работе, {2} МБ у .NET",
                 _debugMe.PrivateMemorySize64 >> 20, _debugMe.WorkingSet64 >> 20, GC.GetTotalMemory(false) >> 20));
+            if (_widgets.Count > 0 || _settings.WidgetsEnabled)
+            {
+                int pausedWidgets = _widgets.Values.Count(w => w.Paused);
+                int activeWidgets = _widgets.Count - pausedWidgets;
+                var state = _pauseReason.Length > 0 ? _pauseReason : L.T("активны");
+                lines.Add(L.F("Виджеты: {0} акт. / {1} пауза ({2}), тик {3:0.00} мс",
+                    activeWidgets, pausedWidgets, state, _lastWidgetTickMs));
+            }
             _debugStats.Text = string.Join(Environment.NewLine, lines);
         }
         if (!_debugGpuBusy && _debugGpu is { } meter)

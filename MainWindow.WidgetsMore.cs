@@ -303,9 +303,11 @@ public partial class MainWindow
         }
         // ten times a second while it runs
         var fast = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        fast.Tick += (_, _) => Measure("widget stopwatch", () => { if (PresentationSource.FromVisual(body) == null) { fast.Stop(); return; } Refresh(); if (_swStarted == null) fast.Stop(); });
-        after = () => { Refresh(); if (_swStarted != null) fast.Start(); };
-        return () => { Refresh(); if (_swStarted != null && !fast.IsEnabled) fast.Start(); };
+        bool isPreview = _buildPreview;
+        fast.Tick += (_, _) => Measure("widget stopwatch", () => { if (PresentationSource.FromVisual(body) == null || PausedHost(body)) { fast.Stop(); return; } Refresh(); if (_swStarted == null) fast.Stop(); });
+        RegisterWidgetCleanup(fast.Stop);
+        after = () => { Refresh(); if (!isPreview && _swStarted != null) fast.Start(); };
+        return () => { Refresh(); if (!isPreview && _swStarted != null && !PausedHost(body) && !fast.IsEnabled) fast.Start(); };
     }
 
     // ------------------------------------------------------------------ water
@@ -340,7 +342,23 @@ public partial class MainWindow
         wave.RenderTransform = slide;
         var waveAnim = new DoubleAnimation(0, -Math.PI * 80, TimeSpan.FromSeconds(3.2)) { RepeatBehavior = RepeatBehavior.Forever };
         Timeline.SetDesiredFrameRate(waveAnim, 24);   // a slow wave doesn't need 60 frames a second
-        if (!Motion.Reduced) slide.BeginAnimation(TranslateTransform.XProperty, waveAnim);
+        var host = _buildHost;
+        bool isPreview = _buildPreview;
+        void ApplyWave(bool paused)
+        {
+            if (isPreview || Motion.Reduced || paused) slide.BeginAnimation(TranslateTransform.XProperty, null);
+            else slide.BeginAnimation(TranslateTransform.XProperty, waveAnim);
+        }
+        ApplyWave(host?.Paused == true);
+        if (host != null && !isPreview)
+        {
+            host.PausedChanged += ApplyWave;
+            RegisterWidgetCleanup(() => { host.PausedChanged -= ApplyWave; slide.BeginAnimation(TranslateTransform.XProperty, null); });
+        }
+        else
+        {
+            RegisterWidgetCleanup(() => slide.BeginAnimation(TranslateTransform.XProperty, null));
+        }
         water.Children.Add(wave);
         wash.Child = water;
         wash.ClipToBounds = true;
@@ -348,9 +366,9 @@ public partial class MainWindow
         var count = W("", 40, FontWeights.Light, null, big: true); count.Margin = new Thickness(-1, -4, 0, 0);
         var of = W("", 11.5, FontWeights.SemiBold, Dim);
         var top = new StackPanel(); top.Children.Add(Caption("\uE95E", L.T("Вода"), new SolidColorBrush(blue))); top.Children.Add(count); top.Children.Add(of);
-        var plus = WKey(Glyph("\uE710", 14), Solid(0xFF, 0xFF, 0xFF, 0xE6), null, () => { _settings.WaterCount = WaterToday + 1; _settings.Save(); }, 40, 40, name: L.T("Добавить стакан"));
+        var plus = WKey(Glyph("\uE710", 14), Solid(0xFF, 0xFF, 0xFF, 0xE6), null, () => { _settings.WaterCount = WaterToday + 1; _settings.Save(); InvalidateWidget("water"); }, 40, 40, name: L.T("Добавить стакан"));
         ((TextBlock)plus.Tag).Foreground = new SolidColorBrush(blue);
-        var minus = WKey(Glyph("\uE738", 12), null, null, () => { _settings.WaterCount = Math.Max(0, WaterToday - 1); _settings.Save(); }, 30, 30, name: L.T("Убрать стакан"));
+        var minus = WKey(Glyph("\uE738", 12), null, null, () => { _settings.WaterCount = Math.Max(0, WaterToday - 1); _settings.Save(); InvalidateWidget("water"); }, 30, 30, name: L.T("Убрать стакан"));
         var buttons = Row(minus, plus); buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.VerticalAlignment = VerticalAlignment.Bottom;
         minus.Margin = new Thickness(0, 0, 6, 5); minus.VerticalAlignment = VerticalAlignment.Bottom;
         body.Children.Add(top); body.Children.Add(buttons);
@@ -543,14 +561,18 @@ public partial class MainWindow
         float Get() => Settings.ReadOnly ? demo : _audio.Master;
         void Set(float v) { if (Settings.ReadOnly) demo = v; else { _audio.Master = v; if (_audio.MasterMuted && v > 0) _audio.MasterMuted = false; } }
         double FullHeight() => wash.ActualHeight > 0 ? wash.ActualHeight : SmallSide;
+        float lastShownV = -1; bool lastMuted = false; double lastFullH = -1;
         void Show(bool animate)
         {
             float v = Get(); bool muted = !Settings.ReadOnly && _audio.MasterMuted;
+            double fh = FullHeight();
+            if (animate && Math.Abs(v - lastShownV) < 0.002f && muted == lastMuted && Math.Abs(fh - lastFullH) < 0.5) return;
+            lastShownV = v; lastMuted = muted; lastFullH = fh;
             if (v < 0) { pct.Text = "—"; return; }
             pct.Text = muted ? L.T("Без звука") : $"{v * 100:0}%";
             pct.FontSize = muted ? 18 : 30;
             icon.Text = muted || v == 0 ? "\uE74F" : v < 0.34 ? "\uE993" : v < 0.67 ? "\uE994" : "\uE995";
-            double h = FullHeight() * (muted ? 0 : v);
+            double h = fh * (muted ? 0 : v);
             if (animate) fill.BeginAnimation(HeightProperty, new DoubleAnimation(h, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
             else { fill.BeginAnimation(HeightProperty, null); fill.Height = h; }
             // where the white fill covers the text, the text turns dark (like Control Center)
@@ -559,6 +581,7 @@ public partial class MainWindow
             if (covered) { pct.Foreground = dark; name.Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0x1C, 0x1C, 0x1E)); } else { pct.SetResourceReference(TextBlock.ForegroundProperty, "WFg"); name.SetResourceReference(TextBlock.ForegroundProperty, "WDim"); }
             if (v > 0.12 && !muted) icon.Foreground = dark; else icon.SetResourceReference(TextBlock.ForegroundProperty, "WFg");
         }
+        wash.SizeChanged += (_, _) => Show(false);
         bool dragging = false; Point downAt = default;
         body.MouseLeftButtonDown += (_, e) => { if (_widgetsEditing) return; e.Handled = true; dragging = true; downAt = e.GetPosition(body); body.CaptureMouse(); };
         body.MouseMove += (_, e) =>
@@ -666,13 +689,19 @@ public partial class MainWindow
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom }; info.Children.Add(name); info.Children.Add(light); info.Children.Add(full);
         body.Children.Add(cap); body.Children.Add(disc); body.Children.Add(info);
         disc.Margin = new Thickness(0, 4, 0, 0);
+        string lastMoonKey = "";
         return () =>
         {
             double p = MoonPhase(DateTime.UtcNow);
+            int pct = (int)Math.Round((1 - Math.Cos(2 * Math.PI * p)) / 2 * 100);
+            int bucket = (int)Math.Round(p * 100);
+            var key = $"{bucket}:{pct}";
+            if (key == lastMoonKey) return;
+            lastMoonKey = key;
             lit.Data = MoonLit(p, R);
             name.Text = p < 0.03 || p > 0.97 ? L.T("Новолуние") : p < 0.22 ? L.T("Растущий серп") : p < 0.28 ? L.T("Первая четверть") : p < 0.47 ? L.T("Растущая луна")
                       : p < 0.53 ? L.T("Полнолуние") : p < 0.72 ? L.T("Убывающая луна") : p < 0.78 ? L.T("Последняя четверть") : L.T("Убывающий серп");
-            light.Text = L.F("освещена на {0:0}%", (1 - Math.Cos(2 * Math.PI * p)) / 2 * 100);
+            light.Text = L.F("освещена на {0:0}%", pct);
             double toFull = ((0.5 - p + 1) % 1) * 29.53;
             full.Text = toFull < 0.6 ? L.T("сегодня полнолуние") : L.F("до полнолуния {0:0} дн.", toFull);
         };
@@ -821,6 +850,8 @@ public partial class MainWindow
             list.Children.Add(r);
             rows.Add((name, size, fill, track));
         }
+        var lastTargets = new double[rows.Count];
+        for (int i = 0; i < lastTargets.Length; i++) lastTargets[i] = -1;
         return () =>
         {
             SampleTop();
@@ -830,9 +861,16 @@ public partial class MainWindow
             {
                 var (name, size, fill, track) = rows[i];
                 bool has = i < top.Count;
-                name.Text = has ? top[i].Name : ""; size.Text = has ? Bytes(top[i].Bytes) : "";
+                string newName = has ? top[i].Name : "";
+                string newSize = has ? Bytes(top[i].Bytes) : "";
+                if (name.Text != newName) name.Text = newName;
+                if (size.Text != newSize) size.Text = newSize;
                 double target = has && track.ActualWidth > 0 ? track.ActualWidth * top[i].Bytes / max : 0;
-                fill.BeginAnimation(WidthProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(500)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                if (Math.Abs(target - lastTargets[i]) >= 0.5)
+                {
+                    lastTargets[i] = target;
+                    fill.BeginAnimation(WidthProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(500)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                }
             }
         };
     }
@@ -871,8 +909,8 @@ public partial class MainWindow
         }
         void Frame(object? sender, EventArgs e)
         {
-            // stopped, closed or hidden under windows: no more frames
-            if (started is not { } t0 || PresentationSource.FromVisual(body) == null || !body.IsVisible)
+            // stopped, closed, paused or hidden under windows: no more frames
+            if (started is not { } t0 || PresentationSource.FromVisual(body) == null || !body.IsVisible || PausedHost(body))
             {
                 CompositionTarget.Rendering -= Frame; ticking = false; started = null; Pose(0.55); text.Text = L.T("Нажмите, чтобы начать"); return;
             }
@@ -882,6 +920,7 @@ public partial class MainWindow
             Pose((1 - Math.Cos(Math.PI * phase / 4)) / 2);
             text.Text = phase < 4 ? L.T("Вдох") : L.T("Выдох");
         }
+        RegisterWidgetCleanup(() => { if (ticking) { CompositionTarget.Rendering -= Frame; ticking = false; } started = null; });
         body.MouseLeftButtonUp += (_, e) =>
         {
             if (_widgetsEditing) return;

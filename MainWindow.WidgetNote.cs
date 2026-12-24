@@ -73,6 +73,7 @@ public partial class MainWindow
             if (!Settings.ReadOnly) _settings.Save();
         }
         save.Tick += (_, _) => Commit();
+        RegisterWidgetCleanup(() => { if (save.IsEnabled) Commit(); save.Stop(); });
         box.TextChanged += (_, _) =>
         {
             hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -81,7 +82,8 @@ public partial class MainWindow
         };
 
         // the keyboard: the widget window never takes it, so a click in the text lifts it for a moment
-        DesktopWidgetWindow? Host() => Window.GetWindow(body) as DesktopWidgetWindow;
+        var host = _buildHost ?? Window.GetWindow(body) as DesktopWidgetWindow;
+        DesktopWidgetWindow? Host() => host ?? Window.GetWindow(body) as DesktopWidgetWindow;
         box.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (_widgetsEditing || editing) return;
@@ -101,12 +103,18 @@ public partial class MainWindow
             Keyboard.ClearFocus();
             Refresh();
         }
-        body.Loaded += (_, _) =>
+        if (host != null && !_buildPreview)
         {
-            if (Host() is not { } h) return;
-            h.Deactivated += (_, _) => StopEditing();
-            h.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && editing) { e.Handled = true; StopEditing(); } };
-        };
+            void OnDeactivated(object? s, EventArgs e) => StopEditing();
+            void OnKeyDown(object s, KeyEventArgs e) { if (e.Key == Key.Escape && editing) { e.Handled = true; StopEditing(); } }
+            host.Deactivated += OnDeactivated;
+            host.PreviewKeyDown += OnKeyDown;
+            RegisterWidgetCleanup(() =>
+            {
+                host.Deactivated -= OnDeactivated;
+                host.PreviewKeyDown -= OnKeyDown;
+            });
+        }
 
         void NewNote()
         {

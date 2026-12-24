@@ -16,6 +16,14 @@ public partial class MainWindow
 
     /// <summary>Why the widgets are paused now ("" = they aren't), for the log and the tray.</summary>
     private string _pauseReason = "";
+    private readonly Dictionary<string, string?> _widgetBlockers = [];
+
+    private void ResetWidgetPauseState()
+    {
+        _widgetsAllPaused = false;
+        _pauseReason = "";
+        _widgetBlockers.Clear();
+    }
 
     private void WatchWidgetPause()
     {
@@ -40,34 +48,84 @@ public partial class MainWindow
 
     private void UpdateWidgetPause()
     {
-        if (!_settings.WidgetsEnabled || _widgets.Count == 0) return;
-        bool fullscreen = _gameFront || (!Settings.ReadOnly && _hwnd != IntPtr.Zero && Native.IsFullscreenAppActive(_hwnd));
-        bool all = WidgetPause.All(fullscreen, _displayOff, _sessionLocked, _settings.WidgetsPaused) && !_widgetsEditing;
-        string reason = !all ? "" : _settings.WidgetsPaused ? "paused by the user" : fullscreen ? "full screen" : _displayOff ? "screen off" : "locked";
-        if (reason != _pauseReason) { Log.Write("widgets: " + (reason.Length > 0 ? "paused (" + reason + ")" : "running")); _pauseReason = reason; }
+        if (!_settings.WidgetsEnabled || _widgets.Count == 0)
+        {
+            ResetWidgetPauseState();
+            return;
+        }
+        bool globalBlock = WidgetPause.All(fullscreen: false, _displayOff, _sessionLocked, _settings.WidgetsPaused) && !_widgetsEditing;
+        string globalReason = !globalBlock ? "" : _settings.WidgetsPaused ? "paused by the user" : _displayOff ? "screen off" : "locked";
 
-        // one at a time: hidden behind other programs' windows (only widgets down on the desktop can be)
-        List<PxRect>? windows = null;
+        int coveredCount = 0;
+        int fullscreenCount = 0;
         foreach (var (key, w) in _widgets.ToList())
         {
+            bool fullscreenHere = false;
             bool covered = false;
-            if (!all && !w.Front && !Settings.ReadOnly)
+            string? blocker = null;
+
+            if (!globalBlock && !_widgetsEditing && !Settings.ReadOnly)
             {
-                windows ??= WidgetPause.OtherWindows();
-                var r = WidgetPause.RectOf(new WindowInteropHelper(w).Handle);
-                int inset = (int)(w.Pad * (PresentationSource.FromVisual(w)?.CompositionTarget?.TransformToDevice.M11 ?? 1));
-                covered = WidgetPause.Covered(new PxRect(r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset), windows);
+                var wh = w.Handle != IntPtr.Zero ? w.Handle : new WindowInteropHelper(w).Handle;
+                if (wh != IntPtr.Zero)
+                    fullscreenHere = _gameFront || Native.IsFullscreenAppActiveOnMonitor(_hwnd, wh);
+                if (!fullscreenHere && !w.Front && wh != IntPtr.Zero)
+                {
+                    var r = WidgetPause.RectOf(wh);
+                    int inset = (int)(w.Pad * (PresentationSource.FromVisual(w)?.CompositionTarget?.TransformToDevice.M11 ?? 1));
+                    covered = WidgetPause.CoveredAbove(wh, new PxRect(r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset), out blocker);
+                }
             }
+
+            if (fullscreenHere) fullscreenCount++;
+            else if (covered) coveredCount++;
+
+            _widgetBlockers.TryGetValue(key, out var prevBlocker);
+            string? newBlocker = fullscreenHere ? "fullscreen" : covered ? blocker : null;
+            if (newBlocker != prevBlocker)
+            {
+                _widgetBlockers[key] = newBlocker;
+                if (newBlocker != null) Log.Write($"widget {key}: paused ({newBlocker})");
+                else if (prevBlocker != null) Log.Write($"widget {key}: resumed (was {prevBlocker})");
+            }
+
             bool was = w.Paused;
-            w.Paused = all || covered;
-            // seen again: brought up to date at once, not on the next tick
-            if (was && !w.Paused && !all && _widgetUpdaters.TryGetValue(key, out var update)) try { update(); } catch (Exception e) { Log.Write($"widget {key}: {e.Message}"); }
+            w.Paused = globalBlock || fullscreenHere || covered;
+            // seen again: mark dirty and bring up to date immediately (also catches up periodic widgets)
+            if (was && !w.Paused && _widgetEntries.TryGetValue(key, out var entry))
+            {
+                entry.Invalidate();
+                RunWidgetEntry(entry, DateTime.UtcNow, paused: false);
+            }
         }
+
+        bool all = globalBlock || fullscreenCount == _widgets.Count;
+        string reason = globalBlock ? globalReason
+            : fullscreenCount == _widgets.Count ? "full screen"
+            : coveredCount > 0 || fullscreenCount > 0 ? $"partial ({coveredCount} covered, {fullscreenCount} fullscreen)"
+            : "";
+
+        if (reason != _pauseReason)
+        {
+            Log.Write("widgets: " + (reason.Length > 0 ? "paused (" + reason + ")" : "running"));
+            _pauseReason = reason;
+        }
+
         if (all != _widgetsAllPaused)
         {
             _widgetsAllPaused = all;
-            if (all) { _widgetTimer.Stop(); _vizTimer.Stop(); _viz.Stop(); _lyricsTimer.Stop(); }
-            else { _widgetTimer.Start(); TickWidgets(); }
+            if (all)
+            {
+                _widgetTimer.Stop();
+                _vizTimer.Stop();
+                _viz.Stop();
+                _lyricsTimer.Stop();
+            }
+            else
+            {
+                if (_widgets.Count > 0) _widgetTimer.Start();
+                TickWidgets();
+            }
         }
     }
 

@@ -139,6 +139,10 @@ public sealed class Settings
     public bool TypingSoundMuteInCalls { get; set; } = true;
     /// <summary>Default Caffeine (Keep Awake) duration in minutes (0 = indefinite).</summary>
     public int CaffeineDefaultMinutes { get; set; } = 60;
+    /// <summary>Automatically reset Windows CPU boost mode (AC &amp; DC) to Enabled after a PC reboot.</summary>
+    public bool CpuBoostResetOnBoot { get; set; } = true;
+    /// <summary>Last observed Windows boot epoch (UTC seconds) used to detect actual reboots.</summary>
+    public long? CpuBoostLastBootEpoch { get; set; }
     /// <summary>Ambient sound mixer master volume (0..100%).</summary>
     public int AmbientMasterVolume { get; set; } = 40;
     /// <summary>Saved per-channel ambient sound mixer levels (0..100%).</summary>
@@ -153,6 +157,8 @@ public sealed class Settings
     public bool ShowScheduleWithKaraoke { get; set; }
     /// <summary>Global hotkey that pauses/resumes the schedule countdown for today (e.g. early dismissal).</summary>
     public string ScheduleToggleHotkey { get; set; } = "Ctrl+Alt+L";
+    /// <summary>Global hotkey that pins/unpins the active window on top (HWND_TOPMOST).</summary>
+    public string PinWindowHotkey { get; set; } = "Ctrl+Alt+F";
     /// <summary>Local date ("yyyy-MM-dd") on which the schedule countdown is paused; auto-resumes next day.</summary>
     public string SchedulePausedDate { get; set; } = "";
     /// <summary>User-entered class/lesson schedule items.</summary>
@@ -791,6 +797,76 @@ public sealed class Settings
 
     // ------------------------------------------------------------------ config profiles & export/import
 
+    /// <summary>
+    /// Strict allowlist of shareable LFI settings included in exported/saved configs and applied on import.
+    /// Everything personal, secret, path-based, schedule/task/media/habit/coordinate-based or ephemeral
+    /// stays strictly local to this PC and is never exported or overwritten by an imported config.
+    /// </summary>
+    internal static readonly HashSet<string> ShareableConfigKeys = new(StringComparer.Ordinal)
+    {
+        // Look & themes
+        nameof(DarkTheme), nameof(IslandColor), nameof(AccentColor), nameof(ThemeId), nameof(Scene),
+        nameof(CustomThemes), nameof(GlassOpacity), nameof(Glass), nameof(GlassTint),
+        nameof(LiquidTint), nameof(LiquidBevel), nameof(LiquidBend), nameof(LiquidRainbow), nameof(LiquidFrost),
+        nameof(ClearTint), nameof(MatteTint), nameof(BottomFade), nameof(Aura),
+        nameof(Character), nameof(ClaudeGlow), nameof(HandDrawn), nameof(Font),
+        nameof(Roundness), nameof(IdleOpacity), nameof(ShowShadow), nameof(MenuButton),
+        nameof(NightDim), nameof(NotifyFlash), nameof(IslandScale),
+        nameof(PillExtra), nameof(PillClock), nameof(PillRight), nameof(Clock12), nameof(ClockSeconds),
+        nameof(TabIcons), nameof(TabOrder), nameof(HiddenTabs), nameof(MusicOrder), nameof(HiddenMusicSources),
+        nameof(TileOrder), nameof(Atelier), nameof(ChatLarge),
+        nameof(HomeActions), nameof(HomeMusic), nameof(HomeWeather), nameof(HomeApps), nameof(HomeWeatherFirst),
+        nameof(Actions), nameof(MergeTimerCalendar),
+
+        // Animation & performance
+        nameof(LiquidWaves), nameof(LiquidStrength), nameof(Reactive), nameof(MusicWaves), nameof(MusicPlayerWave),
+        nameof(Bouncy), nameof(MotionLevel), nameof(FastAnimations),
+        nameof(LiteGraphics), nameof(Cap60Fps), nameof(AggressiveMemoryTrim), nameof(WindowMode),
+
+        // New Year look
+        nameof(Garland), nameof(NewYearMode), nameof(NewYearSnow), nameof(NewYearSnowfall),
+        nameof(NewYearFrost), nameof(NewYearFrostAlways), nameof(NewYearSnowfallLight),
+        nameof(NewYearHats), nameof(NewYearFireworks), nameof(NewYearBells),
+
+        // Behaviour, gestures & hotkeys
+        nameof(HideInFullscreen), nameof(Docked), nameof(ExpandOnHover), nameof(CollapseOnMouseLeave),
+        nameof(YieldToCursor), nameof(PlacePerApp), nameof(LockPosition), nameof(FollowMonitor),
+        nameof(HoverDelay), nameof(WheelSwitchesTabs), nameof(WheelAction), nameof(DoubleClickAction),
+        nameof(MiddleClickAction), nameof(Attach), nameof(CaptureHidden), nameof(CleanDesktop),
+        nameof(OpenHotkey), nameof(CommandHotkey), nameof(TranslateHotkey), nameof(InvulnerableHotkey),
+        nameof(InvulnerableOpacity), nameof(MicMuteHotkey), nameof(SoundMuteHotkey), nameof(ScheduleToggleHotkey), nameof(PinWindowHotkey),
+        nameof(Language), nameof(AutoUpdateCheck),
+
+        // Indicators, audio, features & privacy
+        nameof(Sounds), nameof(ShowCapsLock), nameof(ShowLevels), nameof(ShowProgress),
+        nameof(ShowKeyboardLayout), nameof(ShowDiscordCall), nameof(DiscordSidePill),
+        nameof(ShowCameraSideDot), nameof(ShowMicMuteDot), nameof(ShowSoundMuteDot), nameof(ShowCountryIndicator),
+        nameof(SmartIsland), nameof(GameStats), nameof(GameStatsOnlyListed),
+        nameof(Karaoke), nameof(KaraokePriority), nameof(ShowDataWithKaraoke),
+        nameof(MirrorNotifications), nameof(MirrorAllApps),
+        nameof(ClipboardHistory), nameof(ClipboardImages), nameof(WatchDownloads), nameof(HardwareMonitor),
+        nameof(ScreenshotQuick), nameof(ScreenshotReveal), nameof(RecordSystemAudio), nameof(RecordMicrophone),
+        nameof(VolumeSliderMode), nameof(MusicViz), nameof(LyricsOffsetMs),
+        nameof(EqGains), nameof(EqBypass), nameof(EqPreset),
+        nameof(LayoutFix), nameof(AutoCorrectT9), nameof(LayoutFixUndoOnLongBackspace),
+        nameof(MorningCard), nameof(EveningAlarm), nameof(SleepAction),
+        nameof(CaffeineDefaultMinutes), nameof(CpuBoostResetOnBoot), nameof(AmbientMasterVolume), nameof(AmbientLevels),
+        nameof(TypingSounds), nameof(TypingSoundPack), nameof(TypingSoundVolume),
+        nameof(TypingSoundPitchJitter), nameof(TypingSoundMuteInGames), nameof(TypingSoundMuteInCalls),
+        nameof(ScheduleEnabled), nameof(ShowScheduleInPill), nameof(ShowScheduleWithKaraoke),
+        nameof(PomodoroFocus), nameof(PomodoroWorkMin), nameof(PomodoroBreakMin), nameof(PomodoroLongMin),
+        nameof(WaterGoal), nameof(TranslateTo), nameof(ChatProvider), nameof(GeminiVoice), nameof(GeminiVoiceVolume),
+
+        // Desktop widgets (appearance & layout settings only — no positions, pictures, paths, todos or notes)
+        nameof(WidgetsEnabled), nameof(WidgetsOnTop), nameof(WeatherAtmosphere),
+        nameof(WidgetTheme), nameof(WidgetThemeOf), nameof(WidgetLiveGlass), nameof(WidgetGrid),
+        nameof(GlassRefraction), nameof(GlassBlur), nameof(DesktopWidgets),
+        nameof(WidgetSizeOf), nameof(WidgetAccentOf), nameof(WidgetGlassOf),
+        nameof(WidgetRadiusOf), nameof(WidgetTextOf), nameof(WidgetFontOf), nameof(WidgetEdgeOf),
+        nameof(ClockFace), nameof(ClockTab), nameof(ClockSweep),
+        nameof(PhotoMode), nameof(PhotoIntervalMin), nameof(PhotoShuffle), nameof(PhotoSubfolders), nameof(PhotoKenBurns),
+    };
+
     internal static string ConfigsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "configs");
 
     internal static string SanitizeConfigName(string name)
@@ -802,26 +878,38 @@ public sealed class Settings
 
     public string ExportConfigJson()
     {
-        var node = JsonSerializer.SerializeToNode(this) as JsonObject ?? [];
-        node.Remove(nameof(GeminiVoiceApiKeySealed));
-        return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var source = JsonSerializer.SerializeToNode(this) as JsonObject ?? [];
+        var clean = new JsonObject();
+        foreach (var kv in source)
+        {
+            if (ShareableConfigKeys.Contains(kv.Key))
+                clean[kv.Key] = kv.Value?.DeepClone();
+        }
+        return clean.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
     public bool ImportConfigJson(string jsonText)
     {
         if (string.IsNullOrWhiteSpace(jsonText)) return false;
+        JsonObject? raw;
         Settings? loaded;
-        try { loaded = JsonSerializer.Deserialize<Settings>(jsonText); }
+        try
+        {
+            raw = JsonNode.Parse(jsonText) as JsonObject;
+            if (raw == null) return false;
+            loaded = raw.Deserialize<Settings>();
+        }
         catch (Exception ex) { Log.Write("config import: " + ex.GetType().Name); return false; }
         if (loaded == null) return false;
 
-        var keepKey = GeminiVoiceApiKey;
+        var presentKeys = new HashSet<string>(raw.Select(kv => kv.Key), StringComparer.OrdinalIgnoreCase);
         var defaults = new Settings();
         foreach (var prop in typeof(Settings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
         {
             if (!prop.CanRead || !prop.CanWrite) continue;
             if (Attribute.IsDefined(prop, typeof(JsonIgnoreAttribute))) continue;
-            if (prop.Name == nameof(GeminiVoiceApiKeySealed)) continue;
+            if (!ShareableConfigKeys.Contains(prop.Name)) continue;
+            if (!presentKeys.Contains(prop.Name)) continue;
             var val = prop.GetValue(loaded);
             if (val == null && Nullable.GetUnderlyingType(prop.PropertyType) == null && prop.PropertyType != typeof(string))
                 val = prop.GetValue(defaults);
@@ -829,10 +917,6 @@ public sealed class Settings
                 val = prop.GetValue(defaults);
             prop.SetValue(this, val);
         }
-        if (!string.IsNullOrEmpty(loaded.GeminiVoiceApiKey))
-            GeminiVoiceApiKey = loaded.GeminiVoiceApiKey;
-        else if (!string.IsNullOrEmpty(keepKey))
-            GeminiVoiceApiKey = keepKey;
 
         Save();
         return true;

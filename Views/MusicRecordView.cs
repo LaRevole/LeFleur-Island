@@ -22,7 +22,14 @@ public sealed class MusicRecordView : Grid
     private readonly RotateTransform _spin = new();
     private readonly Ring _ring = new();
     private readonly (TextBlock Glyph, ScaleTransform Scale, RotateTransform Turn) _play, _pause;
-    private bool _playing, _spinning;
+    private bool _playing, _spinning, _paused;
+
+    /// <summary>When true (host widget is covered/paused), stops spinning and ring animations.</summary>
+    public bool Paused
+    {
+        get => _paused;
+        set { if (_paused == value) return; _paused = value; _ring.Paused = value; Spin(); }
+    }
 
     /// <summary>Tests: how far the record has turned, in degrees.</summary>
     public double Angle => _spin.Angle;
@@ -144,7 +151,7 @@ public sealed class MusicRecordView : Grid
     /// </summary>
     private void Spin()
     {
-        bool want = _playing && IsVisible && !Motion.Reduced;
+        bool want = _playing && IsVisible && !_paused && !Motion.Reduced;
         if (want == _spinning) return;
         _spinning = want;
         double now = _spin.Angle % 360;
@@ -168,6 +175,7 @@ public sealed class MusicRecordView : Grid
         public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
         public Brush? Track { get; set; }
         public Brush? Fill { get; set; }
+        public bool Paused { get; set; }
         private double _target = -1;
 
         public Ring()
@@ -180,9 +188,8 @@ public sealed class MusicRecordView : Grid
         {
             if (Math.Abs(v - _target) < 0.0005) return;
             _target = v;
-            // out of sight (the island folded, another tab) the ring is set, not animated: a quarter-second animation
-            // four times a second kept the window drawing at the screen's rate for nothing
-            if (Motion.Reduced || !IsVisible) { BeginAnimation(ValueProperty, null); Value = v; return; }
+            // out of sight (the island folded, another tab) or paused: set without animating
+            if (Motion.Reduced || !IsVisible || Paused) { BeginAnimation(ValueProperty, null); Value = v; return; }
             var a = new DoubleAnimation(v, TimeSpan.FromMilliseconds(250)) { EasingFunction = new CubicBezierEase(0.645, 0.045, 0.355, 1) };
             Timeline.SetDesiredFrameRate(a, 30);
             BeginAnimation(ValueProperty, a);
@@ -220,7 +227,14 @@ public sealed class MusicRecordView : Grid
 public sealed class MusicBarsView : StackPanel
 {
     private readonly List<(ScaleTransform Scale, double Min, double Max, double Seconds, double Delay)> _bars = [];
-    private bool _playing, _moving, _following;
+    private bool _playing, _moving, _following, _paused;
+
+    /// <summary>When true (host widget is covered/paused), stops pulsing animations.</summary>
+    public bool Paused
+    {
+        get => _paused;
+        set { if (_paused == value) return; _paused = value; Move(); }
+    }
 
     public MusicBarsView() : this(24) { }
 
@@ -287,7 +301,7 @@ public sealed class MusicBarsView : StackPanel
 
     private void Move()
     {
-        bool want = _playing && IsVisible && !Motion.Reduced && !_following;
+        bool want = _playing && IsVisible && !_paused && !Motion.Reduced && !_following;
         if (want == _moving) return;
         _moving = want;
         foreach (var (scale, min, max, seconds, delay) in _bars)

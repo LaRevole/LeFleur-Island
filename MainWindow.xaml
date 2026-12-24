@@ -57,6 +57,7 @@
       <Border.ContextMenu>
         <ContextMenu x:Name="IslandMenu">
           <MenuItem x:Name="MenuWidgetsItem" Header="Виджеты на рабочем столе…" Click="EditWidgets_Click"><MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8A9;"/></MenuItem.Icon></MenuItem>
+          <MenuItem x:Name="MenuPinWindowItem" Header="Закрепить активное окно" Click="PinWindowMenu_Click"><MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE718;"/></MenuItem.Icon></MenuItem>
           <MenuItem x:Name="PlacementMenu" Header="Положение" SubmenuOpened="PlacementMenu_Opened"><MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8A0;"/></MenuItem.Icon>
             <MenuItem Header="Сверху у края" Tag="dock" Click="PlacementItem_Click"/>
             <MenuItem Header="Плавающий" Tag="float" Click="PlacementItem_Click"/>
@@ -206,6 +207,12 @@
                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Margin="0,0,5,0" Visibility="Collapsed"/>
+            <Border x:Name="PinDot" Width="14" Height="14" CornerRadius="7" Margin="0,0,5,0"
+                    Background="#26FF9F0A" VerticalAlignment="Center" Cursor="Hand"
+                    MouseLeftButtonUp="PinDot_Click" ToolTipService.InitialShowDelay="80" Visibility="Collapsed">
+              <TextBlock Text="&#xE718;" FontFamily="{StaticResource IconFont}" FontSize="8.5" Foreground="#FF9F0A"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
             <Border x:Name="CamDot" Width="10" Height="10" CornerRadius="5" Margin="0,0,5,0"
                     Background="Transparent" VerticalAlignment="Center" Cursor="Arrow"
                     ToolTipService.InitialShowDelay="80" Visibility="Collapsed">
@@ -1060,27 +1067,53 @@
               </Border>
               <Border x:Name="MixerTile" Style="{StaticResource Tile}" Margin="0,0,0,10" Visibility="Collapsed">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource Caption}" Text="ГРОМКОСТЬ ПРОГРАММ"/>
-                  <StackPanel x:Name="MixerRows" Margin="0,8,0,0"/>
-                </StackPanel>
-              </Border>
-              <Border Uid="caffeine" Style="{StaticResource Tile}" Margin="0,0,0,10">
-                <StackPanel>
                   <DockPanel>
-                    <CheckBox x:Name="CaffeineToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center" Click="CaffeineToggle_Click"/>
-                    <StackPanel>
-                      <TextBlock Style="{StaticResource Caption}" Text="НЕ СПАТЬ (CAFFEINE)"/>
-                      <TextBlock x:Name="CaffeineStatus" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,3,0,0" Text="Выключен · обычный сон Windows"/>
+                    <Button x:Name="MixerToggleBtn" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
+                            Click="MixerHeader_Click" ToolTip="Свернуть или развернуть список громкости">
+                      <TextBlock x:Name="MixerChevron" Text="&#xE70E;" FontFamily="{StaticResource IconFont}" FontSize="11"/>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource Caption}" Text="ГРОМКОСТЬ ПРОГРАММ" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="MixerCount" Style="{StaticResource Muted}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                   </DockPanel>
-                  <WrapPanel x:Name="CaffeineDurationRow" Margin="0,8,0,0">
-                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="30" Content="30 мин" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
-                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="60" Content="1 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
-                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="180" Content="3 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
-                    <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="0" Content="∞" Checked="CaffeineDuration_Checked"/>
-                  </WrapPanel>
+                  <ScrollViewer x:Name="MixerScroll" MaxHeight="104" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="MixerRows"/>
+                  </ScrollViewer>
                 </StackPanel>
               </Border>
+              <UniformGrid Columns="2" Margin="0,0,0,10">
+                <Border Uid="caffeine" Style="{StaticResource Tile}" Margin="0,0,5,0">
+                  <StackPanel>
+                    <DockPanel>
+                      <CheckBox x:Name="CaffeineToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center" Click="CaffeineToggle_Click"/>
+                      <StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" Text="НЕ СПАТЬ (CAFFEINE)"/>
+                        <TextBlock x:Name="CaffeineStatus" Style="{StaticResource Muted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Text="Выключен · обычный сон Windows"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <WrapPanel x:Name="CaffeineDurationRow" Margin="0,8,0,0">
+                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="30" Content="30 мин" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
+                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="60" Content="1 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
+                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="180" Content="3 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
+                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="0" Content="∞" Checked="CaffeineDuration_Checked"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+                <Border Uid="kblock" Style="{StaticResource Tile}" Margin="5,0,0,0">
+                  <StackPanel>
+                    <DockPanel>
+                      <CheckBox x:Name="KbLockToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center" Click="KbLockToggle_Click"/>
+                      <StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" Text="ЗАМОК КЛАВИАТУРЫ"/>
+                        <TextBlock x:Name="KbLockStatus" Style="{StaticResource Muted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Text="Для чистки или кота на клавишах"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Muted}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="Мышь остаётся активной · разблокировка: клик по баннеру или Esc ×5."/>
+                  </StackPanel>
+                </Border>
+              </UniformGrid>
               <UniformGrid x:Name="SystemLoads" Columns="3">
                 <Border Uid="cpu" Style="{StaticResource Tile}" Margin="0,0,5,0">
                   <StackPanel>
@@ -1172,6 +1205,44 @@
                   </StackPanel>
                 </Border>
               </UniformGrid>
+
+              <Border Uid="cpuboost" Style="{StaticResource Tile}" Margin="0,10,0,0">
+                <StackPanel>
+                  <DockPanel>
+                    <CheckBox x:Name="CpuBoostResetOnBootToggle" DockPanel.Dock="Right" Style="{StaticResource ChipToggle}"
+                              Content="ВКЛ при перезагрузке" VerticalAlignment="Center" Click="CpuBoostResetOnBoot_Click"
+                              ToolTip="После перезапуска ПК автоматически включает турбобуст (сеть и батарея)"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource Caption}" Text="ТУРБОБУСТ ПРОЦЕССОРА"/>
+                      <TextBlock x:Name="CpuBoostStatus" Style="{StaticResource Muted}" Margin="0,2,0,0" Text="Проверяю…"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="От сети" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,4"/>
+                    <WrapPanel x:Name="CpuBoostAcRow" Grid.Row="0" Grid.Column="1" Margin="0,0,0,4">
+                      <RadioButton GroupName="CpuBoostAc" Style="{StaticResource Segment}" Content="Выкл" Tag="0" Margin="0,0,4,0" Checked="CpuBoostAc_Checked"/>
+                      <RadioButton GroupName="CpuBoostAc" Style="{StaticResource Segment}" Content="Эффект." Tag="3" Margin="0,0,4,0" Checked="CpuBoostAc_Checked"/>
+                      <RadioButton GroupName="CpuBoostAc" Style="{StaticResource Segment}" Content="Вкл" Tag="1" Margin="0,0,4,0" Checked="CpuBoostAc_Checked"/>
+                      <RadioButton GroupName="CpuBoostAc" Style="{StaticResource Segment}" Content="Агресс." Tag="2" Checked="CpuBoostAc_Checked"/>
+                    </WrapPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="От батареи" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <WrapPanel x:Name="CpuBoostDcRow" Grid.Row="1" Grid.Column="1">
+                      <RadioButton GroupName="CpuBoostDc" Style="{StaticResource Segment}" Content="Выкл" Tag="0" Margin="0,0,4,0" Checked="CpuBoostDc_Checked"/>
+                      <RadioButton GroupName="CpuBoostDc" Style="{StaticResource Segment}" Content="Эффект." Tag="3" Margin="0,0,4,0" Checked="CpuBoostDc_Checked"/>
+                      <RadioButton GroupName="CpuBoostDc" Style="{StaticResource Segment}" Content="Вкл" Tag="1" Margin="0,0,4,0" Checked="CpuBoostDc_Checked"/>
+                      <RadioButton GroupName="CpuBoostDc" Style="{StaticResource Segment}" Content="Агресс." Tag="2" Checked="CpuBoostDc_Checked"/>
+                    </WrapPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
             </StackPanel>
 
             <!-- ======== VOICE RECORDER (built in code: MainWindow.VoiceRecorder.cs) ======== -->
@@ -1705,6 +1776,14 @@
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Пауза расписания на сегодня" FontSize="13"/>
                         <TextBlock x:Name="ScheduleToggleHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,8,0,0">
+                      <ComboBox x:Name="PinWindowHotkeyBox" DockPanel.Dock="Right" Style="{StaticResource SoftCombo}" Width="200"
+                                SelectionChanged="PinWindowHotkey_Changed"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Закрепить окно поверх всех" FontSize="13"/>
+                        <TextBlock x:Name="PinWindowHotkeyStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                     </DockPanel>
                   </StackPanel>

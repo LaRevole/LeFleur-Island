@@ -101,11 +101,13 @@ public partial class MainWindow
     {
         var size = big ? WidgetSize.Large : _buildSize;
         var root = (Grid)body.Parent;
+        var hostWin = _buildHost ?? Window.GetWindow(root) as Views.DesktopWidgetWindow;
+        bool isPreview = _buildPreview;
         body.Margin = new Thickness(0);
         var host = new Grid { ClipToBounds = true };
         body.Children.Add(host);
         // a thin glass rim in the photo's own colour
-        double radius = Window.GetWindow(root) is Views.DesktopWidgetWindow w0 ? w0.Card.CornerRadius : 22;
+        double radius = hostWin != null ? hostWin.Card.CornerRadius : 22;
         var rim = new Border { BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(radius), IsHitTestVisible = false, BorderBrush = Solid(0xFF, 0xFF, 0xFF, 0x40) };
         body.Children.Add(rim);
         var empty = W("", 13, FontWeights.SemiBold, Brushes.White); empty.TextWrapping = TextWrapping.Wrap; empty.TextAlignment = TextAlignment.Center;
@@ -144,7 +146,7 @@ public partial class MainWindow
             else return;
             if (!Settings.ReadOnly) _settings.Save();
             _photoListKey = "";
-            TickWidgets();
+            InvalidateWidget("photos");
         };
         root.DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None; e.Handled = true; };
 
@@ -175,10 +177,9 @@ public partial class MainWindow
             }
         }
         host.SizeChanged += (_, _) => { if (current != null && shownBitmap != null && shownFile != null) Frame(current, shownBitmap, shownFile, false); };
-        root.Loaded += (_, _) =>
+        if (hostWin != null && !isPreview)
         {
-            if (Window.GetWindow(root) is not Views.DesktopWidgetWindow win) return;
-            win.PausedChanged += paused =>
+            void OnPaused(bool paused)
             {
                 if (current?.RenderTransform is not ScaleTransform st) return;
                 double now = st.ScaleX;
@@ -189,8 +190,10 @@ public partial class MainWindow
                 var grow = new DoubleAnimation(now, 1.06, left > TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1)) { FillBehavior = FillBehavior.HoldEnd };
                 Timeline.SetDesiredFrameRate(grow, 4);
                 st.BeginAnimation(ScaleTransform.ScaleXProperty, grow); st.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-            };
-        };
+            }
+            hostWin.PausedChanged += OnPaused;
+            RegisterWidgetCleanup(() => hostWin.PausedChanged -= OnPaused);
+        }
 
         void Show(BitmapSource bmp, string file)
         {
@@ -254,7 +257,7 @@ public partial class MainWindow
     private void TurnPhoto(int by)
     {
         _photoIndex += by; _photoTurned = DateTime.Now;
-        TickWidgets();
+        InvalidateWidget("photos");
     }
 
     private void OpenPhoto()

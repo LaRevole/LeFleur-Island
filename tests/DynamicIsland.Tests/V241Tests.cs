@@ -89,8 +89,10 @@ public class V241Tests : IDisposable
 
         var exported = source.ExportConfigJson();
         Assert.DoesNotContain("GeminiVoiceApiKeySealed", exported, StringComparison.Ordinal);
+        Assert.DoesNotContain("VpnAppPath", exported, StringComparison.Ordinal);
+        Assert.DoesNotContain("VpnAppName", exported, StringComparison.Ordinal);
 
-        var target = new Settings { GeminiVoiceApiKey = "existing-key" };
+        var target = new Settings { GeminiVoiceApiKey = "existing-key", VpnAppName = "LocalVPN", VpnAppPath = @"C:\Local\vpn.exe" };
         Assert.True(target.ImportConfigJson(exported));
         Assert.False(target.DarkTheme);
         Assert.Equal(45, target.Roundness);
@@ -99,7 +101,8 @@ public class V241Tests : IDisposable
         Assert.True(target.MergeTimerCalendar);
         Assert.True(target.AutoCorrectT9);
         Assert.True(target.LayoutFixUndoOnLongBackspace);
-        Assert.Equal("AmneziaVPN", target.VpnAppName);
+        Assert.Equal("LocalVPN", target.VpnAppName);
+        Assert.Equal(@"C:\Local\vpn.exe", target.VpnAppPath);
         Assert.Equal("existing-key", target.GeminiVoiceApiKey);
 
         Assert.Equal("WorkSetup", target.SaveNamedConfig("WorkSetup"));

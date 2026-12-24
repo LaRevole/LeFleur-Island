@@ -77,18 +77,29 @@ public partial class MainWindow
             Timeline.SetDesiredFrameRate(turn, 12);   // 6° a second: 12 frames (0.5° each) look as smooth as 30 and cost far less
             sr.BeginAnimation(RotateTransform.AngleProperty, turn);
         }
-        bool smooth = !Motion.Reduced && _settings.ClockSweep;
+        bool smooth = !Motion.Reduced && _settings.ClockSweep && !_buildPreview;
+        var host = _buildHost;
         if (smooth) Sweep();
-        face.Loaded += (_, _) =>
+        if (host != null && !_buildPreview)
         {
-            if (Window.GetWindow(face) is not Views.DesktopWidgetWindow host) return;
-            host.PausedChanged += paused =>
+            void OnPaused(bool paused)
             {
                 if (!smooth) return;
                 if (paused) { double a = sr.Angle; sr.BeginAnimation(RotateTransform.AngleProperty, null); sr.Angle = a; }
                 else Sweep();
-            };
-        };
+            }
+            if (host.Paused && smooth) { double a = sr.Angle; sr.BeginAnimation(RotateTransform.AngleProperty, null); sr.Angle = a; }
+            host.PausedChanged += OnPaused;
+            RegisterWidgetCleanup(() =>
+            {
+                host.PausedChanged -= OnPaused;
+                sr.BeginAnimation(RotateTransform.AngleProperty, null);
+            });
+        }
+        else if (smooth)
+        {
+            RegisterWidgetCleanup(() => sr.BeginAnimation(RotateTransform.AngleProperty, null));
+        }
         update = () =>
         {
             var now = DateTime.Now;

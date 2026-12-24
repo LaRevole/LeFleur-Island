@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.5.1 update](#fork-additions-251)
+- [Fork additions & v2.5.2 update](#fork-additions-252)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,19 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-251"></a>
-## Fork additions & v2.5.1 update
+<a id="fork-additions-252"></a>
+## Fork additions & v2.5.2 update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) under **`GPL-3.0-or-later`** (upstream MIT notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.5.2`:**
+    - **Desktop Widgets System Rewrite (fixes upstream [#36](https://github.com/Fuwni/dynamic-island-windows/issues/36)):** true Z-order & Win10/11-safe occlusion detection (`WidgetPause.CoveredAbove`, per-monitor fullscreen checks), unified event-driven push updates & per-widget scheduler (`WidgetSchedule`), consistent pause contract across animations (`MusicRecordView`, `MusicBarsView`, `WaterWidget`, `BreatheWidget`), leak-free `WidgetCleanup` lifecycle, shared `_playerMedia` across music widgets, cached frozen brushes/pens, widget stats in the debug panel (`Ctrl+Alt+Shift+D`), and new `WidgetSystemTests`.
+    - **Shareable Config Export/Import (`Settings.ShareableConfigKeys`):** strict allowlist ensures exported configs and saved profiles contain only LeFleur Island settings — never favorites, local paths, schedules, notes, todos, reminders, alarms, API keys, habits, or monitor coordinates.
+    - **CPU Performance Boost Control (`CpuBoostService`):** compact **System** tab tile to switch Windows `PERFBOOSTMODE` (`Off` / `Efficient` / `Enabled` / `Aggressive`) separately for AC and DC via `powrprof.dll`, with optional auto-reset to **Enabled** after reboot (`CpuBoostResetOnBoot`, on by default).
+    - **Pin Window on Top (`PinWindowService`):** global hotkey (**`Ctrl+Alt+F`**, backup **`Ctrl+Shift+F`**) and context-menu action to toggle `HWND_TOPMOST` on any regular window with a pill badge (tooltip lists pinned windows; click unpins all). Respects Z-order priority so pinned windows never cover the island or compact topmost overlays/flags (e.g., Punto Switcher), and automatically unpins all windows on LFI exit or PC shutdown.
+    - **Keyboard Lock / Cleaning Mode (`KeyboardLockService`):** one-click switch in **System** blocks physical keystrokes via `WH_KEYBOARD_LL` while keeping the mouse free to click the floating unlock banner (also unlocks via **`Esc ×5`** or app exit).
+    - **Compact System Tab & Full Localization:** scrollable, collapsible app volume mixer list with count badge; **Caffeine** and **Keyboard Lock** side-by-side in one row; full translations across all 6 language files (`en`, `uk`, `de`, `es`, `pt`, `zh` — 1684 keys each).
   - **What's New in `v2.5.1`:**
     - **Keyboard Typing Sounds (`TypingSoundService`):** low-latency non-blocking `WH_KEYBOARD_LL` hook with 4 synthesized packs (**Mechanical**, **Typewriter** with `Enter` bell, **LeFleur**, **LaRCorp**) + **Custom** WAV folder support (`%APPDATA%\DynamicIsland\key-sounds\`), pitch/volume jitter, preview button, `5–100%` volume, and smart auto-pause in fullscreen games, calls/mic usage, and password fields.
     - **Caffeine / Keep Awake (`CaffeineService`):** dedicated tile in **System** (`30m`, `1h`, `3h`, `∞`) with a pill cup indicator and countdown; guarantees normal Windows sleep state on exit.
@@ -300,6 +307,8 @@ The same button works for the portable version: it cleans up and deletes its own
 | `Ctrl` + `Shift` + `T` / `Ctrl` + `Alt` + `Y` | translate selected text |
 | `Ctrl` + `Shift` + `R` | toggle Voice Recorder |
 | `Ctrl` + `Alt` + `G` | toggle invulnerability mode (configurable opacity + mouse pass-through) |
+| `Ctrl` + `Alt` + `F` | pin / unpin active window on top (backup `Ctrl+Shift+F`) |
+| `Ctrl` + `Alt` + `L` | pause / resume class schedule for today (backup `Ctrl+Shift+L`) |
 | `Pause` | undo last automatic keyboard layout fix (or convert the word just typed) |
 | `Alt` + `Space` or `Ctrl` + `Alt` + `Space` | command bar (another shortcut or none: Settings → Actions → Shortcuts) |
 

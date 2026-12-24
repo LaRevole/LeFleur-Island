@@ -31,7 +31,11 @@ public partial class MainWindow
         if (gpuTemp is { } c) _sysHistory.GpuTemp.Add(c);
         if (_overheat.Update(gpuTemp, DateTime.Now) && !Settings.ReadOnly)
             ShowToast("", L.T("Видеокарта перегрета"), L.F("{0:0}° уже полминуты — проверьте охлаждение", gpuTemp), null, Solid(0xFF, 0x45, 0x3A), ms: 8000, keep: true);
-        if (_buildSizeOf("system") == WidgetSize.Large && _widgetTicks % 4 == 0) _ = Task.Run(() => _cpuTop.Sample(5)).ContinueWith(t => { if (!t.IsFaulted) _cpuTopNow = t.Result; });
+        if (_buildSizeOf("system") == WidgetSize.Large && _widgetTicks % 4 == 0)
+            _ = Task.Run(() => _cpuTop.Sample(5)).ContinueWith(t =>
+            {
+                if (!t.IsFaulted) Dispatcher.BeginInvoke(() => { _cpuTopNow = t.Result; InvalidateWidgets("stats"); });
+            });
     }
 
     private WidgetSize _buildSizeOf(string id) => _settings.WidgetSizeOf.TryGetValue(id, out var s) && s.Length == 1 ? LayoutOf(FromLetter(s[0])) : WidgetSize.Medium;
@@ -102,11 +106,25 @@ public partial class MainWindow
         head.Children.Add(warning); head.Children.Add(caption);
         var stack = new StackPanel { Children = { head, rows } };
         StackPanel? top = null;
+        List<(DockPanel Row, TextBlock Name, TextBlock Pct)>? topRows = null;
+        TextBlock? topEmpty = null;
         if (size == WidgetSize.Large)
         {
             stack.Children.Add(temp);
             stack.Children.Add(W(L.T("Больше всего нагружают процессор"), 11.5, FontWeights.SemiBold, Dim));
             top = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+            topRows = [];
+            for (int i = 0; i < 5; i++)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2), Visibility = Visibility.Collapsed };
+                var pct = W("", 11.5, FontWeights.SemiBold, Dim); DockPanel.SetDock(pct, Dock.Right);
+                var n = W("", 12, FontWeights.SemiBold); n.TextTrimming = TextTrimming.CharacterEllipsis;
+                row.Children.Add(pct); row.Children.Add(n);
+                top.Children.Add(row);
+                topRows.Add((row, n, pct));
+            }
+            topEmpty = W(L.T("Считаю…"), 11.5, null, Dim);
+            top.Children.Add(topEmpty);
             stack.Children.Add(top);
             ((TextBlock)stack.Children[^2]).Margin = new Thickness(0, 10, 0, 0);
         }
@@ -125,17 +143,22 @@ public partial class MainWindow
             Warn(warning);
             if (size != WidgetSize.Large) return;
             temp.Text = _gpuTemp is { } t ? L.F("Видеокарта: {0:0}°, {1}", t, st.GpuName) : st.GpuName;
-            if (top == null) return;
-            top.Children.Clear();
-            foreach (var e in _cpuTopNow.Take(5))
+            if (top == null || topRows == null || topEmpty == null) return;
+            var snapshot = _cpuTopNow;
+            int count = Math.Min(5, snapshot.Count);
+            for (int i = 0; i < topRows.Count; i++)
             {
-                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
-                var pct = W($"{e.Percent:0.0}%", 11.5, FontWeights.SemiBold, Dim); DockPanel.SetDock(pct, Dock.Right);
-                var n = W(e.Name, 12, FontWeights.SemiBold); n.TextTrimming = TextTrimming.CharacterEllipsis;
-                row.Children.Add(pct); row.Children.Add(n);
-                top.Children.Add(row);
+                var (row, n, pct) = topRows[i];
+                if (i < count)
+                {
+                    var e = snapshot[i];
+                    n.Text = e.Name;
+                    pct.Text = $"{e.Percent:0.0}%";
+                    row.Visibility = Visibility.Visible;
+                }
+                else row.Visibility = Visibility.Collapsed;
             }
-            if (_cpuTopNow.Count == 0) top.Children.Add(W(L.T("Считаю…"), 11.5, null, Dim));
+            topEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
         };
     }
 

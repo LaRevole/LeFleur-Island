@@ -389,6 +389,8 @@ public partial class MainWindow
         if (_slowCount % 60 == 45 && _mode == Mode.Compact && !Morphing && _musicWeb == null && _chat == null && !_gameFront && !_gameMode)
             Native.TrimWorkingSet(collectGc: false);
         CheckAlarms();
+        TrackExternalWindow();
+        _pinWindow.Prune(_hwnd);
         WatchDay();
         WatchSleepTimer();
         VizControl();   // the sound followed for the folded island's bars too, with no widget on the desktop
@@ -474,7 +476,7 @@ public partial class MainWindow
         if (_caffeine.Active)
         {
             _caffeine.Tick();
-            if (_mode == Mode.Expanded && TabSystem.IsChecked == true) RefreshCaffeineUi();
+            if (_mode == Mode.Expanded && TabSystem.IsChecked == true) { RefreshCaffeineUi(); RefreshCpuBoostUi(); }
         }
         if (_settings.ScheduleEnabled && _mode == Mode.Expanded && CalendarPage.IsVisible && _slowCount % 5 == 0)
             RefreshScheduleUi();

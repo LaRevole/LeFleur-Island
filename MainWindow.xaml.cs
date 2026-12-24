@@ -134,7 +134,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) => await OnLoadedAsync(args);
         Closing += (_, _) => Shutdown();
         // Windows is shutting down / the user signs out: close properly instead of being killed
-        Application.Current.SessionEnding += (_, _) => { if (!_shutDown) Close(); };
+        Application.Current.SessionEnding += (_, _) => { _pinWindow.UnpinAll(); if (!_shutDown) Close(); };
     }
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmFlush();
@@ -3389,6 +3389,9 @@ public partial class MainWindow : Window
         await SafelyAsync("weather", InitWeatherAsync);
         Safely("typing sounds", SyncTypingSounds);
         Safely("caffeine", InitCaffeine);
+        Safely("cpu boost", InitCpuBoost);
+        Safely("pin window", InitPinWindow);
+        Safely("keyboard lock", InitKeyboardLock);
         Safely("ambient mixer", InitAmbientMixer);
         Safely("camera monitor", InitCameraMonitor);
         Safely("schedule", InitSchedule);
@@ -3439,6 +3442,7 @@ public partial class MainWindow : Window
         RegisterMicMuteHotkey();
         RegisterSoundMuteHotkey();
         RegisterScheduleToggleHotkey();
+        RegisterPinWindowHotkey();
         bool voiceOk = Native.RegisterHotKey(_hwnd, 10, Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT, 0x52u);
         if (!voiceOk) Log.Write("Ctrl+Shift+R is taken by another program");
         RecordHotkey("voice", "Диктофон", "Ctrl+Shift+R", voiceOk ? HotkeyStatus.Ok : HotkeyStatus.Conflict);
@@ -3753,6 +3757,7 @@ public partial class MainWindow : Window
                 case 13 or 14: ToggleSoundMute(); break;
                 case 15: ToggleDebugPanel(); break;
                 case 16 or 17: ToggleSchedulePause(); break;
+                case 18 or 19: TogglePinActiveWindow(); break;
             }
             handled = true;
         }
@@ -3765,7 +3770,7 @@ public partial class MainWindow : Window
     {
         if (_shutDown) return;
         _shutDown = true;
-        for (int id = 1; id <= 17; id++) Native.UnregisterHotKey(_hwnd, id);
+        for (int id = 1; id <= 19; id++) Native.UnregisterHotKey(_hwnd, id);
         CloseDebugPanel();
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();
@@ -3775,6 +3780,9 @@ public partial class MainWindow : Window
         _fixer?.Stop();
         _typingSounds?.Dispose();
         _caffeine.Dispose();
+        _pinWindow.UnpinAll();
+        _keyboardLock.Dispose();
+        CloseKeyboardLockOverlay();
         _ambient.Dispose();
         _cameraMonitor.Dispose();
         _viz.Stop();

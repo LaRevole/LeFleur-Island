@@ -84,6 +84,7 @@ public partial class MainWindow
         if (_weatherFrozen) return;
         _lastWeather = w;
         UpdateFrost();
+        InvalidateWidgets("weather");
         string glyph = WeatherService.Glyph(w.Code, w.IsDay);
         string desc = WeatherService.Describe(w.Code);
         Brush iconBrush = glyph is "☀" or "⛅"

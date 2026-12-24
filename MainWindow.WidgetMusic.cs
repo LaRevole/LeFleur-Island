@@ -26,9 +26,11 @@ public partial class MainWindow
     {
         var size = _buildSize;
         var root = (Grid)body.Parent;
+        var host = _buildHost ?? Window.GetWindow(root) as Views.DesktopWidgetWindow;
+        bool isPreview = _buildPreview;
         LightText(body);
         // the cover's dark colour carries white text; a text shadow would be redrawn with the visualiser every frame
-        if (Window.GetWindow(root) is Views.DesktopWidgetWindow host) { host.Card.NoTextShadow = true; host.ApplyTheme(host.Card.Theme, GlassOf("music")); }
+        if (host != null) { host.Card.NoTextShadow = true; host.ApplyTheme(host.Card.Theme, GlassOf("music")); }
 
         // the cover's colour, under everything: animated from one track's colour to the next
         var mood = new SolidColorBrush(Color.FromRgb(0x3A, 0x2A, 0x5A));
@@ -41,7 +43,7 @@ public partial class MainWindow
         var title = W("", size == WidgetSize.Large ? 17 : size == WidgetSize.Medium ? 15 : 13, FontWeights.SemiBold);
         var artist = W("", size == WidgetSize.Small ? 11 : 12.5, null, Dim);
         var playIcon = Glyph("", size == WidgetSize.Small ? 13 : size == WidgetSize.Large ? 20 : 15);
-        var play = WKey(playIcon, Solid(0xFF, 0xFF, 0xFF, 0x30), null, () => _ = _media.TogglePlayPause(), size == WidgetSize.Small ? 34 : size == WidgetSize.Large ? 58 : 44,
+        var play = WKey(playIcon, Solid(0xFF, 0xFF, 0xFF, 0x30), null, () => { _ = _media.TogglePlayPause(); InvalidateWidget("music"); }, size == WidgetSize.Small ? 34 : size == WidgetSize.Large ? 58 : 44,
                         size == WidgetSize.Small ? 34 : size == WidgetSize.Large ? 50 : 38, name: L.T("Пауза или воспроизведение"));
         (Grid Track, Border Fill)? timeline = null;
         TextBlock? posText = null, lenText = null;
@@ -53,8 +55,8 @@ public partial class MainWindow
         Border Controls(double h)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var prev = WKey(Glyph("", h > 44 ? 17 : 13), Brushes.Transparent, null, () => _ = _media.Previous(), h, h, name: L.T("Предыдущий трек"));
-            var next = WKey(Glyph("", h > 44 ? 17 : 13), Brushes.Transparent, null, () => _ = _media.Next(), h, h, name: L.T("Следующий трек"));
+            var prev = WKey(Glyph("", h > 44 ? 17 : 13), Brushes.Transparent, null, () => { _ = _media.Previous(); InvalidateWidget("music"); }, h, h, name: L.T("Предыдущий трек"));
+            var next = WKey(Glyph("", h > 44 ? 17 : 13), Brushes.Transparent, null, () => { _ = _media.Next(); InvalidateWidget("music"); }, h, h, name: L.T("Следующий трек"));
             play.Margin = new Thickness(h > 44 ? 8 : 4, 0, h > 44 ? 8 : 4, 0);
             row.Children.Add(prev); row.Children.Add(play); row.Children.Add(next);
             var g = GlassGroup(row, h / 2 + 4);
@@ -69,7 +71,7 @@ public partial class MainWindow
             var content = new StackPanel { Orientation = Orientation.Horizontal, Children = { appName, arrows } };
             var b = new Border { Child = content, Background = Brushes.Transparent, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 0, 6, 2) };
             b.ToolTip = L.T("Следующий источник");
-            b.MouseLeftButtonUp += (_, e) => { if (_widgetsEditing) return; e.Handled = true; _media.ChooseNext(); TickWidgets(); };
+            b.MouseLeftButtonUp += (_, e) => { if (_widgetsEditing) return; e.Handled = true; _media.ChooseNext(); InvalidateWidget("music"); };
             arrows.Tag = "arrows";
             return b;
         }
@@ -85,7 +87,11 @@ public partial class MainWindow
             {
                 if (!track.IsMouseCaptured) return;
                 e.Handled = true; track.ReleaseMouseCapture(); knob(false);
-                if (_playerMedia?.Duration is { } d && d > TimeSpan.Zero && track.ActualWidth > 0) _ = _media.Seek(d * Math.Clamp(e.GetPosition(track).X / track.ActualWidth, 0, 1));
+                if (_playerMedia?.Duration is { } d && d > TimeSpan.Zero && track.ActualWidth > 0)
+                {
+                    _ = _media.Seek(d * Math.Clamp(e.GetPosition(track).X / track.ActualWidth, 0, 1));
+                    InvalidateWidget("music");
+                }
             };
             track.LostMouseCapture += (_, _) => knob(false);
             timeline = (track, fill);
@@ -160,7 +166,11 @@ public partial class MainWindow
                 var info = new StackPanel { Margin = new Thickness(14, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { switcher, title, artist, bars } };
                 var artBox = WithRing(art, viz, side);
                 // the equaliser slides up over the card
-                _musicCard = root;
+                if (!isPreview)
+                {
+                    _musicCard = root;
+                    RegisterWidgetCleanup(() => { if (ReferenceEquals(_musicCard, root)) _musicCard = null; });
+                }
                 var eqKey = WKey(Glyph("\uE9E9", 13), Solid(0xFF, 0xFF, 0xFF, 0x22), null, () => ToggleEqPanel(root), 30, 30, 15, name: L.T("Эквалайзер"));
                 eqKey.VerticalAlignment = VerticalAlignment.Top; eqKey.Margin = new Thickness(6, 0, 0, 0); eqKey.ToolTip = L.T("Эквалайзер");
                 var head = new DockPanel(); DockPanel.SetDock(artBox, Dock.Left); DockPanel.SetDock(eqKey, Dock.Right);
@@ -204,6 +214,25 @@ public partial class MainWindow
         root.Children.Add(level);
         var hide = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
         hide.Tick += (_, _) => { hide.Stop(); level.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 300))); };
+        RegisterWidgetCleanup(hide.Stop);
+        if (host != null && !isPreview)
+        {
+            void OnPaused(bool paused)
+            {
+                record?.Paused = paused;
+                bars?.Paused = paused;
+                if (paused) hide.Stop();
+            }
+            if (record != null) record.Paused = host.Paused;
+            if (bars != null) bars.Paused = host.Paused;
+            host.PausedChanged += OnPaused;
+            RegisterWidgetCleanup(() => host.PausedChanged -= OnPaused);
+        }
+        else if (isPreview)
+        {
+            if (record != null) record.Paused = true;
+            if (bars != null) bars.Paused = true;
+        }
         root.MouseWheel += (_, e) =>
         {
             if (_widgetsEditing) return;
@@ -214,6 +243,22 @@ public partial class MainWindow
             level.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 120)));
             hide.Stop(); hide.Start();
         };
+
+        void SyncTimeline()
+        {
+            if (timeline is not { } tl0 || tl0.Track.IsMouseCaptured) return;
+            var m = _playerMedia;
+            var (track, fill) = tl0;
+            var d = m?.Duration ?? TimeSpan.Zero; var p = m?.CurrentPosition ?? TimeSpan.Zero;
+            if (d > TimeSpan.Zero && p > d) p = d;
+            fill.Width = d > TimeSpan.Zero && track.ActualWidth > 0 ? track.ActualWidth * Math.Clamp(p / d, 0, 1) : 0;
+            if (posText != null && lenText != null)
+            {
+                posText.Text = $"{(int)p.TotalMinutes}:{p.Seconds:00}";
+                lenText.Text = d > TimeSpan.Zero ? $"-{(int)(d - p).TotalMinutes}:{(d - p).Seconds:00}" : "";
+            }
+        }
+        if (timeline is { } tlHook) tlHook.Track.SizeChanged += (_, _) => SyncTimeline();
 
         object? shownArt = "none";
         Color? shownMood = null;
@@ -253,20 +298,9 @@ public partial class MainWindow
                 var d0 = m?.Duration ?? TimeSpan.Zero;
                 record.SetProgress(d0 > TimeSpan.Zero ? (m!.CurrentPosition / d0) : 0);
             }
-            if (timeline is { } tl0 && !tl0.Track.IsMouseCaptured)
-            {
-                var (track, fill) = tl0;
-                var d = m?.Duration ?? TimeSpan.Zero; var p = m?.CurrentPosition ?? TimeSpan.Zero;
-                if (d > TimeSpan.Zero && p > d) p = d;
-                fill.Width = d > TimeSpan.Zero && track.ActualWidth > 0 ? track.ActualWidth * Math.Clamp(p / d, 0, 1) : 0;
-                if (posText != null && lenText != null)
-                {
-                    posText.Text = $"{(int)p.TotalMinutes}:{p.Seconds:00}";
-                    lenText.Text = d > TimeSpan.Zero ? $"-{(int)(d - p).TotalMinutes}:{(d - p).Seconds:00}" : "";
-                }
-            }
+            SyncTimeline();
             if (root.Tag is Action volumeRefresh) volumeRefresh();
-            if (size == WidgetSize.Large) TickMusicLyrics();
+            if (size == WidgetSize.Large && !isPreview) TickMusicLyrics();
         };
     }
 
@@ -312,8 +346,8 @@ public partial class MainWindow
     private float _demoPlayerVolume = 0.7f;
     /// <summary>The large music widget's card (the equaliser slides over it).</summary>
     private Grid? _musicCard;
-    private float PlayerVolume() => Settings.ReadOnly ? _demoPlayerVolume : ReadEffectiveVolume().Volume;
-    private void SetPlayerVolume(float v) { if (Settings.ReadOnly) _demoPlayerVolume = v; else CommitVolume(v, forceWeb: true); }
+    private float PlayerVolume() => Settings.ReadOnly ? _demoPlayerVolume : ReadEffectiveVolume(_playerMedia).Volume;
+    private void SetPlayerVolume(float v) { if (Settings.ReadOnly) _demoPlayerVolume = v; else CommitVolume(v, forceWeb: true, _playerMedia); }
 
     /// <summary>A new cover fades in over the old one (the old one goes once it is covered).</summary>
     private static void CoverSwap(Grid host, BitmapSource? art)

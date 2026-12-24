@@ -88,13 +88,105 @@ public partial class MainWindow
 
     private readonly Dictionary<string, DesktopWidgetWindow> _widgets = [];
     private readonly Dictionary<string, Action> _widgetUpdaters = [];
+    private readonly Dictionary<string, WidgetSchedule.Entry> _widgetEntries = [];
     /// <summary>Widgets that are open: their big view, what refreshes it and where they go back to.</summary>
-    private readonly Dictionary<string, (Grid View, Action Update, Rect Home)> _openWidgets = [];
+    private readonly Dictionary<string, (Grid View, Action Update, Rect Home, WidgetCleanup Cleanup)> _openWidgets = [];
+    private readonly Dictionary<string, WidgetSchedule.Entry> _openWidgetEntries = [];
     private readonly DispatcherTimer _widgetTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _widgetsEditing;
     private Window? _widgetBar;
     private Rect _widgetBarRect;
     private readonly List<Action> _galleryUpdaters = [];
+    private readonly List<WidgetSchedule.Entry> _galleryEntries = [];
+    private WidgetCleanup _galleryCleanup = new();
+    private WidgetCleanup? _buildCleanup;
+    private DesktopWidgetWindow? _buildHost;
+    private bool _buildPreview;
+    private long _widgetTickRuns;
+    private double _lastWidgetTickMs;
+
+    private void RegisterWidgetCleanup(Action dispose) => _buildCleanup?.Add(dispose);
+    private void RegisterWidgetCleanup(IDisposable disposable) => _buildCleanup?.Add(disposable);
+
+    private void DisposeAllWidgets()
+    {
+        foreach (var e in _widgetEntries.Values) e.Cleanup.Dispose();
+        _widgetEntries.Clear();
+        foreach (var o in _openWidgets.Values) o.Cleanup.Dispose();
+        _openWidgets.Clear();
+        _openWidgetEntries.Clear();
+        _widgetUpdaters.Clear();
+        var all = _widgets.Values.ToList();
+        _widgets.Clear();
+        foreach (var w in all) w.Close();
+        ResetWidgetPauseState();
+    }
+
+    private void DisposeWidgetEntries(string id)
+    {
+        if (_widgetEntries.Remove(id, out var entry)) entry.Cleanup.Dispose();
+        _widgetUpdaters.Remove(id);
+    }
+
+    private void DisposeGalleryPreviews()
+    {
+        _galleryUpdaters.Clear();
+        _galleryEntries.Clear();
+        _galleryCleanup.Dispose();
+        _galleryCleanup = new WidgetCleanup();
+    }
+
+    /// <summary>Marks widgets subscribed to <paramref name="topic"/> dirty and flushes them immediately on the UI thread.</summary>
+    internal void InvalidateWidgets(string topic)
+    {
+        if (_widgets.Count == 0 && _openWidgets.Count == 0 && _galleryEntries.Count == 0) return;
+        bool any = false;
+        foreach (var entry in _widgetEntries.Values)
+            if (entry.Matches(topic)) { entry.Invalidate(); any = true; }
+        foreach (var entry in _openWidgetEntries.Values)
+            if (entry.Matches(topic)) { entry.Invalidate(); any = true; }
+        foreach (var entry in _galleryEntries)
+            if (entry.Matches(topic)) { entry.Invalidate(); any = true; }
+        if (!any) return;
+        var nowUtc = DateTime.UtcNow;
+        foreach (var entry in _widgetEntries.Values.ToList())
+            if (entry.Dirty) RunWidgetEntry(entry, nowUtc, _widgets.TryGetValue(entry.Id, out var w) && w.Paused);
+        foreach (var entry in _openWidgetEntries.Values.ToList())
+            if (entry.Dirty) RunWidgetEntry(entry, nowUtc, paused: false);
+        foreach (var entry in _galleryEntries.ToList())
+            if (entry.Dirty) RunWidgetEntry(entry, nowUtc, paused: false);
+    }
+
+    /// <summary>Marks one widget (and its open view, if any) dirty and refreshes it immediately.</summary>
+    internal void InvalidateWidget(string id)
+    {
+        var nowUtc = DateTime.UtcNow;
+        if (_widgetEntries.TryGetValue(id, out var entry))
+        {
+            entry.Invalidate();
+            RunWidgetEntry(entry, nowUtc, _widgets.TryGetValue(id, out var w) && w.Paused);
+        }
+        if (_openWidgetEntries.TryGetValue(id, out var openEntry))
+        {
+            openEntry.Invalidate();
+            RunWidgetEntry(openEntry, nowUtc, paused: false);
+        }
+    }
+
+    private TimeSpan NextIntervalFor(string id)
+    {
+        if (id == "music")
+            return _playerMedia?.IsPlaying == true ? TimeSpan.FromSeconds(1) : Timeout.InfiniteTimeSpan;
+        return WidgetSchedule.IntervalFor(id);
+    }
+
+    private void RunWidgetEntry(WidgetSchedule.Entry entry, DateTime nowUtc, bool paused)
+    {
+        if (!entry.IsDue(nowUtc, paused)) return;
+        entry.MarkUpdated(nowUtc, entry.Interval == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan : NextIntervalFor(entry.Id));
+        try { entry.Update(); }
+        catch (Exception e) { if (_widgetFailures.Add(entry.Id + e.GetType().Name)) Log.Write($"widget {entry.Id}: {e}"); }
+    }
 
     /// <summary>The gallery's chips show which widgets are on now.</summary>
     private void RefreshGallery()
@@ -337,11 +429,7 @@ public partial class MainWindow
         {
             if (_widgetsEditing) EditWidgets(false);
             _widgetEditor?.Close();
-            var all = _widgets.Values.ToList();
-            _widgets.Clear();
-            _widgetUpdaters.Clear();
-            _openWidgets.Clear();
-            foreach (var w in all) w.Close();
+            DisposeAllWidgets();
             _widgetTimer.Stop();
             _vizTimer.Stop();
             _viz.Stop();
@@ -366,11 +454,7 @@ public partial class MainWindow
         {
             if (_widgetsEditing) EditWidgets(false);
             _widgetEditor?.Close();
-            var all = _widgets.Values.ToList();
-            _widgets.Clear();
-            _widgetUpdaters.Clear();
-            _openWidgets.Clear();
-            foreach (var w in all) w.Close();
+            DisposeAllWidgets();
             _widgetTimer.Stop();
             _vizTimer.Stop();
             _viz.Stop();
@@ -383,9 +467,10 @@ public partial class MainWindow
         var wanted = new HashSet<string>(_settings.DesktopWidgets, StringComparer.OrdinalIgnoreCase);
         foreach (var id in _widgets.Keys.Where(id => !wanted.Contains(id)).ToList())
         {
-            _openWidgets.Remove(id);
+            if (_openWidgets.Remove(id, out var o)) o.Cleanup.Dispose();
+            _openWidgetEntries.Remove(id);
+            DisposeWidgetEntries(id);
             if (_widgets.Remove(id, out var w)) w.Close();
-            _widgetUpdaters.Remove(id);
         }
         Spec = GridLayout.Get(_settings.WidgetGrid);
         DesktopWidgetWindow.OnTop = _settings.WidgetsOnTop;
@@ -418,7 +503,7 @@ public partial class MainWindow
         else
         {
             var bar = _widgetBar;
-            _widgetBar = null; _galleryUpdaters.Clear();
+            _widgetBar = null; DisposeGalleryPreviews();
             if (bar != null && bar.IsLoaded && PresentationSource.FromVisual(bar) != null)
             {
                 // glides back off the side of the screen
@@ -444,7 +529,7 @@ public partial class MainWindow
         var old = _widgetBar;
         _widgetBar = null;
         old?.Close();
-        _galleryUpdaters.Clear();
+        DisposeGalleryPreviews();
 
         var area = SystemParameters.WorkArea;
         const double panelW = 452;
@@ -517,7 +602,7 @@ public partial class MainWindow
             sheet.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)));
         };
         win.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) CloseWidgetGallery(); };
-        win.Closed += (_, _) => { if (ReferenceEquals(_widgetBar, win)) { _widgetBar = null; _galleryUpdaters.Clear(); } };
+        win.Closed += (_, _) => { if (ReferenceEquals(_widgetBar, win)) { _widgetBar = null; DisposeGalleryPreviews(); } };
         _widgetBar = win;
         win.Show();
         RefreshGallery();
@@ -560,7 +645,7 @@ public partial class MainWindow
     private void CloseWidgetGallery()
     {
         var bar = _widgetBar;
-        _widgetBar = null; _galleryUpdaters.Clear();
+        _widgetBar = null; DisposeGalleryPreviews();
         if (bar == null || !bar.IsLoaded || PresentationSource.FromVisual(bar) == null) { bar?.Close(); return; }
         var spring = new WindowSpring(bar) { Stiffness = 340, Damping = 32 };
         double off = _widgetBarRect.Left > SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2 ? 80 : -80;
@@ -583,10 +668,18 @@ public partial class MainWindow
         card.Apply(WidgetThemeOf(k.Id), glass ? GlassKind.Live : GlassKind.Solid, GlassOf(k.Id));
         var (view, content, wash) = NewWidgetView();
         card.Body.Children.Add(view);
-        _buildSize = k.Size; _buildAccent = AccentOf(k.Id);
-        try { _galleryUpdaters.Add(BuildWidget(k.Id, content, wash)); }
+        _buildSize = k.Size; _buildAccent = AccentOf(k.Id); _buildHost = null; _buildPreview = true;
+        var prevCleanup = _buildCleanup;
+        _buildCleanup = _galleryCleanup;
+        try
+        {
+            var update = BuildWidget(k.Id, content, wash);
+            // Gallery previews update once now and then only on explicit data events (never 34 widgets polling at 1 Hz).
+            update();
+            _galleryEntries.Add(new WidgetSchedule.Entry(k.Id, update, Timeout.InfiniteTimeSpan, WidgetSchedule.TopicsFor(k.Id), _galleryCleanup));
+        }
         catch (Exception e) { Log.Write($"widget preview {k.Id}: {e}"); }
-        finally { _buildAccent = null; }
+        finally { _buildAccent = null; _buildPreview = false; _buildCleanup = prevCleanup; }
         var visual = card.Card;
         visual.LayoutTransform = new ScaleTransform(scale, scale);
 
@@ -722,9 +815,7 @@ public partial class MainWindow
         _settings.Save();
         if (hidden)
         {
-            var all = _widgets.Values.ToList();
-            _widgets.Clear(); _widgetUpdaters.Clear(); _openWidgets.Clear();
-            foreach (var w in all) w.Close();
+            DisposeAllWidgets();
             _widgetTimer.Stop();
             if (_wallpaper.Override == null) _wallpaper.Clear();
         }
@@ -781,9 +872,10 @@ public partial class MainWindow
             var name = WidgetKinds.FirstOrDefault(k => k.Id == id)?.Name ?? id;
             ShowToast("\uE7A7", L.F("«{0}» убран", name), L.T("Нажмите, чтобы вернуть"), () => { AddWidget(id); RefreshGallery(); }, ms: 5000);
         }
-        _openWidgets.Remove(id);
+        if (_openWidgets.Remove(id, out var o)) o.Cleanup.Dispose();
+        _openWidgetEntries.Remove(id);
+        DisposeWidgetEntries(id);
         if (_widgets.Remove(id, out var w)) w.Close();
-        _widgetUpdaters.Remove(id);
         _settings.DesktopWidgets.Remove(id);
         _settings.Save();
         if (_widgets.Count == 0 && !_widgetsEditing)
@@ -819,18 +911,24 @@ public partial class MainWindow
         w.BoundsChanged += UpdateWidgetGlass;
         var (view, content, wash, build) = ShapedView(id, size);
         w.Host.Children.Add(view);
-        _buildSize = LayoutOf(build); _buildShape = build; _buildAccent = AccentOf(id);
-        try { _widgetUpdaters[id] = DressWidget(id, view, content, BuildWidget(id, content, wash)); }
+        var cleanup = new WidgetCleanup();
+        _buildSize = LayoutOf(build); _buildShape = build; _buildAccent = AccentOf(id); _buildHost = w; _buildPreview = false; _buildCleanup = cleanup;
+        Action update;
+        try { update = DressWidget(id, view, content, BuildWidget(id, content, wash)); }
         catch (Exception e)
         {
             // never a silent empty card: say so on the card and in the log
             Log.Write($"widget {id} build: {e}");
+            cleanup.Dispose();
+            cleanup = new WidgetCleanup();
             content.Children.Clear();
             content.Children.Add(W(L.T("Виджет не загрузился — правый клик, чтобы убрать"), 12.5, null, Dim));
             ((TextBlock)content.Children[0]).TextWrapping = TextWrapping.Wrap;
-            _widgetUpdaters[id] = () => { };
+            update = () => { };
         }
-        finally { _buildAccent = null; }
+        finally { _buildAccent = null; _buildHost = null; _buildCleanup = null; }
+        _widgetUpdaters[id] = update;
+        _widgetEntries[id] = new WidgetSchedule.Entry(id, update, WidgetSchedule.IntervalFor(id), WidgetSchedule.TopicsFor(id), cleanup);
 
         if (_settings.WidgetPlaces.TryGetValue(id, out var at) && at.Length == 2 && OnSomeScreen(at[0], at[1], cw, ch))
         { w.CardX = at[0]; w.CardY = at[1]; }
@@ -858,7 +956,7 @@ public partial class MainWindow
         w.EditMode = _widgetsEditing;
         _widgets[id] = w;
         UpdateWidgetGlass(w);
-        try { _widgetUpdaters[id](); } catch (Exception e) { Log.Write($"widget {id} first update: {e}"); }
+        try { _widgetEntries[id].MarkUpdated(DateTime.UtcNow, NextIntervalFor(id)); _widgetUpdaters[id](); } catch (Exception e) { Log.Write($"widget {id} first update: {e}"); }
     }
 
     /// <summary>Right click on a widget: open it, its theme, edit, remove.</summary>
@@ -957,7 +1055,9 @@ public partial class MainWindow
         {
             if (w.Host.Children.Contains(was.View) && was.View.IsHitTestVisible) return;   // it is open
             Log.Write($"widget {id}: a stale open state, cleared");
+            was.Cleanup.Dispose();
             _openWidgets.Remove(id);
+            _openWidgetEntries.Remove(id);
         }
         if (w.Spring.Running)
         {
@@ -985,11 +1085,12 @@ public partial class MainWindow
         view.HorizontalAlignment = fromRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         view.VerticalAlignment = fromBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         view.Opacity = 0;
+        var openCleanup = new WidgetCleanup();
         Action update;
-        _buildSize = WidgetSize.Large; _buildAccent = AccentOf(id);
+        _buildSize = WidgetSize.Large; _buildAccent = AccentOf(id); _buildHost = w; _buildPreview = false; _buildCleanup = openCleanup;
         try { update = BuildExpanded(id, content, wash); }
-        catch (Exception e) { Log.Write($"widget {id} open: {e}"); return; }
-        finally { _buildAccent = null; }
+        catch (Exception e) { openCleanup.Dispose(); Log.Write($"widget {id} open: {e}"); return; }
+        finally { _buildAccent = null; _buildHost = null; _buildCleanup = null; }
 
         // a round "close" button in the corner
         // the standard close button: an X in a glass circle, in the corner (concentric with the card)
@@ -1008,16 +1109,20 @@ public partial class MainWindow
         var settle = new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut } };
         grow.BeginAnimation(ScaleTransform.ScaleXProperty, settle); grow.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
 
-        _openWidgets[id] = (view, update, home);
+        _openWidgets[id] = (view, update, home, openCleanup);
+        var openEntry = new WidgetSchedule.Entry(id + " (open)", update, WidgetSchedule.IntervalFor(id), WidgetSchedule.TopicsFor(id), openCleanup);
+        _openWidgetEntries[id] = openEntry;
         if (Settings.ReadOnly) w.Front = true;   // demo pictures: never take the keyboard from whoever is at the computer
         else w.Raised = true;
         w.Spring.To(new Rect(x, y, ew, eh));
-        try { update(); } catch (Exception e) { Log.Write($"widget {id} open update: {e}"); }
+        RunWidgetEntry(openEntry, DateTime.UtcNow, paused: false);
     }
 
     private void CollapseWidget(string id)
     {
         if (!_openWidgets.Remove(id, out var o) || !_widgets.TryGetValue(id, out var w)) return;
+        _openWidgetEntries.Remove(id);
+        o.Cleanup.Dispose();
         o.View.IsHitTestVisible = false;
         o.View.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)));
         var compact = w.Host.Children[0];
@@ -1028,7 +1133,7 @@ public partial class MainWindow
             w.Host.Children.Remove(o.View);
             w.Raised = false;
         });
-        try { _widgetUpdaters.GetValueOrDefault(id)?.Invoke(); } catch (Exception e) { Log.Write($"widget {id} update: {e.Message}"); }
+        InvalidateWidget(id);
     }
 
     // ------------------------------------------------------------------ every second
@@ -1040,39 +1145,48 @@ public partial class MainWindow
 
     private void TickWidgets()
     {
-        if (_widgets.Count == 0 && _galleryUpdaters.Count == 0) return;
-        if (Morphing) return;   // the next second's tick catches up
+        if (_widgets.Count == 0 && _openWidgets.Count == 0 && _galleryEntries.Count == 0) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         _widgetTicks++;
+        _widgetTickRuns++;
+        var nowUtc = DateTime.UtcNow;
         SampleNet();
         if (_widgetTicks % 5 == 0) foreach (var w in _widgets.Values) w.EnsureOwned();
         LyricsControl();
         // a live-wallpaper program started or quit: the picture behind the widgets is (no longer) the wallpaper
         if (_widgetTicks % 15 == 0 && _wallpaper.Available && _wallpaper.Override == null && WallpaperService.DetectLiveWallpaper() != _wallpaper.LiveWallpaper) _wallpaper.Rebuild();
-        bool wantStats = _galleryUpdaters.Count > 0 || _openWidgets.ContainsKey("system") || _widgets.Any(p => p.Key is "cpu" or "gpu" or "ram" or "system" && !p.Value.Paused);
+        bool wantHistory = _openWidgets.ContainsKey("system") || _widgets.Any(p => p.Key is "system" or "cpu" or "gpu" or "ram" && !p.Value.Paused);
+        bool wantStats = _galleryEntries.Count > 0 || wantHistory;
         if (wantStats && !_statsBusy && _widgetTicks % 2 == 0)
         {
             _statsBusy = true;
-            bool history = _widgets.TryGetValue("system", out var sysWin) && !sysWin.Paused;
-            _ = Task.Run(() => (_stats.Sample(), history ? GpuSensor.Temperature() : null)).ContinueWith(t => Dispatcher.BeginInvoke(() =>
+            bool sampleTemp = _openWidgets.ContainsKey("system") || _widgets.TryGetValue("system", out var sysWin) && !sysWin.Paused;
+            _ = Task.Run(() => (_stats.Sample(), sampleTemp ? GpuSensor.Temperature() : null)).ContinueWith(t => Dispatcher.BeginInvoke(() =>
             {
                 _statsBusy = false;
                 if (t.IsFaulted) { if (_widgetFailures.Add("stats")) Log.Write("stats: " + t.Exception?.GetBaseException()); return; }
-                if (history) RecordSystem(t.Result.Item1, t.Result.Item2);
+                if (wantHistory) RecordSystem(t.Result.Item1, t.Result.Item2);
+                InvalidateWidgets("stats");
             }));
         }
-        var all = _widgetUpdaters.Select(p => (p.Key, p.Value)).Concat(_openWidgets.Select(p => (p.Key + " (open)", p.Value.Update)))
-                                 .Concat(_galleryUpdaters.Select(u => ("gallery", u))).ToList();
-        foreach (var (key, update) in all)
+        foreach (var entry in _widgetEntries.Values.ToList())
         {
-            if (_widgets.TryGetValue(key, out var hostWin) && hostWin.Paused) continue;   // nobody sees it: no work
-            try { update(); }
-            catch (Exception e) { if (_widgetFailures.Add(key + e.GetType().Name)) Log.Write($"widget {key}: {e}"); }
+            bool paused = _widgets.TryGetValue(entry.Id, out var hostWin) && hostWin.Paused;
+            RunWidgetEntry(entry, nowUtc, paused);
         }
+        foreach (var entry in _openWidgetEntries.Values.ToList())
+            RunWidgetEntry(entry, nowUtc, paused: false);
+        sw.Stop();
+        _lastWidgetTickMs = sw.Elapsed.TotalMilliseconds;
     }
 
     private void SampleNet()
     {
-        if (!_widgets.ContainsKey("net") && !_widgets.ContainsKey("system") && !_openWidgets.ContainsKey("system") && _galleryUpdaters.Count == 0 && !PillWants("net")) return;
+        bool hasNet = _openWidgets.ContainsKey("system")
+            || (_widgets.TryGetValue("net", out var nw) && !nw.Paused)
+            || (_widgets.TryGetValue("system", out var sw) && !sw.Paused)
+            || PillWants("net");
+        if (!hasNet) return;
         long down = 0, up = 0;
         try
         {
@@ -1336,19 +1450,25 @@ public partial class MainWindow
         var s = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom }; s.Children.Add(times); s.Children.Add(length);
         body.Children.Add(cap); body.Children.Add(arc); body.Children.Add(s);
         wash.Background = new LinearGradientBrush(Color.FromArgb(0x50, 0xFF, 0x9F, 0x0A), Color.FromArgb(0x10, 0xFF, 0x5E, 0x3A), 90);
+        string lastSunKey = "";
+        double lastSunW = -1;
         return () =>
         {
             var w = _lastWeather;
-            if (w == null || w.Sunrise == default) { rise.Text = "—"; set.Text = ""; return; }
+            if (w == null || w.Sunrise == default) { rise.Text = "—"; set.Text = ""; lastSunKey = ""; return; }
+            var there = w.PlaceNow;   // sunrise and sunset are the city's times
+            double width = arc.ActualWidth > 0 ? arc.ActualWidth : SmallSide - 32;
+            var key = $"{w.Sunrise.Ticks}:{w.Sunset.Ticks}:{there.Hour}:{there.Minute}";
+            if (key == lastSunKey && Math.Abs(width - lastSunW) < 0.5) return;
+            lastSunKey = key; lastSunW = width;
             rise.Text = "↑ " + w.Sunrise.ToString("HH:mm"); set.Text = w.Sunset.ToString("HH:mm") + " ↓";
             var len = w.Sunset - w.Sunrise;
             length.Text = L.F("День {0} ч {1} мин", (int)len.TotalHours, len.Minutes);
-            double width = arc.ActualWidth > 0 ? arc.ActualWidth : SmallSide - 32;
             var g = new StreamGeometry();
             using (var c = g.Open()) { c.BeginFigure(new Point(0, 44), false, false); c.BezierTo(new Point(width * 0.25, -12), new Point(width * 0.75, -12), new Point(width, 44), true, true); }
+            g.Freeze();
             path.Data = g;
-            var there = w.PlaceNow;   // sunrise and sunset are the city's times
-            double f = Math.Clamp((there - w.Sunrise) / len, 0, 1);
+            double f = len.TotalSeconds > 0 ? Math.Clamp((there - w.Sunrise) / len, 0, 1) : 0;
             double u = 1 - f;   // the point of the curve at f
             double x = 3 * u * u * f * width * 0.25 + 3 * u * f * f * width * 0.75 + f * f * f * width;
             double y = u * u * u * 44 + 3 * u * u * f * -12 + 3 * u * f * f * -12 + f * f * f * 44;
@@ -1467,17 +1587,22 @@ public partial class MainWindow
         var info = new StackPanel { Margin = new Thickness(0, 48, 0, 0) }; info.Children.Add(state); info.Children.Add(until);
         var pills = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
         foreach (var (label, min) in new[] { ("30", 30), ("1ч", 60), ("2ч", 120) })
-            pills.Children.Add(Pill(L.T(label), () => { FocusMode.Start(TimeSpan.FromMinutes(min)); _focusByPomodoro = false; }, null, 36, 28));
-        moon.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (_widgetsEditing) return; if (FocusMode.IsOn) FocusMode.End(); else FocusMode.Start(TimeSpan.FromHours(1)); _focusByPomodoro = false; };
+            pills.Children.Add(Pill(L.T(label), () => { FocusMode.Start(TimeSpan.FromMinutes(min)); _focusByPomodoro = false; InvalidateWidgets("focus"); }, null, 36, 28));
+        moon.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (_widgetsEditing) return; if (FocusMode.IsOn) FocusMode.End(); else FocusMode.Start(TimeSpan.FromHours(1)); _focusByPomodoro = false; InvalidateWidgets("focus"); };
         body.Children.Add(moon); body.Children.Add(info); body.Children.Add(pills);
+        DateTime? _focusWasOn = null;
+        bool? _focusState = null;
         return () =>
         {
             bool on = FocusMode.IsOn;
+            var untilVal = FocusMode.Until;
+            if (_focusState == on && _focusWasOn == untilVal) return;
+            _focusState = on; _focusWasOn = untilVal;
             wash.Background = on ? new LinearGradientBrush(Color.FromArgb(0x90, 0x5E, 0x5C, 0xE6), Color.FromArgb(0x50, 0xBF, 0x5A, 0xF2), 90) : null;
             moon.Background = on ? Solid(0xFF, 0xFF, 0xFF) : Solid(0xFF, 0xFF, 0xFF, 0x22);
             moonIcon.Foreground = on ? Solid(0x5E, 0x5C, 0xE6) : Brushes.White;
             state.Text = on ? L.T("Не беспокоить") : L.T("Фокус выключен");
-            until.Text = on ? L.F("до {0:HH:mm}", FocusMode.Until) : L.T("уведомления видны");
+            until.Text = on ? L.F("до {0:HH:mm}", untilVal) : L.T("уведомления видны");
             pills.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         };
     }
@@ -1541,7 +1666,10 @@ public partial class MainWindow
         var value = W("", 34, FontWeights.Light, null, big: true); value.VerticalAlignment = VerticalAlignment.Bottom; value.Margin = new Thickness(0, 0, 0, 14);
         var sub = W("", 11.5, FontWeights.SemiBold, Dim); sub.VerticalAlignment = VerticalAlignment.Bottom;
         body.Children.Add(cap); body.Children.Add(value); body.Children.Add(sub);
-        double shown = 0;
+        double shown = 0, lastLevel = -1;
+        string lastV = "", lastS = "";
+        void ApplyFill() => fill.Height = Math.Max(0, (wash.ActualHeight > 0 ? wash.ActualHeight : SmallSide) * shown);
+        wash.SizeChanged += (_, _) => ApplyFill();
         return () =>
         {
             double level = 0; string v = "—", s = "";
@@ -1566,8 +1694,12 @@ public partial class MainWindow
                     if (b >= 0) { level = b / 100.0; v = b + "%"; s = System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online ? L.T("заряжается") : L.T("от батареи"); }
                     break;
             }
-            shown += (Math.Clamp(level, 0, 1) - shown) * 0.5;
-            fill.Height = Math.Max(0, (wash.ActualHeight > 0 ? wash.ActualHeight : SmallSide) * shown);
+            double clamped = Math.Clamp(level, 0, 1);
+            if (Math.Abs(clamped - lastLevel) < 0.002 && v == lastV && s == lastS) return;
+            lastLevel = clamped; lastV = v; lastS = s;
+            shown += (clamped - shown) * 0.5;
+            if (Math.Abs(clamped - shown) < 0.01) shown = clamped;
+            ApplyFill();
             value.Text = v; sub.Text = s;
         };
     }

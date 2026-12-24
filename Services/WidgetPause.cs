@@ -38,18 +38,90 @@ public static class WidgetPause
         return true;
     }
 
+    /// <summary>
+    /// Is the window class a Windows shell/host window that must not count as covering desktop widgets
+    /// (especially Win10/11 UWP hosts and desktop chrome)?
+    /// </summary>
+    internal static bool IsNonOccludingClass(string cls) => cls is
+        "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+        or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow"
+        or "Windows.UI.Input.InputSite.WindowClass" or "IME" or "MSCTFIME UI";
+
+    /// <summary>True when a window lets clicks pass through or is an effectively invisible layered window.</summary>
+    internal static bool IsTransparentWindow(int exStyle, bool hasAlpha, byte alpha) =>
+        (exStyle & 0x20) != 0 || (hasAlpha && alpha < 20);
+
     // ------------------------------------------------------------------ the windows on screen
 
     private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out PxRect value, int size);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out PxRect r);
+
+    private const uint GW_HWNDPREV = 3;
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_LAYERED = 0x80000;
+    private const uint LWA_ALPHA = 0x2;
+
+    /// <summary>
+    /// Checks whether <paramref name="widget"/> is completely covered by windows strictly above
+    /// <paramref name="widgetHwnd"/> in Z-order (ignoring shell chrome, cloaked, transparent and same-process windows).
+    /// </summary>
+    public static bool CoveredAbove(IntPtr widgetHwnd, PxRect widget, out string? blocker)
+    {
+        blocker = null;
+        if (widgetHwnd == IntPtr.Zero || widget.Width <= 0 || widget.Height <= 0) return false;
+        uint ours = (uint)Environment.ProcessId;
+        var cls = new StringBuilder(64);
+        var above = new List<PxRect>();
+        string? firstBlocker = null;
+
+        for (var h = GetWindow(widgetHwnd, GW_HWNDPREV); h != IntPtr.Zero; h = GetWindow(h, GW_HWNDPREV))
+        {
+            if (!IsWindowVisible(h) || IsIconic(h)) continue;
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid == ours) continue;
+            if (DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0) continue;   // DWMWA_CLOAKED
+            cls.Clear(); GetClassName(h, cls, cls.Capacity);
+            var className = cls.ToString();
+            if (IsNonOccludingClass(className)) continue;
+
+            int ex = GetWindowLong(h, GWL_EXSTYLE);
+            bool hasAlpha = false;
+            byte alpha = 255;
+            if ((ex & WS_EX_LAYERED) != 0 && GetLayeredWindowAttributes(h, out uint colorKey, out alpha, out uint lwaFlags) && (lwaFlags & LWA_ALPHA) != 0)
+                hasAlpha = true;
+            if (IsTransparentWindow(ex, hasAlpha, alpha)) continue;
+
+            if (DwmGetWindowAttribute(h, 9, out PxRect r, Marshal.SizeOf<PxRect>()) != 0 && !GetWindowRect(h, out r)) continue;
+            if (r.Width <= 40 || r.Height <= 40) continue;
+            // Quick intersection skip before collecting
+            if (r.Right <= widget.Left || r.Left >= widget.Right || r.Bottom <= widget.Top || r.Top >= widget.Bottom) continue;
+
+            above.Add(r);
+            if (firstBlocker == null)
+            {
+                var title = new StringBuilder(64);
+                GetWindowText(h, title, title.Capacity);
+                firstBlocker = title.Length > 0 ? $"{className}:{title}" : className;
+            }
+            if (Covered(widget, above))
+            {
+                blocker = firstBlocker;
+                return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>The visible windows of other programs, as drawn (not minimised, not hidden on another desktop).</summary>
     public static List<PxRect> OtherWindows()
@@ -64,8 +136,13 @@ public static class WidgetPause
             if (pid == ours) return true;
             if (DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;   // DWMWA_CLOAKED
             cls.Clear(); GetClassName(h, cls, cls.Capacity);
-            if (cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;
-            if ((GetWindowLong(h, -20) & 0x20) != 0) return true;   // WS_EX_TRANSPARENT: overlays the mouse goes through
+            if (IsNonOccludingClass(cls.ToString())) return true;
+            int ex = GetWindowLong(h, GWL_EXSTYLE);
+            bool hasAlpha = false;
+            byte alpha = 255;
+            if ((ex & WS_EX_LAYERED) != 0 && GetLayeredWindowAttributes(h, out uint colorKey, out alpha, out uint lwaFlags) && (lwaFlags & LWA_ALPHA) != 0)
+                hasAlpha = true;
+            if (IsTransparentWindow(ex, hasAlpha, alpha)) return true;
             if (DwmGetWindowAttribute(h, 9, out PxRect r, Marshal.SizeOf<PxRect>()) != 0 && !GetWindowRect(h, out r)) return true;   // DWMWA_EXTENDED_FRAME_BOUNDS
             if (r.Width > 40 && r.Height > 40) list.Add(r);
             return true;
