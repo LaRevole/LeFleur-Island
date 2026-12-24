@@ -1682,5 +1682,14 @@
   "От батареи": "Con batería",
   "Эффект.": "Eficiente",
   "Агресс.": "Agresivo",
-  "Вкл": "Act."
+  "Вкл": "Act.",
+  "Нет сохранённых конфигураций": "No hay configuraciones guardadas",
+  "Откреплено": "Desanclado",
+  "Закреплено в буфере": "Anclado en el portapapeles",
+  "Файлы не найдены": "Archivos no encontrados",
+  "Отправлено на полку": "Enviado al estante",
+  "Файлов: {0}": "Archivos: {0}",
+  "Отправить на полку": "Enviar al estante",
+  "История очищена": "Historial borrado",
+  "Закреплённые сохранены": "Elementos anclados conservados"
 }

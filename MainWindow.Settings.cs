@@ -682,8 +682,8 @@ public partial class MainWindow
         _settings.AggressiveMemoryTrim = AggressiveTrimSwitch.IsChecked == true;
         _settings.Save();
 
-        if (!_settings.ClipboardHistory) _clips.Clear();
-        else if (!_settings.ClipboardImages) _clips.RemoveAll(c => c.Image != null);
+        if (!_settings.ClipboardHistory) _clips.RemoveAll(c => !c.Pinned);
+        else if (!_settings.ClipboardImages) _clips.RemoveAll(c => !c.Pinned && c.Image != null);
         RenderClipboard();
 
         if (_settings.AggressiveMemoryTrim) Native.TrimWorkingSet(collectGc: true);
@@ -761,7 +761,9 @@ public partial class MainWindow
     private ComboBox? _vpnCombo;
     private TextBlock? _vpnStatusText;
     private TextBox? _configNameBox;
-    private StackPanel? _configListPanel;
+    private ComboBox? _configCombo;
+    private Button? _configApplyBtn;
+    private Button? _configDeleteBtn;
 
     private void BuildVpnSettingsUi()
     {
@@ -860,8 +862,31 @@ public partial class MainWindow
         saveRow.Children.Add(configNameHost);
         ConfigsHost.Children.Add(saveRow);
 
-        _configListPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        ConfigsHost.Children.Add(_configListPanel);
+        _configCombo = new ComboBox { Style = (Style)FindResource("SoftCombo"), MinWidth = 180 };
+        _configDeleteBtn = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE74D", Width = 34, Height = 34, FontSize = 13, Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Удалить") };
+        _configDeleteBtn.Click += (_, _) =>
+        {
+            if (_configCombo?.SelectedItem is not ComboBoxItem { Tag: string name }) return;
+            _settings.DeleteNamedConfig(name);
+            RefreshConfigsUi();
+        };
+        _configApplyBtn = new Button { Style = (Style)FindResource("ToolChip"), Content = L.T("Применить"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
+        _configApplyBtn.Click += (_, _) =>
+        {
+            if (_configCombo?.SelectedItem is not ComboBoxItem { Tag: string name }) return;
+            if (_settings.LoadNamedConfig(name))
+            {
+                ApplyImportedSettings();
+                ShowToast("\uE74E", L.T("Конфигурация применена"), name);
+            }
+        };
+        var selectRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        DockPanel.SetDock(_configDeleteBtn, Dock.Right);
+        DockPanel.SetDock(_configApplyBtn, Dock.Right);
+        selectRow.Children.Add(_configDeleteBtn);
+        selectRow.Children.Add(_configApplyBtn);
+        selectRow.Children.Add(_configCombo);
+        ConfigsHost.Children.Add(selectRow);
 
         var fileRow = new WrapPanel();
         var exportBtn = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Экспорт в файл…"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
@@ -875,38 +900,34 @@ public partial class MainWindow
         RefreshConfigsUi();
     }
 
-    private void RefreshConfigsUi()
+    private void RefreshConfigsUi(string? selectName = null)
     {
-        if (_configListPanel == null) return;
-        _configListPanel.Children.Clear();
+        if (_configCombo == null) return;
+        var prev = selectName ?? (_configCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+        _configCombo.Items.Clear();
         var names = Settings.ListSavedConfigs();
-        if (names.Count == 0) return;
-
-        foreach (var name in names)
+        bool hasAny = names.Count > 0;
+        if (!hasAny)
         {
-            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-            var del = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE74D", Width = 28, Height = 28, FontSize = 12, ToolTip = L.T("Удалить") };
-            DockPanel.SetDock(del, Dock.Right);
-            del.Click += (_, _) => { _settings.DeleteNamedConfig(name); RefreshConfigsUi(); };
-
-            var apply = new Button { Style = (Style)FindResource("ToolChip"), Content = L.T("Применить"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 4, 0) };
-            DockPanel.SetDock(apply, Dock.Right);
-            apply.Click += (_, _) =>
-            {
-                if (_settings.LoadNamedConfig(name))
-                {
-                    ApplyImportedSettings();
-                    ShowToast("\uE74E", L.T("Конфигурация применена"), name);
-                }
-            };
-
-            var label = new TextBlock { Text = name, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
-            row.Children.Add(del);
-            row.Children.Add(apply);
-            row.Children.Add(label);
-            _configListPanel.Children.Add(row);
+            _configCombo.Items.Add(new ComboBoxItem { Content = L.T("Нет сохранённых конфигураций"), IsEnabled = false });
+            _configCombo.SelectedIndex = 0;
+            _configCombo.IsEnabled = false;
         }
+        else
+        {
+            _configCombo.IsEnabled = true;
+            ComboBoxItem? toSelect = null;
+            foreach (var name in names)
+            {
+                var item = new ComboBoxItem { Content = name, Tag = name };
+                _configCombo.Items.Add(item);
+                if (toSelect == null && prev != null && string.Equals(name, prev, StringComparison.OrdinalIgnoreCase))
+                    toSelect = item;
+            }
+            _configCombo.SelectedItem = toSelect ?? _configCombo.Items[0];
+        }
+        if (_configApplyBtn != null) _configApplyBtn.IsEnabled = hasAny;
+        if (_configDeleteBtn != null) _configDeleteBtn.IsEnabled = hasAny;
     }
 
     private void SaveCurrentConfigProfile()
@@ -915,7 +936,7 @@ public partial class MainWindow
         var saved = _settings.SaveNamedConfig(_configNameBox.Text);
         if (saved == null) { ShowToast("\uE783", L.T("Введите название конфигурации"), null); return; }
         _configNameBox.Text = "";
-        RefreshConfigsUi();
+        RefreshConfigsUi(selectName: saved);
         ShowToast("\uE74E", L.T("Конфигурация сохранена"), saved);
     }
 
@@ -1023,8 +1044,8 @@ public partial class MainWindow
         ApplyCaptureExclusion();
         ApplyPomodoroSettings();
         SyncWidgetsFromSettings();
-        if (!_settings.ClipboardHistory) _clips.Clear();
-        else if (!_settings.ClipboardImages) _clips.RemoveAll(c => c.Image != null);
+        if (!_settings.ClipboardHistory) _clips.RemoveAll(c => !c.Pinned);
+        else if (!_settings.ClipboardImages) _clips.RemoveAll(c => !c.Pinned && c.Image != null);
         RenderClipboard();
         BuildHome();
         RebuildMusicChips();

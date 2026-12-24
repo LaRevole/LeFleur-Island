@@ -82,8 +82,9 @@ public partial class MainWindow
 
     private void TypingSoundVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_settingsLoading) return;
+        if (_settingsLoading || !IsLoaded) return;
         int vol = Math.Clamp((int)Math.Round(e.NewValue), 5, 100);
+        if (vol == _settings.TypingSoundVolume) return;
         _settings.TypingSoundVolume = vol;
         if (_typingSounds != null) _typingSounds.Volume = vol / 100f;
         _settings.Save();

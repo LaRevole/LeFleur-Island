@@ -1077,7 +1077,7 @@
                       <TextBlock x:Name="MixerCount" Style="{StaticResource Muted}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                   </DockPanel>
-                  <ScrollViewer x:Name="MixerScroll" MaxHeight="104" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ScrollViewer x:Name="MixerScroll" Style="{StaticResource ThinScrollViewer}" MaxHeight="104" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="MixerRows"/>
                   </ScrollViewer>
                 </StackPanel>

@@ -1682,5 +1682,14 @@
   "От батареи": "Akkubetrieb",
   "Эффект.": "Effizient",
   "Агресс.": "Aggressiv",
-  "Вкл": "An"
+  "Вкл": "An",
+  "Нет сохранённых конфигураций": "Keine gespeicherten Konfigurationen",
+  "Откреплено": "Gelöst",
+  "Закреплено в буфере": "In Zwischenablage angeheftet",
+  "Файлы не найдены": "Dateien nicht gefunden",
+  "Отправлено на полку": "Auf Ablage gesendet",
+  "Файлов: {0}": "Dateien: {0}",
+  "Отправить на полку": "Auf Ablage senden",
+  "История очищена": "Verlauf geleert",
+  "Закреплённые сохранены": "Angeheftete behalten"
 }

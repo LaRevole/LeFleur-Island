@@ -60,6 +60,15 @@ public sealed class Reminder
 }
 
 /// <summary>A recurring class/lesson entry for the built-in Schedule planner.</summary>
+public sealed class PinnedClip
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string? Text { get; set; }
+    public string[]? Files { get; set; }
+    public string? ImageFile { get; set; }
+    public DateTime At { get; set; } = DateTime.Now;
+}
+
 public sealed class ScheduleItem
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
@@ -304,6 +313,8 @@ public sealed class Settings
     public bool ClipboardHistory { get; set; } = true;
     /// <summary>Store copied images/screenshots in clipboard history (off = text &amp; files only, lower RAM).</summary>
     public bool ClipboardImages { get; set; } = true;
+    /// <summary>Pinned clipboard history entries (kept across clears, cap, and restarts; never exported).</summary>
+    public List<PinnedClip> PinnedClips { get; set; } = [];
     /// <summary>Poll Downloads folder for active transfers.</summary>
     public bool WatchDownloads { get; set; } = true;
     /// <summary>Sample Windows PDH CPU/GPU/RAM &amp; sensor counters.</summary>
@@ -868,6 +879,7 @@ public sealed class Settings
     };
 
     internal static string ConfigsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "configs");
+    internal static string PinnedClipsDir => Path.Combine(Path.GetDirectoryName(FilePath)!, "pinned-clips");
 
     internal static string SanitizeConfigName(string name)
     {

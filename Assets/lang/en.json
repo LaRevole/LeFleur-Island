@@ -1682,5 +1682,14 @@
   "От батареи": "On battery",
   "Эффект.": "Efficient",
   "Агресс.": "Aggressive",
-  "Вкл": "On"
+  "Вкл": "On",
+  "Нет сохранённых конфигураций": "No saved configurations",
+  "Откреплено": "Unpinned",
+  "Закреплено в буфере": "Pinned to clipboard",
+  "Файлы не найдены": "Files not found",
+  "Отправлено на полку": "Sent to shelf",
+  "Файлов: {0}": "Files: {0}",
+  "Отправить на полку": "Send to shelf",
+  "История очищена": "History cleared",
+  "Закреплённые сохранены": "Pinned items kept"
 }

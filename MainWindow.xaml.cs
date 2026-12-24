@@ -105,6 +105,15 @@ public partial class MainWindow : Window
             _menusOpen = Math.Max(0, _menusOpen - 1);
             if (_menusOpen == 0 && _mode == Mode.Expanded && !CursorOnIsland()) _collapseDelay.Start();   // closed away from the island: it folds as on leaving
         }));
+        Views.PopupTopmost.StateChanged += open =>
+        {
+            if (open) _menusOpen++;
+            else
+            {
+                _menusOpen = Math.Max(0, _menusOpen - 1);
+                if (_menusOpen == 0 && _mode == Mode.Expanded && !CursorOnIsland()) _collapseDelay.Start();
+            }
+        };
 
         PlaceWindow();
         _tick.Tick += (_, _) => Measure("tick", OnTick);

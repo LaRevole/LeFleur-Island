@@ -2,6 +2,23 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.5.3 — 2026-12-24
+
+### Fixes & Improvements
+- **Styled mixer scrollbar (`MainWindow.xaml`, `MainWindow.Mixer.cs`):** the **App Volume** list in the **System** tab now uses LFI's slim custom `ThinScrollViewer` scrollbar instead of the default Windows scrollbar, with breathing room beside volume percentages.
+- **Overlay language dropdown (`App.xaml`, `Views/PopupTopmost.cs`, `MainWindow.xaml.cs`):** `SoftCombo` (used by **Interface Language**, **VPN app**, hotkeys, and **Configurations**) now opens as a floating topmost-managed `Popup` overlay instead of expanding its parent block inline, styled with `ComboBg` (dark/light aware), a soft drop shadow, and the slim `ThinScrollViewer` scrollbar. Auto-collapse and periodic Z-order reassertion pause while a dropdown is open.
+- **Configurations as a dropdown list (`MainWindow.Settings.cs`):** saved configuration profiles now live inside a compact `SoftCombo` selector with **Apply** and **Delete** buttons beside it (auto-selecting newly saved profiles and showing a disabled empty state when none exist).
+- **Clipboard pin & send to shelf (`Services/Settings.cs`, `MainWindow.Tools.cs`):** clipboard history items (text, images, and files) can now be pinned (`PinnedClips`, image PNGs stored under `%APPDATA%\DynamicIsland\pinned-clips\`, never exported in configs) so they stay at the top across restarts, the 30-item cap, toggling history/images, and **Clear** (which now clears only unpinned items). File clips also get a **Send to shelf** button.
+- **Typing sound volume reset fix (`MainWindow.TypingSounds.cs`):** added `!IsLoaded` and no-op equality guards to `TypingSoundVolume_ValueChanged` so `InitializeComponent()` coercing `Minimum="5"` no longer overwrites the saved volume with `5%` on every restart.
+
+### По-русски
+
+- **Слайдер прокрутки микшера в стиле LFI (`MainWindow.xaml`, `MainWindow.Mixer.cs`):** список **«ГРОМКОСТЬ ПРОГРАММ»** во вкладке **«Система»** переведён на тонкий фирменный `ThinScrollViewer` вместо стандартной полосы прокрутки Windows, добавлен отступ справа от процентов громкости.
+- **Поверхностный выпадающий список языков (`App.xaml`, `Views/PopupTopmost.cs`, `MainWindow.xaml.cs`):** `SoftCombo` (язык интерфейса, VPN-приложение, хоткеи, конфигурации) теперь открывается поверхностным `Popup` с управлением topmost и мягкой тенью вместо расширения блока, использует адаптивный фон `ComboBg` (тёмная/светлая тема) и тонкий ползунок `ThinScrollViewer`. Автосворачивание острова и принудительный `KeepTopmost` ставится на паузу на время открытого списка.
+- **Конфигурации списком (`MainWindow.Settings.cs`):** сохранённые профили конфигураций вынесены в компактный выпадающий список `SoftCombo` с кнопками **«Применить»** и **«Удалить»** рядом (новый профиль выбирается автоматически, при пустом списке отображается аккуратная заглушка).
+- **Закрепление в буфере обмена и отправка на полку (`Services/Settings.cs`, `MainWindow.Tools.cs`):** элементы истории буфера (текст, картинки, файлы) можно закреплять — они сохраняются в `PinnedClips` (PNG-картинки в `%APPDATA%\DynamicIsland\pinned-clips\`, не попадают в экспорт конфигов), держатся вверху списка и переживают перезапуск, лимит 30 записей, отключение истории/картинок и кнопку **«Очистить»** (очищаются только незакреплённые). Для файлов добавлена кнопка **«Отправить на полку»**.
+- **Исправлен сброс громкости клавиш при перезапуске (`MainWindow.TypingSounds.cs`):** добавлены проверки `!IsLoaded` и равенства значения в `TypingSoundVolume_ValueChanged`, чтобы коэрсия `Minimum="5"` во время `InitializeComponent()` больше не перезаписывала сохранённую громкость значением `5%`.
+
 ## 2.5.2 — 2026-12-24
 
 ### Desktop Widgets System Rewrite (Fixes upstream #36)

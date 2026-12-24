@@ -196,8 +196,17 @@ public partial class MainWindow
     /// One copied thing. A picture is kept as a small preview (Image) and its PNG (Png): a screenshot held as it came
     /// from the clipboard weighs 8 MB (33 MB at 4K) of memory, thirty of them hundreds; its PNG is a fraction of that.
     /// </summary>
-    private sealed record ClipItem(string? Text, BitmapSource? Image, string[]? Files, DateTime At, byte[]? Png = null)
+    private sealed class ClipItem(string? text, BitmapSource? image, string[]? files, DateTime at, byte[]? png = null, bool pinned = false, string? pinId = null, string? pinImageFile = null)
     {
+        public string? Text { get; } = text;
+        public BitmapSource? Image { get; } = image;
+        public string[]? Files { get; } = files;
+        public DateTime At { get; set; } = at;
+        public byte[]? Png { get; } = png;
+        public bool Pinned { get; set; } = pinned;
+        public string? PinId { get; set; } = pinId;
+        public string? PinImageFile { get; set; } = pinImageFile;
+
         /// <summary>The picture at its full size again (to put it back on the clipboard).</summary>
         public BitmapSource? Full()
         {
@@ -206,6 +215,142 @@ public partial class MainWindow
             frame.Freeze();
             return frame;
         }
+    }
+
+    private bool _pinnedClipsLoaded;
+
+    private void LoadPinnedClips()
+    {
+        if (_pinnedClipsLoaded) return;
+        _pinnedClipsLoaded = true;
+        foreach (var p in _settings.PinnedClips)
+        {
+            if (p.Text != null)
+            {
+                _clips.Add(new ClipItem(p.Text, null, null, p.At, pinned: true, pinId: p.Id));
+            }
+            else if (p.Files is { Length: > 0 })
+            {
+                _clips.Add(new ClipItem(null, null, p.Files, p.At, pinned: true, pinId: p.Id));
+            }
+            else if (!string.IsNullOrWhiteSpace(p.ImageFile))
+            {
+                try
+                {
+                    var path = Path.Combine(Settings.PinnedClipsDir, Path.GetFileName(p.ImageFile));
+                    if (!File.Exists(path)) continue;
+                    var png = File.ReadAllBytes(path);
+                    var bi = new BitmapImage();
+                    bi.BeginInit();
+                    bi.StreamSource = new MemoryStream(png);
+                    bi.CacheOption = BitmapCacheOption.OnLoad;
+                    bi.DecodePixelWidth = 240;
+                    bi.EndInit();
+                    bi.Freeze();
+                    _clips.Add(new ClipItem(null, bi, null, p.At, png, pinned: true, pinId: p.Id, pinImageFile: Path.GetFileName(p.ImageFile)));
+                }
+                catch (Exception ex) { Log.Write("clipboard pin load: " + ex.Message); }
+            }
+        }
+        SortClipsPinnedFirst();
+    }
+
+    private void SortClipsPinnedFirst()
+    {
+        var pinned = _clips.Where(c => c.Pinned).ToList();
+        var unpinned = _clips.Where(c => !c.Pinned).ToList();
+        _clips.Clear();
+        _clips.AddRange(pinned);
+        _clips.AddRange(unpinned);
+    }
+
+    private void TrimUnpinnedClips()
+    {
+        const int maxUnpinned = 30;
+        int unpinnedCount = 0;
+        for (int i = 0; i < _clips.Count; i++)
+        {
+            if (_clips[i].Pinned) continue;
+            unpinnedCount++;
+            if (unpinnedCount > maxUnpinned)
+            {
+                _clips.RemoveAt(i);
+                i--;
+            }
+        }
+    }
+
+    private void TogglePinClip(ClipItem item)
+    {
+        LoadPinnedClips();
+        if (item.Pinned)
+        {
+            item.Pinned = false;
+            var id = item.PinId;
+            var imgFile = item.PinImageFile;
+            item.PinId = null;
+            item.PinImageFile = null;
+            if (id != null) _settings.PinnedClips.RemoveAll(p => p.Id == id);
+            if (!string.IsNullOrWhiteSpace(imgFile))
+            {
+                try
+                {
+                    var path = Path.Combine(Settings.PinnedClipsDir, Path.GetFileName(imgFile));
+                    if (File.Exists(path)) File.Delete(path);
+                }
+                catch { }
+            }
+            _settings.Save();
+            ShowToast("\uE77A", L.T("Откреплено"), null);
+        }
+        else
+        {
+            var id = Guid.NewGuid().ToString("N");
+            string? imgFile = null;
+            if (item.Png != null)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Settings.PinnedClipsDir);
+                    imgFile = id + ".png";
+                    File.WriteAllBytes(Path.Combine(Settings.PinnedClipsDir, imgFile), item.Png);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("clipboard pin image save: " + ex.Message);
+                    ShowToast("\uE783", L.T("Не получилось"), ex.Message);
+                    return;
+                }
+            }
+            item.Pinned = true;
+            item.PinId = id;
+            item.PinImageFile = imgFile;
+            _settings.PinnedClips.Insert(0, new PinnedClip
+            {
+                Id = id,
+                Text = item.Text,
+                Files = item.Files?.ToArray(),
+                ImageFile = imgFile,
+                At = item.At,
+            });
+            _settings.Save();
+            ShowToast("\uE718", L.T("Закреплено в буфере"), null);
+        }
+        SortClipsPinnedFirst();
+        RenderClipboard();
+    }
+
+    private void SendClipToShelf(ClipItem item)
+    {
+        if (item.Files is not { Length: > 0 }) return;
+        var existing = item.Files.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+        if (existing.Length == 0)
+        {
+            ShowToast("\uE783", L.T("Файлы не найдены"), null);
+            return;
+        }
+        AddToShelf(existing);
+        ShowToast("\uE7B8", L.T("Отправлено на полку"), existing.Length == 1 ? Path.GetFileName(existing[0]) : L.F("Файлов: {0}", existing.Length));
     }
 
     /// <summary>A copied picture → its PNG and a preview up to 240 px wide (off the UI thread: it takes a moment).</summary>
@@ -300,15 +445,31 @@ public partial class MainWindow
             catch { await Task.Delay(60); } // clipboard busy
         }
         if (item == null) return;
+        LoadPinnedClips();
 
-        if (item.Text != null) _clips.RemoveAll(c => c.Text == item.Text); // copying again moves it up
-        _clips.Insert(0, item);
-        if (_clips.Count > 30) _clips.RemoveRange(30, _clips.Count - 30);
+        if (item.Text != null)
+        {
+            var existingPin = _clips.FirstOrDefault(c => c.Pinned && c.Text == item.Text);
+            if (existingPin != null)
+            {
+                existingPin.At = item.At;
+                var saved = _settings.PinnedClips.FirstOrDefault(p => p.Id == existingPin.PinId);
+                if (saved != null) { saved.At = item.At; _settings.Save(); }
+                if (_mode == Mode.Expanded && TabClip.IsChecked == true && ClipSegHistory.IsChecked == true) RenderClipboard();
+                return;
+            }
+            _clips.RemoveAll(c => !c.Pinned && c.Text == item.Text); // copying again moves it up
+        }
+        int insertAt = _clips.FindIndex(c => !c.Pinned);
+        if (insertAt < 0) _clips.Add(item);
+        else _clips.Insert(insertAt, item);
+        TrimUnpinnedClips();
         if (_mode == Mode.Expanded && TabClip.IsChecked == true && ClipSegHistory.IsChecked == true) RenderClipboard();
     }
 
     private void RenderClipboard()
     {
+        LoadPinnedClips();
         ClipList.Children.Clear();
         if (_clips.Count == 0)
         {
@@ -330,19 +491,62 @@ public partial class MainWindow
                     TextWrapping = TextWrapping.Wrap, MaxHeight = 38, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12.5,
                 };
             row.Children.Add(content);
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
             var time = new TextBlock
             {
                 Text = (c.Files != null ? L.T("файлы · ") : "") + c.At.ToString("HH:mm"),
-                Style = (Style)FindResource("Muted"), FontSize = 10.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+                Style = (Style)FindResource("Muted"), FontSize = 10.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
             };
-            Grid.SetColumn(time, 1);
-            row.Children.Add(time);
+            if (c.Pinned) time.SetResourceReference(TextBlock.ForegroundProperty, "AccentBlue");
+            right.Children.Add(time);
 
-            var tile = new Border { Style = (Style)FindResource("Tile"), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, Child = row };
+            var item = c;
+            if (c.Files is { Length: > 0 })
+            {
+                var toShelf = new Button
+                {
+                    Style = (Style)FindResource("IconButton"),
+                    Content = "\uE7B8",
+                    Width = 24,
+                    Height = 24,
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 0, 2, 0),
+                    ToolTip = L.T("Отправить на полку"),
+                };
+                toShelf.Click += (_, e) => { e.Handled = true; SendClipToShelf(item); };
+                right.Children.Add(toShelf);
+            }
+
+            var pinBtn = new Button
+            {
+                Style = (Style)FindResource("IconButton"),
+                Content = c.Pinned ? "\uE77A" : "\uE718",
+                Width = 24,
+                Height = 24,
+                FontSize = 11.5,
+                ToolTip = c.Pinned ? L.T("Открепить") : L.T("Закрепить"),
+            };
+            if (c.Pinned) pinBtn.SetResourceReference(Button.ForegroundProperty, "AccentBlue");
+            pinBtn.Click += (_, e) => { e.Handled = true; TogglePinClip(item); };
+            right.Children.Add(pinBtn);
+
+            Grid.SetColumn(right, 1);
+            row.Children.Add(right);
+
+            var tile = new Border { Style = (Style)FindResource("Tile"), Padding = new Thickness(12, 9, 8, 9), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, Child = row };
+            if (c.Pinned)
+            {
+                tile.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0x0A, 0x84, 0xFF));
+                tile.BorderThickness = new Thickness(1);
+            }
             tile.MouseEnter += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "TileBgHover");
             tile.MouseLeave += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "TileBg");
-            var item = c;
-            tile.MouseLeftButtonUp += async (_, _) => await PasteClipAsync(item);
+            tile.MouseLeftButtonUp += async (_, e) =>
+            {
+                if (e.OriginalSource is DependencyObject d && IsButton(d)) return;
+                await PasteClipAsync(item);
+            };
             ClipList.Children.Add(tile);
         }
         Remeasure();
@@ -377,7 +581,12 @@ public partial class MainWindow
     {
         if (ClipSegShelf.IsChecked == true) { _settings.Shelf.Clear(); _settings.Save(); }
         else if (ClipSegText.IsChecked == true) { TextToolsBox.Clear(); QrFrame.Visibility = Visibility.Collapsed; }
-        else _clips.Clear();
+        else
+        {
+            int pinnedKept = _clips.RemoveAll(c => !c.Pinned);
+            if (_clips.Count > 0 && pinnedKept > 0)
+                ShowToast("\uE718", L.T("История очищена"), L.T("Закреплённые сохранены"));
+        }
         RenderClipSection();
     }
 

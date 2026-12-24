@@ -1682,5 +1682,14 @@
   "От батареи": "Na bateria",
   "Эффект.": "Eficiente",
   "Агресс.": "Agressivo",
-  "Вкл": "Lig."
+  "Вкл": "Lig.",
+  "Нет сохранённых конфигураций": "Nenhuma configuração salva",
+  "Откреплено": "Desafixado",
+  "Закреплено в буфере": "Fixado na área de transferência",
+  "Файлы не найдены": "Arquivos não encontrados",
+  "Отправлено на полку": "Enviado para a prateleira",
+  "Файлов: {0}": "Arquivos: {0}",
+  "Отправить на полку": "Enviar para a prateleira",
+  "История очищена": "Histórico limpo",
+  "Закреплённые сохранены": "Itens fixados mantidos"
 }

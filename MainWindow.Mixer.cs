@@ -65,7 +65,7 @@ public partial class MainWindow
                     if (_demoMedia == null) _audio.ToggleAppSoundMute(name);
                     RefreshMixer();
                 };
-                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+                var row = new DockPanel { Margin = new Thickness(0, 0, 6, 2) };
                 DockPanel.SetDock(mute, Dock.Left); DockPanel.SetDock(label, Dock.Left); DockPanel.SetDock(value, Dock.Right);
                 row.Children.Add(mute); row.Children.Add(label); row.Children.Add(value); row.Children.Add(slider);
                 MixerRows.Children.Add(row);

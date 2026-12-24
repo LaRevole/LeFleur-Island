@@ -25,6 +25,7 @@ public static class Theme
         if (dark)
         {
             r["IslandBg"] = Solid(Color.FromArgb(a, island.R, island.G, island.B));
+            r["ComboBg"] = Solid(Color.FromArgb(0xF2, island.R, island.G, island.B));
             r["GlassRim"] = Gradient(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x06, 0xFF, 0xFF, 0xFF), 0.0, 0.7);
             r["GlassShine"] = Solid(Colors.Transparent);
             r["TileBg"] = Gradient(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF));
@@ -42,6 +43,7 @@ public static class Theme
         {
             var bg = island == Colors.Black ? Color.FromRgb(0xF6, 0xF6, 0xF9) : Mix(island, Colors.White, 0.86);
             r["IslandBg"] = Solid(Color.FromArgb(a, bg.R, bg.G, bg.B));
+            r["ComboBg"] = Solid(Color.FromArgb(0xF5, bg.R, bg.G, bg.B));
             r["GlassRim"] = Solid(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
             r["GlassShine"] = Solid(Colors.Transparent);
             r["TileBg"] = Gradient(Color.FromArgb(0xE8, 0xFF, 0xFF, 0xFF), Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF));
