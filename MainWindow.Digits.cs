@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -176,10 +176,17 @@ public partial class MainWindow
     /// </summary>
     private void SetRing(Path ring, Spring at, double size, double thickness, double fraction, bool glide)
     {
-        if (fraction <= 0) { ring.Data = null; at.Snap(0); return; }
+        if (fraction <= 0)
+        {
+            if (ring.Data != null) ring.Data = null;
+            if (at.Target != 0 || at.Value != 0) at.Snap(0);
+            return;
+        }
         double px = Math.Abs(fraction - at.Target) * Math.PI * (size - thickness);
         if (!glide || ring.Data == null || px < MotionSpec.ProgressVisible || fraction < at.Value - 0.3 || Services.Motion.Reduced || Lite)
         {
+            if (ring.Data != null && Math.Abs(fraction - at.Value) < 0.002 && Math.Abs(fraction - at.Target) < 0.002)
+                return;
             at.Snap(fraction);
             ring.Data = RingGeometry(size, thickness, fraction);
             return;

@@ -457,15 +457,27 @@ public partial class MainWindow
         UpdateLive();
     }
 
-    private (string Text, double Progress)? SchedulePillEntry()
+    private (string Text, double Progress, string Tooltip)? SchedulePillEntry()
     {
         if (!_settings.ScheduleEnabled || !_settings.ShowScheduleInPill || _settings.ScheduleItems.Count == 0)
             return null;
         var status = ScheduleService.GetStatus(_settings.ScheduleItems, DateTime.Now);
-        if (status.Current != null)
-            return (ScheduleService.FormatPillText(status), status.Progress);
-        if (status.Next != null && status.StartsIn <= TimeSpan.FromMinutes(30))
-            return (ScheduleService.FormatPillText(status), -1);
+        if (status.Current is { } cur)
+        {
+            var left = ScheduleService.FormatCountdown(status.Remaining);
+            var text = ScheduleService.FormatPillText(status, maxTitleLength: 18);
+            var tip = L.F("{0} · {1}–{2}\nОсталось {3}", cur.Title, cur.StartTime, cur.EndTime, left);
+            return (text, Math.Round(Math.Clamp(status.Progress, 0.01, 1.0), 2), tip);
+        }
+        if (status.Next is { } nxt && status.StartsIn <= TimeSpan.FromMinutes(30))
+        {
+            var wait = ScheduleService.FormatCountdown(status.StartsIn);
+            var shortTitle = nxt.Title.Trim();
+            if (shortTitle.Length > 14) shortTitle = shortTitle[..13].TrimEnd() + "…";
+            var text = L.F("{0} · через {1}", shortTitle, wait);
+            var tip = L.F("Далее: {0} · {1}–{2}\nНачнётся через {3}", nxt.Title, nxt.StartTime, nxt.EndTime, wait);
+            return (text, -1, tip);
+        }
         return null;
     }
 }

@@ -136,8 +136,6 @@ public partial class MainWindow
                 var mins = (int)Math.Ceiling((ev.Start - DateTime.Now).TotalMinutes);
                 lives.Add(("event", "\uE787", mins <= 0 ? L.F("Сейчас: {0}", Shorten(ev.Title, 26)) : L.F("{0} · через {1} мин", Shorten(ev.Title, 22), mins), -1, ringBrush));
             }
-            if (SchedulePillEntry() is { } sched)
-                lives.Add(("schedule", "\uE787", sched.Text, sched.Progress, ScheduleRingBrush));
             if (MusicOn)
             {
                 string? karaoke = _settings.Karaoke && !NoKaraokeHere && _currentLyrics?.Synced == true && LyricCur.Text is { Length: > 0 } line && line != "♪" ? line : null;   // the whole line: the island grows to fit it
@@ -152,6 +150,32 @@ public partial class MainWindow
         if (pick.Id == null) { pick = lives.FirstOrDefault(); if (_liveChoice != null && lives.All(l => l.Id != _liveChoice)) _liveChoice = null; }
         _liveIds = lives.Select(l => l.Id).ToList();
         if (pick.Id != null) { icon = pick.Icon; text = pick.Text; ring = pick.Ring; ringBrush = pick.Brush; }
+
+        // Schedule sits peacefully alongside the clock and weather/temperature without replacing them or hiding them.
+        var scheduleEntry = (!_recording.IsRecording && !_voiceRec.IsRecording && pick.Id == null && !(_atelier && _atelierPart == "clock"))
+            ? SchedulePillEntry()
+            : null;
+        if (scheduleEntry is { } sp)
+        {
+            icon = "\uE787";
+            ring = sp.Progress;
+            ringBrush = ScheduleRingBrush;
+            if (!Vertical)
+            {
+                if (SchedulePill.Visibility != Visibility.Visible) SchedulePill.Visibility = Visibility.Visible;
+                if (SchedulePillText.Text != sp.Text) SchedulePillText.Text = sp.Text;
+                if (SchedulePill.ToolTip as string != sp.Tooltip) SchedulePill.ToolTip = sp.Tooltip;
+            }
+            else if (SchedulePill.Visibility != Visibility.Collapsed)
+            {
+                SchedulePill.Visibility = Visibility.Collapsed;
+            }
+        }
+        else if (SchedulePill.Visibility != Visibility.Collapsed)
+        {
+            SchedulePill.Visibility = Visibility.Collapsed;
+        }
+
         // a second activity stands apart from the pill in a bubble of its own
         var other = lives.Count >= 2 ? lives.First(l => l.Id != pick.Id) : default;
         UpdateSplit(other.Id, other.Icon, other.Ring, other.Brush);
@@ -159,11 +183,13 @@ public partial class MainWindow
         UpdateDiscordPill();
         UpdateCameraSideDot();
 
-        LiveSlot.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
+        bool showLiveSlot = icon != null;
+        if (LiveSlot.Visibility != (showLiveSlot ? Visibility.Visible : Visibility.Collapsed))
+            LiveSlot.Visibility = showLiveSlot ? Visibility.Visible : Visibility.Collapsed;
         if (icon != null)
         {
-            LiveIcon.Text = icon;
-            LiveRing.Stroke = ringBrush;
+            if (LiveIcon.Text != icon) LiveIcon.Text = icon;
+            if (!ReferenceEquals(LiveRing.Stroke, ringBrush)) LiveRing.Stroke = ringBrush;
             // a job's percentage glides; a spinner (a download) or a call's light just steps
             SetRing(LiveRing, _liveRingAt, 22, 2.5, ring, glide: pick.Id is "timer" or "progress" or "sleep" && pick.Id == _liveTextOf);
         }

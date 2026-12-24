@@ -149,6 +149,12 @@
               <TextBlock x:Name="LiveIcon" FontFamily="{StaticResource IconFont}" FontSize="11"
                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
+            <Border x:Name="SchedulePill" Margin="6,0,0,0" Padding="7,1.5" CornerRadius="9"
+                    VerticalAlignment="Center" Visibility="Collapsed"
+                    Background="{DynamicResource ChipBg}" BorderBrush="{DynamicResource TileStroke}" BorderThickness="0.6">
+              <TextBlock x:Name="SchedulePillText" FontSize="11.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Fg}" VerticalAlignment="Center" MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+            </Border>
             <StackPanel x:Name="Eyes" Orientation="Horizontal" RenderTransformOrigin="0.5,0.5">
               <StackPanel.RenderTransform>
                 <TransformGroup>
