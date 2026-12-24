@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicIsland.Services;
@@ -5,8 +6,23 @@ using Xunit;
 
 namespace DynamicIsland.Tests;
 
-public sealed class V253Tests
+[Collection("settings file")]
+public sealed class V253Tests : IDisposable
 {
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "lfi-v253-" + Guid.NewGuid().ToString("N"));
+    private readonly string _wasFile = Settings.FilePath;
+
+    public V253Tests()
+    {
+        Directory.CreateDirectory(_dir);
+        Settings.FilePath = Path.Combine(_dir, "settings.json");
+    }
+
+    public void Dispose()
+    {
+        Settings.FilePath = _wasFile;
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
     [Fact]
     public void PinnedClips_RoundTripAndStayOutOfConfigExport()
     {

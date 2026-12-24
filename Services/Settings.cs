@@ -656,6 +656,16 @@ public sealed class Settings
         }
 
         if (existed) s.Onboarded = true;   // people who already use it never get the welcome steps
+        // Automatically back up settings.json once whenever the app version changes
+        if (existed && !Untouchable)
+        {
+            var runningVer = Updater.Current.ToString(3);
+            if (!string.Equals(s.SeenVersion, runningVer, StringComparison.Ordinal))
+            {
+                try { File.Copy(FilePath, FilePath + ".bak", overwrite: true); }
+                catch (Exception ex) { Log.Write("settings: backup before update skipped (" + ex.GetType().Name + ")"); }
+            }
+        }
         if (s.Version < 3)
         {
             // v3: glass was unreadable and the waves too much → solid & calm
