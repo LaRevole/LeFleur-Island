@@ -149,6 +149,8 @@ public sealed class Settings
     public bool ScheduleEnabled { get; set; } = true;
     /// <summary>Show the active or upcoming class/lesson inside the folded pill.</summary>
     public bool ShowScheduleInPill { get; set; } = true;
+    /// <summary>Show a compact countdown badge for the schedule while karaoke/music is active.</summary>
+    public bool ShowScheduleWithKaraoke { get; set; }
     /// <summary>User-entered class/lesson schedule items.</summary>
     public List<ScheduleItem> ScheduleItems { get; set; } = [];
     /// <summary>Show a clickable public-IP country flag badge in the Control Center header.</summary>

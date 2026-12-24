@@ -85,6 +85,25 @@ public sealed class ScheduleAndIpTests
         Assert.Equal("1 ч 15 мин", ScheduleService.FormatCountdown(TimeSpan.FromMinutes(75)));
     }
 
+    [Fact]
+    public void FormatCompactKaraokeText_FormatsShortCurrentAndNextCountdown()
+    {
+        Assert.Equal("<1м", ScheduleService.FormatShortCountdown(TimeSpan.FromSeconds(20)));
+        Assert.Equal("42м", ScheduleService.FormatShortCountdown(TimeSpan.FromMinutes(42)));
+        Assert.Equal("1ч", ScheduleService.FormatShortCountdown(TimeSpan.FromMinutes(60)));
+        Assert.Equal("1ч 15м", ScheduleService.FormatShortCountdown(TimeSpan.FromMinutes(75)));
+
+        var curItem = new ScheduleItem { Id = "1", Title = "1 лента", StartTime = "08:30", EndTime = "10:00" };
+        var active = new ScheduleStatus(curItem, TimeSpan.FromMinutes(27), 0.7, null, TimeSpan.Zero);
+        Assert.Equal("27м", ScheduleService.FormatCompactKaraokeText(active));
+
+        var upcoming = new ScheduleStatus(null, TimeSpan.Zero, 0, curItem, TimeSpan.FromMinutes(12));
+        Assert.Equal("→ 12м", ScheduleService.FormatCompactKaraokeText(upcoming));
+
+        var empty = new ScheduleStatus(null, TimeSpan.Zero, 0, null, TimeSpan.Zero);
+        Assert.Equal("", ScheduleService.FormatCompactKaraokeText(empty));
+    }
+
     [Theory]
     [InlineData("RU", "🇷🇺")]
     [InlineData("us", "🇺🇸")]
@@ -137,11 +156,13 @@ public sealed class ScheduleAndIpTests
         var s = new Settings();
         Assert.True(s.ScheduleEnabled);
         Assert.True(s.ShowScheduleInPill);
+        Assert.False(s.ShowScheduleWithKaraoke);
         Assert.True(s.ShowCountryIndicator);
         Assert.Empty(s.ScheduleItems);
 
         s.ScheduleEnabled = false;
         s.ShowScheduleInPill = false;
+        s.ShowScheduleWithKaraoke = true;
         s.ShowCountryIndicator = false;
         s.ScheduleItems =
         [
@@ -151,6 +172,7 @@ public sealed class ScheduleAndIpTests
         var loaded = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(s))!;
         Assert.False(loaded.ScheduleEnabled);
         Assert.False(loaded.ShowScheduleInPill);
+        Assert.True(loaded.ShowScheduleWithKaraoke);
         Assert.False(loaded.ShowCountryIndicator);
         Assert.Single(loaded.ScheduleItems);
         Assert.Equal("Алгебра", loaded.ScheduleItems[0].Title);

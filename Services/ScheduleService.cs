@@ -203,6 +203,25 @@ public static class ScheduleService
         return mins == 0 ? L.F("{0} ч", hours) : L.F("{0} ч {1} мин", hours, mins);
     }
 
+    public static string FormatShortCountdown(TimeSpan span)
+    {
+        if (span < TimeSpan.FromMinutes(1)) return L.T("<1м");
+        int totalMinutes = (int)Math.Ceiling(span.TotalMinutes);
+        if (totalMinutes < 60) return L.F("{0}м", totalMinutes);
+        int hours = totalMinutes / 60;
+        int mins = totalMinutes % 60;
+        return mins == 0 ? L.F("{0}ч", hours) : L.F("{0}ч {1}м", hours, mins);
+    }
+
+    public static string FormatCompactKaraokeText(ScheduleStatus status)
+    {
+        if (status.Current != null)
+            return FormatShortCountdown(status.Remaining);
+        if (status.Next != null)
+            return $"→ {FormatShortCountdown(status.StartsIn)}";
+        return "";
+    }
+
     public static string FormatPillText(ScheduleStatus status, int maxTitleLength = 22)
     {
         if (status.Current is { } cur)

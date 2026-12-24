@@ -152,8 +152,12 @@
             <Border x:Name="SchedulePill" Margin="6,0,0,0" Padding="7,1.5" CornerRadius="9"
                     VerticalAlignment="Center" Visibility="Collapsed"
                     Background="{DynamicResource ChipBg}" BorderBrush="{DynamicResource TileStroke}" BorderThickness="0.6">
-              <TextBlock x:Name="SchedulePillText" FontSize="11.5" FontWeight="SemiBold"
-                         Foreground="{DynamicResource Fg}" VerticalAlignment="Center" MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="SchedulePillIcon" Text="&#xE787;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                           Foreground="#5E9CFF" Margin="0,0,4,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock x:Name="SchedulePillText" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Fg}" VerticalAlignment="Center" MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
             </Border>
             <StackPanel x:Name="Eyes" Orientation="Horizontal" RenderTransformOrigin="0.5,0.5">
               <StackPanel.RenderTransform>
@@ -1559,6 +1563,8 @@
                               Content="Расписание пар / уроков (вкладка «Календарь»)"/>
                     <CheckBox x:Name="ShowScheduleInPillSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="22,0,0,6"
                               Content="Показывать текущую/ближайшую пару в пилюле"/>
+                    <CheckBox x:Name="ShowScheduleWithKaraokeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Margin="44,0,0,6"
+                              Content="Кратко показывать отсчёт при караоке / музыке"/>
                     <CheckBox x:Name="ShowCountryIndicatorSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
                               Content="Флаг страны (IP / VPN) рядом с часами в открытом острове"/>
                     <StackPanel x:Name="VolumeModeHost" Margin="0,6,0,0"/>

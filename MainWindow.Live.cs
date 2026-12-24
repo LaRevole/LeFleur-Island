@@ -152,17 +152,25 @@ public partial class MainWindow
         if (pick.Id != null) { icon = pick.Icon; text = pick.Text; ring = pick.Ring; ringBrush = pick.Brush; }
 
         // Schedule sits peacefully alongside the clock and weather/temperature without replacing them or hiding them.
-        var scheduleEntry = (!_recording.IsRecording && !_voiceRec.IsRecording && pick.Id == null && !(_atelier && _atelierPart == "clock"))
-            ? SchedulePillEntry()
+        // When ShowScheduleWithKaraoke is enabled, a compact countdown chip stays visible during music/karaoke too.
+        bool canShowSchedule = !_recording.IsRecording && !_voiceRec.IsRecording && !(_atelier && _atelierPart == "clock");
+        bool scheduleCompact = pick.Id == "music" && _settings.ShowScheduleWithKaraoke;
+        var scheduleEntry = canShowSchedule && (pick.Id == null || scheduleCompact)
+            ? SchedulePillEntry(compact: scheduleCompact)
             : null;
         if (scheduleEntry is { } sp)
         {
-            icon = "\uE787";
-            ring = sp.Progress;
-            ringBrush = ScheduleRingBrush;
+            if (!scheduleCompact)
+            {
+                icon = "\uE787";
+                ring = sp.Progress;
+                ringBrush = ScheduleRingBrush;
+            }
             if (!Vertical)
             {
                 if (SchedulePill.Visibility != Visibility.Visible) SchedulePill.Visibility = Visibility.Visible;
+                var iconVis = scheduleCompact ? Visibility.Visible : Visibility.Collapsed;
+                if (SchedulePillIcon.Visibility != iconVis) SchedulePillIcon.Visibility = iconVis;
                 if (SchedulePillText.Text != sp.Text) SchedulePillText.Text = sp.Text;
                 if (SchedulePill.ToolTip as string != sp.Tooltip) SchedulePill.ToolTip = sp.Tooltip;
             }

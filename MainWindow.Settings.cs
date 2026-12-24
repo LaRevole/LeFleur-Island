@@ -271,6 +271,8 @@ public partial class MainWindow
         ScheduleEnabledSwitch.IsChecked = _settings.ScheduleEnabled;
         ShowScheduleInPillSwitch.IsChecked = _settings.ShowScheduleInPill;
         ShowScheduleInPillSwitch.IsEnabled = _settings.ScheduleEnabled;
+        ShowScheduleWithKaraokeSwitch.IsChecked = _settings.ShowScheduleWithKaraoke;
+        ShowScheduleWithKaraokeSwitch.IsEnabled = _settings.ScheduleEnabled && _settings.ShowScheduleInPill;
         ShowCountryIndicatorSwitch.IsChecked = _settings.ShowCountryIndicator;
         NotifySwitch.IsChecked = _settings.MirrorNotifications;
         RefreshNotifyHint();
@@ -432,7 +434,9 @@ public partial class MainWindow
         _settings.ShowDataWithKaraoke = ShowDataWithKaraokeSwitch.IsChecked == true;
         _settings.ScheduleEnabled = ScheduleEnabledSwitch.IsChecked == true;
         _settings.ShowScheduleInPill = ShowScheduleInPillSwitch.IsChecked == true;
+        _settings.ShowScheduleWithKaraoke = ShowScheduleWithKaraokeSwitch.IsChecked == true;
         ShowScheduleInPillSwitch.IsEnabled = _settings.ScheduleEnabled;
+        ShowScheduleWithKaraokeSwitch.IsEnabled = _settings.ScheduleEnabled && _settings.ShowScheduleInPill;
         _settings.ShowCountryIndicator = ShowCountryIndicatorSwitch.IsChecked == true;
         RefreshScheduleUi();
         RefreshCountryIndicator();
