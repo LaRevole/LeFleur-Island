@@ -28,7 +28,6 @@ public partial class MainWindow
     // ---------------------------------------------------------------- the page that is left
 
     private FrameworkElement? _shownPage;
-    private int _leaveGen;
 
     /// <summary>
     /// Tabs: every page but the new one goes; the one that was on screen slips a little the other way and fades in
@@ -38,6 +37,7 @@ public partial class MainWindow
     {
         var was = _shownPage ?? AllPages.FirstOrDefault(p => p != next && p.Visibility == Visibility.Visible);
         _shownPage = next;
+        ResetPage(next);   // cancel any in-flight fade-out animation if user scrolled rapidly back to this page
         foreach (var page in AllPages)
         {
             if (page == next) continue;
@@ -49,7 +49,6 @@ public partial class MainWindow
 
     private void LeavePage(FrameworkElement page, double slide)
     {
-        int gen = ++_leaveGen;
         page.IsHitTestVisible = false;
         page.Effect = null;
         page.RenderTransformOrigin = new Point(0.5, 0);
@@ -67,7 +66,7 @@ public partial class MainWindow
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = CssEase };
         fade.Completed += (_, _) =>
         {
-            if (gen != _leaveGen || ReferenceEquals(page, _shownPage)) return;   // switched again meanwhile
+            if (ReferenceEquals(page, _shownPage)) return;   // user returned to this page meanwhile
             page.Visibility = Visibility.Collapsed;
             ResetPage(page);
         };

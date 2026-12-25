@@ -16,6 +16,27 @@ public partial class MainWindow
     private CancellationTokenSource? _recognizeCts;
     private bool _recognizing;
     private RecognizedTrack? _lastRecognized;
+    private System.Windows.Threading.DispatcherTimer? _recognizeHideTimer;
+
+    private void ScheduleRecognizeHide(double seconds)
+    {
+        _recognizeHideTimer?.Stop();
+        if (seconds <= 0) return;
+        _recognizeHideTimer ??= new System.Windows.Threading.DispatcherTimer();
+        _recognizeHideTimer.Interval = TimeSpan.FromSeconds(seconds);
+        _recognizeHideTimer.Tick -= RecognizeHideTimer_Tick;
+        _recognizeHideTimer.Tick += RecognizeHideTimer_Tick;
+        _recognizeHideTimer.Start();
+    }
+
+    private void RecognizeHideTimer_Tick(object? sender, EventArgs e)
+    {
+        _recognizeHideTimer?.Stop();
+        if (_recognizing || RecognizePanel == null) return;
+        RecognizePanel.Visibility = Visibility.Collapsed;
+        RecognizePanel.Children.Clear();
+        Remeasure();
+    }
 
     private void SyncRecognizeSourceButton()
     {
@@ -44,6 +65,7 @@ public partial class MainWindow
             return;
         }
 
+        _recognizeHideTimer?.Stop();
         _recognizing = true;
         _recognizeCts = new CancellationTokenSource();
         var ct = _recognizeCts.Token;
@@ -57,7 +79,7 @@ public partial class MainWindow
             var wav = await TrackRecognizerService.RecordAudioWavAsync(_settings.TrackRecognizerSource, TrackRecognizerService.DefaultListenSeconds, ct);
             if (ct.IsCancellationRequested)
             {
-                ShowRecognizeStatus(L.T("Отменено"));
+                ShowRecognizeStatus(L.T("Отменено"), autoHideSeconds: 3);
                 return;
             }
             ShowRecognizeStatus(L.T("Распознаю трек…"));
@@ -66,19 +88,20 @@ public partial class MainWindow
             {
                 _lastRecognized = res.Track;
                 TrackRecognizerService.AddToHistory(res.Track);
+                try { Clipboard.SetText(res.Track.DisplayName); } catch { }
                 ShowRecognizedTrack(res.Track);
-                ShowToast("\uE8D6", res.Track.Title, res.Track.Artist);
+                ShowToast("\uE8D6", res.Track.Title, $"{res.Track.Artist} · {L.T("Скопировано")}");
             }
             else
             {
-                ShowRecognizeStatus(res.Error);
+                ShowRecognizeStatus(res.Error, autoHideSeconds: 4);
                 ShowToast("\uE783", L.T("Не распознано"), res.Error);
             }
         }
         catch (Exception ex)
         {
             Log.Write("track recognizer: " + ex.Message);
-            ShowRecognizeStatus(ex.Message);
+            ShowRecognizeStatus(ex.Message, autoHideSeconds: 4);
         }
         finally
         {
@@ -90,7 +113,7 @@ public partial class MainWindow
         }
     }
 
-    private void ShowRecognizeStatus(string message)
+    private void ShowRecognizeStatus(string message, double autoHideSeconds = 0)
     {
         RecognizePanel.Children.Clear();
         RecognizePanel.Visibility = Visibility.Visible;
@@ -108,6 +131,7 @@ public partial class MainWindow
             },
         };
         RecognizePanel.Children.Add(card);
+        ScheduleRecognizeHide(autoHideSeconds);
         Remeasure();
     }
 
@@ -119,7 +143,7 @@ public partial class MainWindow
         var row = new DockPanel();
         var close = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE711", Width = 26, Height = 26, FontSize = 11, ToolTip = L.T("Закрыть") };
         DockPanel.SetDock(close, Dock.Right);
-        close.Click += (_, _) => { RecognizePanel.Visibility = Visibility.Collapsed; Remeasure(); };
+        close.Click += (_, _) => { _recognizeHideTimer?.Stop(); RecognizePanel.Visibility = Visibility.Collapsed; RecognizePanel.Children.Clear(); Remeasure(); };
         row.Children.Add(close);
 
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -176,6 +200,7 @@ public partial class MainWindow
             Child = new StackPanel { Children = { row, btns } },
         };
         RecognizePanel.Children.Add(tile);
+        ScheduleRecognizeHide(12);
         Remeasure();
     }
 

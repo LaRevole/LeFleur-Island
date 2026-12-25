@@ -4671,7 +4671,7 @@ public partial class MainWindow : Window
         {
             if (d is RangeBase and not ProgressBar or ComboBox or TextBoxBase or PasswordBox or Views.EqView
                 or Microsoft.Web.WebView2.Wpf.WebView2CompositionControl or Microsoft.Web.WebView2.Wpf.WebView2) return;
-            if (d is ScrollViewer sv && (sv.ScrollableHeight > 0.5 || sv.ScrollableWidth > 0.5)) return;
+            if (d is ScrollViewer sv && (sv.ScrollableHeight > 0.5 || sv.ScrollableWidth > 0.5 || sv.ExtentHeight > sv.ViewportHeight + 0.5)) return;
         }
         e.Handled = true;
         _wheelSum += e.Delta;
