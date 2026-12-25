@@ -17,6 +17,7 @@ public partial class MainWindow
     private string _activityPeriod = "today"; // today, week, month, all
     private string? _activityExpandedApp;
     private bool _activityShowCategories;
+    private long? _editingCategoryId;
 
     private void InitActivityPulse()
     {
@@ -369,50 +370,146 @@ public partial class MainWindow
         return tile;
     }
 
+    private static readonly string[] ActivityCatColors = ["#0A84FF", "#30D158", "#BF5AF2", "#64D2FF", "#5E5CE6", "#FF9F0A", "#FF453A", "#8E8E93"];
+
     private Border BuildCategoriesEditorTile(ActivityDb db)
     {
         var tile = new Border { Style = (Style)FindResource("Tile"), Margin = new Thickness(0, 0, 0, 10) };
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("ПРАВИЛА КАТЕГОРИЙ (REGEX)"), Margin = new Thickness(0, 0, 0, 8) });
+        stack.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("КАТЕГОРИИ И ПРАВИЛА (REGEX)"), Margin = new Thickness(0, 0, 0, 6) });
+        stack.Children.Add(new TextBlock
+        {
+            Text = L.T("Нажмите на карандаш, чтобы изменить существующую категорию. «Продуктивность» влияет на процент продуктивности в сводке дня."),
+            Style = (Style)FindResource("Muted"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8),
+        });
 
-        var nameBox = new TextBox { Style = (Style)FindResource("SoftBox"), Height = 28, Width = 120, Margin = new Thickness(0, 0, 6, 6) };
-        var regexBox = new TextBox { Style = (Style)FindResource("SoftBox"), Height = 28, Width = 240, Margin = new Thickness(0, 0, 6, 6) };
-        var prodCheck = new CheckBox { Style = (Style)FindResource("Switch"), Content = L.T("Продуктивно"), Margin = new Thickness(0, 0, 8, 6) };
-        var addBtn = new Button { Style = (Style)FindResource("AccentPill"), Content = L.T("Добавить"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 0, 6) };
-        addBtn.Click += (_, _) =>
+        var allCats = db.GetCategories();
+        var editing = _editingCategoryId is long eid ? allCats.FirstOrDefault(c => c.Id == eid) : null;
+        if (_editingCategoryId.HasValue && editing == null) _editingCategoryId = null;
+
+        var nameBox = new TextBox { Style = (Style)FindResource("SoftBox"), Height = 28, Width = 140, Text = editing?.Name ?? "" };
+        var regexBox = new TextBox { Style = (Style)FindResource("SoftBox"), Height = 28, Width = 360, Text = editing?.RuleRegex ?? "" };
+        string selectedField = editing?.MatchField ?? "both";
+        int selectedProd = editing?.IsProductive ?? 0;
+        string selectedColor = editing?.ColorHex ?? "#0A84FF";
+
+        var topInputs = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var nameHost = AtelierPlaceholder(nameBox, L.T("Название"));
+        nameHost.Margin = new Thickness(0, 0, 6, 4);
+        topInputs.Children.Add(nameHost);
+        var regexHost = AtelierPlaceholder(regexBox, "regex (app|title)");
+        regexHost.Margin = new Thickness(0, 0, 0, 4);
+        topInputs.Children.Add(regexHost);
+        stack.Children.Add(topInputs);
+
+        // Match field selector
+        var fieldRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        foreach (var (fid, flabel) in new[] { ("both", L.T("Приложение + заголовок")), ("app", L.T("Только приложение")), ("title", L.T("Только заголовок")) })
+        {
+            var rb = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "ActCatField", Content = flabel, IsChecked = selectedField == fid, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 4, 0) };
+            var f = fid;
+            rb.Checked += (_, _) => selectedField = f;
+            fieldRow.Children.Add(rb);
+        }
+        stack.Children.Add(fieldRow);
+
+        // 3-state productivity selector
+        var prodRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        foreach (var (pval, plabel) in new[] { (1, L.T("Продуктивно")), (0, L.T("Нейтрально")), (-1, L.T("Отвлечение")) })
+        {
+            var rb = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "ActCatProd", Content = plabel, IsChecked = selectedProd == pval, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 4, 0) };
+            var p = pval;
+            rb.Checked += (_, _) => selectedProd = p;
+            prodRow.Children.Add(rb);
+        }
+        stack.Children.Add(prodRow);
+
+        // Color swatches + Save / Cancel
+        var bottomRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(btns, Dock.Right);
+        if (editing != null)
+        {
+            var cancelBtn = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Отмена"), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 0) };
+            cancelBtn.Click += (_, _) => { _editingCategoryId = null; RenderActivityPage(); };
+            btns.Children.Add(cancelBtn);
+        }
+        var saveBtn = new Button { Style = (Style)FindResource("AccentPill"), Content = editing != null ? L.T("Сохранить") : L.T("Добавить"), Padding = new Thickness(12, 5, 12, 5) };
+        saveBtn.Click += (_, _) =>
         {
             var n = nameBox.Text.Trim();
             if (n.Length == 0) return;
-            db.UpsertCategory(new ActivityCategory
+            var model = new ActivityCategory
             {
+                Id = editing?.Id ?? 0,
                 Name = n,
+                ParentId = editing?.ParentId,
                 RuleRegex = regexBox.Text.Trim(),
-                ColorHex = "#0A84FF",
-                MatchField = "both",
-                IsProductive = prodCheck.IsChecked == true ? 1 : 0,
-            });
-            db.RecategorizeAll();
-            RenderActivityPage();
+                ColorHex = selectedColor,
+                MatchField = selectedField,
+                IsProductive = selectedProd,
+            };
+            try
+            {
+                if (editing != null) db.UpdateCategory(model);
+                else db.UpsertCategory(model);
+                db.RecategorizeAll();
+                _editingCategoryId = null;
+                RenderActivityPage();
+            }
+            catch (Exception ex) { ShowToast("\uE783", L.T("Не получилось"), ex.Message); }
         };
+        btns.Children.Add(saveBtn);
+        bottomRow.Children.Add(btns);
 
-        var addRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-        addRow.Children.Add(AtelierPlaceholder(nameBox, L.T("Название")));
-        addRow.Children.Add(AtelierPlaceholder(regexBox, "regex (app|title)"));
-        addRow.Children.Add(prodCheck);
-        addRow.Children.Add(addBtn);
-        stack.Children.Add(addRow);
+        var colors = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        void PaintDots()
+        {
+            foreach (Border d in colors.Children)
+            {
+                bool active = string.Equals((string)d.Tag, selectedColor, StringComparison.OrdinalIgnoreCase);
+                d.BorderThickness = new Thickness(active ? 2 : 0.8);
+                if (active) d.SetResourceReference(Border.BorderBrushProperty, "Fg");
+                else d.BorderBrush = new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
+            }
+        }
+        foreach (var hex in ActivityCatColors)
+        {
+            var dot = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = AtelierBrush(hex), Margin = new Thickness(0, 0, 5, 0), Cursor = Cursors.Hand, Tag = hex };
+            var h = hex;
+            dot.MouseLeftButtonUp += (_, _) => { selectedColor = h; PaintDots(); };
+            colors.Children.Add(dot);
+        }
+        PaintDots();
+        bottomRow.Children.Add(colors);
+        stack.Children.Add(bottomRow);
 
-        foreach (var c in db.GetCategories())
+        // Existing categories list (both built-in and custom can be edited or deleted)
+        foreach (var c in allCats)
         {
             var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-            var del = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE74D", Width = 24, Height = 24, FontSize = 11 };
-            DockPanel.SetDock(del, Dock.Right);
+            var rowBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            DockPanel.SetDock(rowBtns, Dock.Right);
+
             var cid = c.Id;
-            del.Click += (_, _) => { db.DeleteCategory(cid); db.RecategorizeAll(); RenderActivityPage(); };
-            row.Children.Add(del);
+            var edit = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE70F", Width = 24, Height = 24, FontSize = 11, ToolTip = L.T("Изменить категорию") };
+            edit.Click += (_, _) => { _editingCategoryId = cid; RenderActivityPage(); };
+            var del = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE74D", Width = 24, Height = 24, FontSize = 11, ToolTip = L.T("Удалить") };
+            del.Click += (_, _) => { if (_editingCategoryId == cid) _editingCategoryId = null; db.DeleteCategory(cid); db.RecategorizeAll(); RenderActivityPage(); };
+            rowBtns.Children.Add(edit);
+            rowBtns.Children.Add(del);
+            row.Children.Add(rowBtns);
+
+            var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = AtelierBrush(c.ColorHex) ?? Brushes.Gray, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(dot, Dock.Left);
+            row.Children.Add(dot);
+
+            string prodTag = c.IsProductive > 0 ? L.T("продукт.") : c.IsProductive < 0 ? L.T("отвлеч.") : L.T("нейтр.");
             row.Children.Add(new TextBlock
             {
-                Text = $"{c.Name}  ·  {(c.IsProductive > 0 ? "+1" : c.IsProductive < 0 ? "-1" : "0")}  ·  {c.RuleRegex}",
+                Text = $"{c.Name}  ·  {prodTag}  ·  {c.RuleRegex}",
                 Style = (Style)FindResource("Muted"),
                 FontSize = 11,
                 TextTrimming = TextTrimming.CharacterEllipsis,

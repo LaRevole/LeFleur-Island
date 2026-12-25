@@ -52,14 +52,27 @@ public static class TrackRecognizerService
     public static string HistoryFilePath =>
         Path.Combine(Path.GetDirectoryName(Settings.FilePath)!, "recognized-tracks.json");
 
-    public static async Task<byte[]> RecordLoopbackWavAsync(int seconds = DefaultListenSeconds, CancellationToken ct = default)
+    public static Task<byte[]> RecordLoopbackWavAsync(int seconds = DefaultListenSeconds, CancellationToken ct = default) =>
+        RecordAudioWavAsync("system", seconds, ct);
+
+    public static async Task<byte[]> RecordAudioWavAsync(
+        string? source,
+        int seconds = DefaultListenSeconds,
+        CancellationToken ct = default)
     {
         seconds = Math.Clamp(seconds, 4, 12);
+        bool useMic = string.Equals(source, "mic", StringComparison.OrdinalIgnoreCase);
         using var deviceEnum = new MMDeviceEnumerator();
-        using var device = deviceEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        using var device = deviceEnum.GetDefaultAudioEndpoint(
+            useMic ? DataFlow.Capture : DataFlow.Render,
+            Role.Multimedia);
+
 #pragma warning disable CS0618
-        using var capture = new WasapiLoopbackCapture(device);
+        using IWaveIn capture = useMic
+            ? new WasapiCapture(device)
+            : new WasapiLoopbackCapture(device);
 #pragma warning restore CS0618
+
         using var rawStream = new MemoryStream();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 

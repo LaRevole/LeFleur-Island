@@ -430,6 +430,8 @@ public sealed class Settings
 
     /// <summary>Track recognizer provider: "audd" or "acrcloud".</summary>
     public string TrackRecognizerProvider { get; set; } = "audd";
+    /// <summary>Track recognizer audio source: "system" (loopback) or "mic" (external microphone).</summary>
+    public string TrackRecognizerSource { get; set; } = "system";
     /// <summary>ACRCloud endpoint host (e.g. identify-eu-west-1.acrcloud.com).</summary>
     public string AcrHost { get; set; } = "";
     /// <summary>Global hotkey for Shazam-style track recognition ("" = off).</summary>
@@ -970,7 +972,7 @@ public sealed class Settings
         nameof(WidgetsEnabled), nameof(WidgetsOnTop), nameof(WeatherAtmosphere),
         nameof(ActivityPulseEnabled), nameof(ActivityAfkMinutes), nameof(ActivityIgnoreAfkFullscreen),
         nameof(ActivityScrubIncognito), nameof(ActivityRetentionDays), nameof(ActivityBreakReminderMinutes),
-        nameof(TrackRecognizerProvider), nameof(TrackRecognizerHotkey),
+        nameof(TrackRecognizerProvider), nameof(TrackRecognizerSource), nameof(TrackRecognizerHotkey),
         nameof(WidgetTheme), nameof(WidgetThemeOf), nameof(WidgetLiveGlass), nameof(WidgetGrid),
         nameof(GlassRefraction), nameof(GlassBlur), nameof(DesktopWidgets),
         nameof(WidgetSizeOf), nameof(WidgetAccentOf), nameof(WidgetGlassOf),

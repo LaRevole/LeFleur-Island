@@ -196,6 +196,32 @@ public sealed class ActivityDb : IDisposable
         lock (_lock) return UpsertCategoryInternal(cat);
     }
 
+    public void UpdateCategory(ActivityCategory cat)
+    {
+        lock (_lock)
+        {
+            using var cmd = _conn.CreateCommand();
+            cmd.CommandText = """
+                UPDATE categories SET
+                    name = $name,
+                    parent_id = $pid,
+                    color_hex = $color,
+                    rule_regex = $regex,
+                    match_field = $field,
+                    is_productive = $prod
+                WHERE id = $id;
+                """;
+            cmd.Parameters.AddWithValue("$id", cat.Id);
+            cmd.Parameters.AddWithValue("$name", cat.Name.Trim());
+            cmd.Parameters.AddWithValue("$pid", (object?)cat.ParentId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$color", string.IsNullOrWhiteSpace(cat.ColorHex) ? "#8E8E93" : cat.ColorHex.Trim());
+            cmd.Parameters.AddWithValue("$regex", cat.RuleRegex ?? "");
+            cmd.Parameters.AddWithValue("$field", string.IsNullOrWhiteSpace(cat.MatchField) ? "both" : cat.MatchField);
+            cmd.Parameters.AddWithValue("$prod", Math.Clamp(cat.IsProductive, -1, 1));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     private long UpsertCategoryInternal(ActivityCategory cat)
     {
         using var cmd = _conn.CreateCommand();

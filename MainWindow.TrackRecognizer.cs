@@ -17,6 +17,25 @@ public partial class MainWindow
     private bool _recognizing;
     private RecognizedTrack? _lastRecognized;
 
+    private void SyncRecognizeSourceButton()
+    {
+        if (RecognizeSourceButton == null) return;
+        bool useMic = string.Equals(_settings.TrackRecognizerSource, "mic", StringComparison.OrdinalIgnoreCase);
+        RecognizeSourceButton.Content = useMic ? "\uE720" : "\uE7F5";
+        RecognizeSourceButton.ToolTip = useMic
+            ? L.T("Источник распознавания: микрофон (нажмите для системного звука)")
+            : L.T("Источник распознавания: системный звук (нажмите для микрофона)");
+    }
+
+    private void RecognizeSource_Click(object sender, RoutedEventArgs e)
+    {
+        bool useMic = string.Equals(_settings.TrackRecognizerSource, "mic", StringComparison.OrdinalIgnoreCase);
+        _settings.TrackRecognizerSource = useMic ? "system" : "mic";
+        _settings.Save();
+        SyncRecognizeSourceButton();
+        ShowToast(useMic ? "\uE7F5" : "\uE720", L.T("Источник распознавания"), useMic ? L.T("Системный звук") : L.T("Микрофон (внешний)"));
+    }
+
     private async void RecognizeTrack_Click(object sender, RoutedEventArgs e)
     {
         if (_recognizing)
@@ -28,13 +47,14 @@ public partial class MainWindow
         _recognizing = true;
         _recognizeCts = new CancellationTokenSource();
         var ct = _recognizeCts.Token;
+        bool useMic = string.Equals(_settings.TrackRecognizerSource, "mic", StringComparison.OrdinalIgnoreCase);
         RecognizeTrackButton.Content = L.T("Отмена");
-        ShowRecognizeStatus(L.T("Слушаю системный звук (6 с)…"));
-        ShowToast("\uE8D6", L.T("Слушаю…"), L.T("Определяю играющий трек"));
+        ShowRecognizeStatus(useMic ? L.T("Слушаю микрофон (6 с)…") : L.T("Слушаю системный звук (6 с)…"));
+        ShowToast(useMic ? "\uE720" : "\uE8D6", L.T("Слушаю…"), useMic ? L.T("Слушаю внешний звук с микрофона") : L.T("Определяю играющий трек"));
 
         try
         {
-            var wav = await TrackRecognizerService.RecordLoopbackWavAsync(TrackRecognizerService.DefaultListenSeconds, ct);
+            var wav = await TrackRecognizerService.RecordAudioWavAsync(_settings.TrackRecognizerSource, TrackRecognizerService.DefaultListenSeconds, ct);
             if (ct.IsCancellationRequested)
             {
                 ShowRecognizeStatus(L.T("Отменено"));
@@ -216,7 +236,24 @@ public partial class MainWindow
         acrKey.PasswordChanged += (_, _) => { _settings.AcrAccessKey = acrKey.Password.Trim(); _settings.SaveSoon(); };
         acrSec.PasswordChanged += (_, _) => { _settings.AcrAccessSecret = acrSec.Password.Trim(); _settings.SaveSoon(); };
 
+        var srcRow = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) };
+        srcRow.Children.Add(new TextBlock { Text = L.T("Источник звука:"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        foreach (var (id, name) in new[] { ("system", L.T("Системный звук")), ("mic", L.T("Микрофон (внешний)")) })
+        {
+            var srb = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "TrackRecSrc", Content = name, IsChecked = string.Equals(_settings.TrackRecognizerSource, id, StringComparison.OrdinalIgnoreCase), Margin = new Thickness(0, 0, 6, 0) };
+            var sid = id;
+            srb.Checked += (_, _) =>
+            {
+                _settings.TrackRecognizerSource = sid;
+                _settings.Save();
+                SyncRecognizeSourceButton();
+            };
+            srcRow.Children.Add(srb);
+        }
+
+        SyncRecognizeSourceButton();
         SyncVisibility();
+        TrackRecognizerSettingsHost.Children.Add(srcRow);
         TrackRecognizerSettingsHost.Children.Add(provRow);
         TrackRecognizerSettingsHost.Children.Add(auddPanel);
         TrackRecognizerSettingsHost.Children.Add(acrPanel);

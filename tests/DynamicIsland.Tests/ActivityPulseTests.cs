@@ -140,4 +140,26 @@ public sealed class ActivityPulseTests : IDisposable
         var today = DateOnly.FromDateTime(DateTime.Today);
         Assert.Equal(25000, db.GetSummary(today, today).ActiveSec);
     }
+
+    [Fact]
+    public void ActivityDb_UpdateCategory_EditsBuiltInAndRecategorizes()
+    {
+        using var db = new ActivityDb(_dbPath);
+        long t0 = new DateTimeOffset(DateTime.Today.AddHours(11), TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUnixTimeSeconds();
+        db.FlushEvents([new ActivityEventRow(0, ActivityDb.WindowBucketId, t0, 600, "mytool", "Workspace", false, null)]);
+
+        var cat = db.GetCategories().First(c => c.Name == "Работа");
+        cat.Name = "Работа и проекты";
+        cat.RuleRegex = @"\b(mytool|excel)\b";
+        cat.MatchField = "app";
+        cat.IsProductive = 1;
+        cat.ColorHex = "#30D158";
+        db.UpdateCategory(cat);
+        db.RecategorizeAll();
+
+        var updated = db.GetCategories().FirstOrDefault(c => c.Id == cat.Id);
+        Assert.NotNull(updated);
+        Assert.Equal("Работа и проекты", updated!.Name);
+        Assert.Equal(600, db.GetSummary(DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).ProductiveSec);
+    }
 }
