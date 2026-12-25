@@ -12,6 +12,7 @@ LeFleur Island is distributed as a combined work under the **GNU General Public 
 
 | Package | Version | License |
 | --- | --- | --- |
+| `Microsoft.Data.Sqlite` | `11.0.1` | MIT |
 | `Microsoft.Diagnostics.Tracing.TraceEvent` | `4.0.0` | MIT |
 | `NAudio.Wasapi` | `3.3.0` | MIT |
 | `NAudio.WinMM` | `3.3.0` | MIT |

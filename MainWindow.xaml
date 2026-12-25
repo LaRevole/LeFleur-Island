@@ -353,6 +353,7 @@
             <RadioButton x:Name="TabSystem" Style="{StaticResource TabButton}" GroupName="Tabs" Content="Система" Tag="&#xE7FC;" Checked="Tab_Checked"/>
             <RadioButton x:Name="TabVoice" Style="{StaticResource TabButton}" GroupName="Tabs" Content="Диктофон" Tag="&#xE720;" Checked="Tab_Checked"/>
             <RadioButton x:Name="TabWidgets" Style="{StaticResource TabButton}" GroupName="Tabs" Content="Виджеты" Tag="&#xE8A9;" Checked="Tab_Checked"/>
+            <RadioButton x:Name="TabActivity" Style="{StaticResource TabButton}" GroupName="Tabs" Content="Активность" Tag="&#xE9D2;" Checked="Tab_Checked"/>
           </v:RubberStack>
           </Grid>
           <StackPanel x:Name="HeaderRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -620,6 +621,8 @@
                 <Button x:Name="MusicBackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" FontSize="13" Width="32" Height="32"
                         Margin="0,0,6,0" ToolTip="Назад" Click="MusicBack_Click" Visibility="Collapsed"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                  <Button x:Name="RecognizeTrackButton" Style="{StaticResource ToolChip}" Content="Узнать" Margin="0,0,6,0"
+                          ToolTip="Распознать играющий трек по системному звуку (Shazam / API)" Click="RecognizeTrack_Click"/>
                   <Button x:Name="AmbientToggleButton" Style="{StaticResource ToolChip}" Content="Эмбиент" Margin="0,0,6,0"
                           ToolTip="Фоновый эмбиент-микшер (дождь, костёр, ветер, шум, кафе)" Click="AmbientToggle_Click"/>
                   <Button x:Name="MusicPlaylistsButton" Style="{StaticResource ToolChip}" Content="Плейлисты" Click="MusicPlaylists_Click"/>
@@ -638,6 +641,7 @@
               <ScrollViewer x:Name="MusicResultsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="190" Margin="0,8,0,0" Visibility="Collapsed">
                 <StackPanel x:Name="MusicResults"/>
               </ScrollViewer>
+              <StackPanel x:Name="RecognizePanel" Visibility="Collapsed"/>
               <Border x:Name="AmbientPanel" Style="{StaticResource Tile}" Margin="0,8,0,0" Visibility="Collapsed">
                 <StackPanel>
                   <DockPanel Margin="0,0,0,8">
@@ -1256,6 +1260,11 @@
             <!-- as tall as Settings at most, scrolled with the wheel: all of it once made the island taller than the screen -->
             <ScrollViewer x:Name="WidgetsPage" Width="600" MaxHeight="430" VerticalScrollBarVisibility="Hidden" Visibility="Collapsed">
               <StackPanel x:Name="WidgetsList"/>
+            </ScrollViewer>
+
+            <!-- ======== ACTIVITY / APP PULSE (built in code: MainWindow.ActivityPulse.cs) ======== -->
+            <ScrollViewer x:Name="ActivityPage" Style="{StaticResource ThinScrollViewer}" Width="640" MaxHeight="430" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+              <StackPanel x:Name="ActivityHost" Margin="0,0,6,0"/>
             </ScrollViewer>
 
             <!-- ======== SETTINGS: sidebar + one section at a time ======== -->
@@ -1895,10 +1904,14 @@
                 <Border x:Name="ConfigsTile" Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel x:Name="ConfigsHost"/>
                 </Border>
+                <Border x:Name="TrackRecognizerSettingsTile" Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel x:Name="TrackRecognizerSettingsHost"/>
+                </Border>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="ЗАПУСК" Margin="0,0,0,10"/>
                     <CheckBox x:Name="WidgetsEnabledSwitch" Style="{StaticResource Switch}" Click="WidgetsEnabled_Click" Content="Система виджетов на рабочем столе"/>
+                    <CheckBox x:Name="ActivityPulseEnabledSwitch" Style="{StaticResource Switch}" Click="ActivityPulseEnabled_Click" Content="Трекер активности (App Pulse / ActivityWatch)"/>
                     <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Click="Autostart_Click" Content="Запускать вместе с Windows"/>
                     <CheckBox x:Name="CleanDesktopSwitch" Style="{StaticResource Switch}" Click="CleanDesktopSwitch_Click"
                               Content="Чистый рабочий стол: прятать значки"/>

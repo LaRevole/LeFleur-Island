@@ -3397,6 +3397,7 @@ public partial class MainWindow : Window
         await SafelyAsync("media", InitMediaAsync);
         await SafelyAsync("weather", InitWeatherAsync);
         Safely("typing sounds", SyncTypingSounds);
+        Safely("activity pulse", InitActivityPulse);
         Safely("caffeine", InitCaffeine);
         Safely("cpu boost", InitCpuBoost);
         Safely("pin window", InitPinWindow);
@@ -3788,6 +3789,7 @@ public partial class MainWindow : Window
         _atelierPanel?.Close();
         _fixer?.Stop();
         _typingSounds?.Dispose();
+        StopActivityPulse();
         _caffeine.Dispose();
         _pinWindow.UnpinAll();
         _keyboardLock.Dispose();
@@ -4260,9 +4262,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private RadioButton[] Tabs => [TabHome, TabMusic, TabWeather, TabChat, TabTimer, TabClip, TabNotes, TabCalendar, TabSystem, TabVoice, TabWidgets, TabSettings];
+    private RadioButton[] Tabs => [TabHome, TabMusic, TabWeather, TabChat, TabTimer, TabClip, TabNotes, TabCalendar, TabSystem, TabVoice, TabWidgets, TabActivity, TabSettings];
 
-    private FrameworkElement[] AllPages => [HomePage, MusicPage, WeatherPage, ChatPage, TimerPage, ClipPage, NotesPage, CalendarPage, SystemPage, VoicePage, WidgetsPage, SettingsPage];
+    private FrameworkElement[] AllPages => [HomePage, MusicPage, WeatherPage, ChatPage, TimerPage, ClipPage, NotesPage, CalendarPage, SystemPage, VoicePage, WidgetsPage, ActivityPage, SettingsPage];
 
     private FrameworkElement CurrentPage
     {
@@ -4553,6 +4555,7 @@ public partial class MainWindow : Window
         else if (TabSystem.IsChecked == true) _ = RefreshSystemAsync(full: true);
         else if (TabVoice.IsChecked == true) RenderVoicePage();
         else if (TabWidgets.IsChecked == true) RenderWidgetsPage();
+        else if (TabActivity.IsChecked == true) RenderActivityPage();
         UpdateWebViewsMemoryState();
         Remeasure();
     }
@@ -4972,6 +4975,7 @@ public partial class MainWindow : Window
             }
         }
         if (!fs) WatchFrontApp(fg);
+        if (_tickCount % 2 == 0) FeedActivityHeartbeat(fg);
         WatchScreenEdge();
     }
 

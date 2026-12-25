@@ -94,6 +94,7 @@ public partial class MainWindow
         ApplyTabLayout();
         BuildVpnSettingsUi();
         BuildConfigsUi();
+        BuildTrackRecognizerSettingsUi();
         BuildCharacterGallery();
         BuildSettingsNav();
         InitSettingsSearch();
@@ -1055,6 +1056,7 @@ public partial class MainWindow
         PassFixLists();
         SyncLayoutFix();
         SyncTypingSounds();
+        SyncActivityPulse();
         RefreshCaffeineUi();
         RefreshCpuBoostUi();
         RefreshScheduleUi();

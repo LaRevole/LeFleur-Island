@@ -413,6 +413,68 @@ public sealed class Settings
     public string ClockTab { get; set; } = "clock";
     /// <summary>The seconds hand sweeps smoothly (about 1% CPU per face) or jumps once a second (almost free).</summary>
     public bool ClockSweep { get; set; } = true;
+    /// <summary>Enable App Pulse (ActivityWatch-compatible local SQLite tracker &amp; Activity tab).</summary>
+    public bool ActivityPulseEnabled { get; set; } = true;
+    /// <summary>AFK inactivity threshold in minutes (1..15).</summary>
+    public int ActivityAfkMinutes { get; set; } = 3;
+    /// <summary>Do not mark user AFK while fullscreen video/media is playing.</summary>
+    public bool ActivityIgnoreAfkFullscreen { get; set; } = true;
+    /// <summary>Scrub window titles containing Incognito/InPrivate markers.</summary>
+    public bool ActivityScrubIncognito { get; set; } = true;
+    /// <summary>Comma-separated exe names excluded from App Pulse tracking.</summary>
+    public string ActivityExcludedApps { get; set; } = "";
+    /// <summary>Raw event retention in days (0 = keep forever; daily rollups are always kept).</summary>
+    public int ActivityRetentionDays { get; set; } = 180;
+    /// <summary>Break reminder interval in minutes (0 = disabled).</summary>
+    public int ActivityBreakReminderMinutes { get; set; }
+
+    /// <summary>Track recognizer provider: "audd" or "acrcloud".</summary>
+    public string TrackRecognizerProvider { get; set; } = "audd";
+    /// <summary>ACRCloud endpoint host (e.g. identify-eu-west-1.acrcloud.com).</summary>
+    public string AcrHost { get; set; } = "";
+    /// <summary>Global hotkey for Shazam-style track recognition ("" = off).</summary>
+    public string TrackRecognizerHotkey { get; set; } = "";
+
+    private string _auddKey = "", _auddKeySealed = "";
+    private string _acrKey = "", _acrKeySealed = "";
+    private string _acrSecret = "", _acrSecretSealed = "";
+
+    [JsonIgnore]
+    public string AudDApiKey
+    {
+        get => _auddKey;
+        set { value ??= ""; if (value == _auddKey) return; _auddKey = value; _auddKeySealed = Seal(value); Log.Hide(value); }
+    }
+    public string AudDApiKeySealed
+    {
+        get => _auddKeySealed;
+        set { _auddKeySealed = value ?? ""; _auddKey = Unseal(_auddKeySealed); Log.Hide(_auddKey); }
+    }
+
+    [JsonIgnore]
+    public string AcrAccessKey
+    {
+        get => _acrKey;
+        set { value ??= ""; if (value == _acrKey) return; _acrKey = value; _acrKeySealed = Seal(value); Log.Hide(value); }
+    }
+    public string AcrAccessKeySealed
+    {
+        get => _acrKeySealed;
+        set { _acrKeySealed = value ?? ""; _acrKey = Unseal(_acrKeySealed); Log.Hide(_acrKey); }
+    }
+
+    [JsonIgnore]
+    public string AcrAccessSecret
+    {
+        get => _acrSecret;
+        set { value ??= ""; if (value == _acrSecret) return; _acrSecret = value; _acrSecretSealed = Seal(value); Log.Hide(value); }
+    }
+    public string AcrAccessSecretSealed
+    {
+        get => _acrSecretSealed;
+        set { _acrSecretSealed = value ?? ""; _acrSecret = Unseal(_acrSecretSealed); Log.Hide(_acrSecret); }
+    }
+
     /// <summary>Master switch for the desktop widgets system (off = disabled in UI and runtime).</summary>
     public bool WidgetsEnabled { get; set; } = true;
     /// <summary>Widgets "on top of everything" instead of on the desktop (default: on the desktop).</summary>
@@ -906,6 +968,9 @@ public sealed class Settings
 
         // Desktop widgets (appearance & layout settings only — no positions, pictures, paths, todos or notes)
         nameof(WidgetsEnabled), nameof(WidgetsOnTop), nameof(WeatherAtmosphere),
+        nameof(ActivityPulseEnabled), nameof(ActivityAfkMinutes), nameof(ActivityIgnoreAfkFullscreen),
+        nameof(ActivityScrubIncognito), nameof(ActivityRetentionDays), nameof(ActivityBreakReminderMinutes),
+        nameof(TrackRecognizerProvider), nameof(TrackRecognizerHotkey),
         nameof(WidgetTheme), nameof(WidgetThemeOf), nameof(WidgetLiveGlass), nameof(WidgetGrid),
         nameof(GlassRefraction), nameof(GlassBlur), nameof(DesktopWidgets),
         nameof(WidgetSizeOf), nameof(WidgetAccentOf), nameof(WidgetGlassOf),
