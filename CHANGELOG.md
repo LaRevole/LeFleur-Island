@@ -2,6 +2,18 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.5.3.1 — 2026-12-26
+
+### Fixes (Possible Memory Leak)
+- **Stop visual & rendering work while hidden or fullscreen (`MainWindow.xaml.cs`, `MainWindow.Seasons.cs`, `MainWindow.Media.cs`, `MainWindow.Games.cs`, `MainWindow.Details.cs`, `MainWindow.Glass.cs`):** pause `_seasonTimer` (checking visibility before `Morphing`), stop `CompositionTarget.Rendering`, `EqBars` animations, `VizControl()`, `CaptureFrost()`, `UpdateMiniArtRing()`, `UpdateLyricLine()`, `UpdateCoverAccent()`, and `TintShadow()`, release `ShadowHost.CacheMode` and compact frost buffers when hidden or fullscreen-hidden, and gate `StartRendering()` in `UpdateMediaUi()` / `SetGameFront()` behind active liquid/reactive effects. Skip `ShadowHost.Clip` rebuilds while hidden or when shadow is disabled, and dispose `_audioProbe` in `Shutdown()`.
+- **Reduced hot-path allocations & safer native lifecycle (`Views/SeasonView.cs`, `MainWindow.Window.cs`, `Services/LayoutFixer.cs`, `Services/AimpRemote.cs`, `Services/MediaService.cs`, `Services/NotificationMirror.cs`, `MainWindow.TabBackgrounds.cs`, `MainWindow.Themes.cs`):** cache `StarPetal` geometries and static brushes/pens in `SeasonView`; cache frozen `Pen` objects in `OnOutline()`; safely join hook/worker threads on `LayoutFixer.Stop()` so rapid fullscreen flicker cannot stack hooks or COM spellcheckers; cap `WM_COPYDATA` album art payload to 16 MB; wrap `MemoryStream` instances in `using`.
+- **Expanded memory diagnostics (`MainWindow.Perf.cs`):** on `>= +150 MB` jumps, `WatchMemory()` now logs `ws`, `handles`, `GDI`, `USER`, `threads`, `hidden`, `fsHidden`, `gameFront`, `gameMode`, `render`, `season`, `eq`, `viz`, `frost`, `playing`, and `AppId` (zero overhead at rest).
+
+### По-русски
+- **Остановка визуальной работы при скрытом острове и в полноэкранном режиме (`MainWindow.xaml.cs`, `MainWindow.Seasons.cs`, `MainWindow.Media.cs`, `MainWindow.Games.cs`, `MainWindow.Details.cs`, `MainWindow.Glass.cs`):** остановка `_seasonTimer` (проверка видимости вынесена до `Morphing`), `CompositionTarget.Rendering`, анимаций `EqBars`, `VizControl()`, `CaptureFrost()`, `UpdateMiniArtRing()`, `UpdateLyricLine()`, `UpdateCoverAccent()` и `TintShadow()`; сброс `ShadowHost.CacheMode` и очистка frost-буферов при скрытии; запуск `StartRendering()` только при реально активных эффектах; пропуск пересборки `ShadowHost.Clip` при скрытом острове или отключённой тени; `Dispose()` для `_audioProbe` при завершении.
+- **Снижение аллокаций и безопасный жизненный цикл нативных ресурсов (`Views/SeasonView.cs`, `MainWindow.Window.cs`, `Services/LayoutFixer.cs`, `Services/AimpRemote.cs`, `Services/MediaService.cs`, `Services/NotificationMirror.cs`, `MainWindow.TabBackgrounds.cs`, `MainWindow.Themes.cs`):** кэширование геометрии `StarPetal` и статических кистей/перьев в `SeasonView`, замороженные `Pen` в `OnOutline()`, ожидание потоков (`Join`) в `LayoutFixer.Stop()`, лимит 16 МБ на обложки `WM_COPYDATA`, `using` для `MemoryStream`.
+- **Расширенная диагностика памяти (`MainWindow.Perf.cs`):** при скачке `>= +150 МБ` `WatchMemory()` теперь пишет `ws`, `handles`, `GDI`, `USER`, `threads`, `hidden`, `fsHidden`, `gameFront`, `gameMode`, `render`, `season`, `eq`, `viz`, `frost`, `playing` и `AppId`.
+
 ## 2.5.3 — 2026-12-24
 
 ### Fixes & Improvements

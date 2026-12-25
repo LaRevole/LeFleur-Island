@@ -45,11 +45,12 @@ public partial class MainWindow
         }
         try
         {
+            using var ms = new MemoryStream(File.ReadAllBytes(path));
             var img = new BitmapImage();
             img.BeginInit();
             img.CacheOption = BitmapCacheOption.OnLoad;
             img.DecodePixelWidth = decodeWidth;
-            img.StreamSource = new MemoryStream(File.ReadAllBytes(path));
+            img.StreamSource = ms;
             img.EndInit();
             img.Freeze();
             _tabBgCache[safe] = img;
@@ -67,11 +68,12 @@ public partial class MainWindow
     {
         try
         {
+            using var ms = new MemoryStream(File.ReadAllBytes(sourcePath));
             var src = new BitmapImage();
             src.BeginInit();
             src.CacheOption = BitmapCacheOption.OnLoad;
             src.DecodePixelWidth = maxWidth;
-            src.StreamSource = new MemoryStream(File.ReadAllBytes(sourcePath));
+            src.StreamSource = ms;
             src.EndInit();
             src.Freeze();
 

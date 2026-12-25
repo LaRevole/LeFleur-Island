@@ -97,13 +97,14 @@ public partial class MainWindow
         else { _coverWait?.Stop(); ShowCover(m?.Art); }
 
         ArtRecord.SetPlaying(playing);
-        TintShadow(playing ? _albumColor : null);   // the shadow glows in the cover's colour while it plays
+        bool effectsOn = playing && !_hidden && !_fullscreenHidden && !_gameFront;
+        TintShadow(effectsOn ? _albumColor : null);   // the shadow glows in the cover's colour while it plays
         TrackTitle.Playing = playing;
         MusicBars.SetPlaying(playing);
         PlayPauseButton.Content = HomePlay.Content = BarPlay.Content = playing ? "" : "";
         UpdateEyesVisibility();
-        SetEqualizer(playing && !_gameFront);
-        if (playing) StartRendering(); // liquid wave
+        SetEqualizer(effectsOn);
+        if (ShouldRenderMusicLoop()) StartRendering(); // liquid wave / reactive beat
         SyncMusicShown();
 
         var key = hasTrack ? $"{m!.Artist}\n{m.Title}\n{m.FilePath}" : "";
@@ -166,6 +167,7 @@ public partial class MainWindow
 
     private void UpdateMiniArtRing(double frac, bool hasDuration)
     {
+        if (_hidden || _fullscreenHidden || !Island.IsVisible) return;
         bool show = MiniArt.Visibility == Visibility.Visible && hasDuration;
         var vis = show ? Visibility.Visible : Visibility.Collapsed;
         if (MiniArtTrack.Visibility != vis) MiniArtTrack.Visibility = MiniArtRing.Visibility = vis;
@@ -655,6 +657,7 @@ public partial class MainWindow
 
     private void UpdateLyricLine()
     {
+        if (_hidden || _fullscreenHidden) return;
         var lyrics = _currentLyrics;
         var m = _lastMedia;
         if (lyrics == null || m == null || lyrics.Lines.Count == 0) return;

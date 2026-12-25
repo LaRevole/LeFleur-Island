@@ -308,7 +308,7 @@ public sealed class AimpRemote : IDisposable
             if ((uint)cds.dwData.ToInt64() == WM_AIMP_COPYDATA_ALBUMART_ID)
             {
                 byte[]? bytes = null;
-                if (cds.cbData > 0 && cds.lpData != IntPtr.Zero)
+                if (cds.cbData > 0 && cds.cbData <= 16 * 1024 * 1024 && cds.lpData != IntPtr.Zero)
                 {
                     bytes = new byte[cds.cbData];
                     Marshal.Copy(cds.lpData, bytes, 0, cds.cbData);

@@ -33,25 +33,44 @@ public partial class MainWindow
             _seasonTimer.Tick += (_, _) => Measure("season scene", SeasonTick);
         }
         _seasonLast = DateTime.UtcNow;
-        if (kind.Length > 0) _seasonTimer.Start(); else _seasonTimer.Stop();
+        SyncSeasonTimer();
         SeasonTick();
+    }
+
+    private void SyncSeasonTimer()
+    {
+        bool want = Season.Kind.Length > 0 && !_hidden && !_fullscreenHidden && !_gameMode && IsVisible && !Lite;
+        if (want)
+        {
+            _seasonLast = DateTime.UtcNow;
+            _seasonTimer.Start();
+        }
+        else
+        {
+            _seasonTimer.Stop();
+        }
     }
 
     private void SeasonTick()
     {
         if (Season.Kind.Length == 0) { _seasonTimer.Stop(); return; }
+        // nobody sees it: hidden, over a game or full-screen app — stop the timer immediately
+        if (_hidden || _fullscreenHidden || _gameMode || !IsVisible)
+        {
+            _seasonTimer.Stop();
+            return;
+        }
         bool folded = _mode is Mode.Compact or Mode.Toast or Mode.Claude && Island.Height < 56;
         Season.Compact = folded;
         if (Morphing) { _seasonLast = DateTime.UtcNow; Season.InvalidateVisual(); return; }   // hold particle physics while morphing, keep artwork visible
         var now = DateTime.UtcNow;
         double dt = (now - _seasonLast).TotalSeconds;
         _seasonLast = now;
-        // nobody sees it: hidden, over a game or full-screen app — don't spend anything on it
-        if (_hidden || _fullscreenHidden || _gameMode || !IsVisible) return;
         if (Lite)
         {
             // light graphics: a still picture of the season, drawn once
             Season.InvalidateVisual();
+            _seasonTimer.Stop();
             return;
         }
         // the folded pill is tiny: half the frame rate is plenty there

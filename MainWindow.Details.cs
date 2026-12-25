@@ -175,6 +175,7 @@ public partial class MainWindow
     /// <summary>Every tick: while music plays (if chosen in the Atelier), the island's accent glides to the cover's colour, and back after.</summary>
     private void UpdateCoverAccent()
     {
+        if (_hidden || _fullscreenHidden) return;
         if (Application.Current.Resources["Accent"] is SolidColorBrush theme) _accentOfTheme = theme.Color;
         bool follow = Look("cover.accent") == "1" && MusicOn && _albumColor is not null && !_recording.IsRecording;
         if (!follow && _coverAccent == null) return;

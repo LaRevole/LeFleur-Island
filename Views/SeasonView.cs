@@ -495,8 +495,12 @@ public sealed class SeasonView : FrameworkElement
 
     // ---- shared: 4-petal geometric diamond star (matches BrandArt signature motif)
 
+    private static readonly Dictionary<(long Rx, long Ry), Geometry> StarPetalCache = [];
+
     private static Geometry StarPetal(double rx, double ry)
     {
+        var key = ((long)Math.Round(rx * 10), (long)Math.Round(ry * 10));
+        if (StarPetalCache.TryGetValue(key, out var cached)) return cached;
         var g = new StreamGeometry();
         using (var c = g.Open())
         {
@@ -507,7 +511,8 @@ public sealed class SeasonView : FrameworkElement
             c.QuadraticBezierTo(new Point(-rx * 0.52, -ry * 0.52), new Point(0, -ry), true, true);
         }
         g.Freeze();
-        return g;
+        if (StarPetalCache.Count > 64) StarPetalCache.Clear();
+        return StarPetalCache[key] = g;
     }
 
     // ---- LeFleur Light: pearlescent floral blush, botanical silk flourish & 4-petal couture star-flowers
@@ -524,6 +529,7 @@ public sealed class SeasonView : FrameworkElement
     private static readonly SolidColorBrush LeFleurGold = B(0xCC, 0xF5, 0xC2, 0x6B);
     private static readonly SolidColorBrush LeFleurCore = B(0xD8, 0xE0, 0x3E, 0x7B);
     private static readonly SolidColorBrush LeFleurPearl = B(0xEA, 0xFF, 0xFA, 0xFC);
+    private static readonly Pen LeFleurRimPen = P(B(0x52, 0xFF, 0xF5, 0xFA), 1.4);
 
     private static void DrawFourPetalFlower(DrawingContext dc, Point at, double r, double deg, Brush fill, Brush? centerBrush = null, Pen? rim = null)
     {
@@ -564,7 +570,7 @@ public sealed class SeasonView : FrameworkElement
         // top silk pearl sheen + luminous contour rim
         var pearlSheen = new LinearGradientBrush(Color.FromArgb((byte)(0x38 + 0x0E * openK), 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90);
         if (Outline != null)
-            dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(0x52, 0xFF, 0xF5, 0xFA)), 1.4), Outline);
+            dc.DrawGeometry(null, LeFleurRimPen, Outline);
         dc.DrawRectangle(pearlSheen, null, new Rect(0, 0, w, Math.Min(h * 0.45, 42)));
 
         // Compact / pill-cap botanical framing (always visible in folded pill, smoothly fades into expanded branches)
@@ -710,9 +716,20 @@ public sealed class SeasonView : FrameworkElement
     private static readonly SolidColorBrush LaRCyan = B(0xFF, 0x14, 0xD4, 0xC4);
     private static readonly SolidColorBrush LaRCyanSoft = B(0x66, 0x2D, 0xD4, 0xBF);
     private static readonly SolidColorBrush LaRCrimson = B(0xFF, 0xC8, 0x1E, 0x3A);
+    private static readonly SolidColorBrush LaRDiamondFill = B(0x55, 0xC8, 0x1E, 0x3A);
     private static readonly Pen LaRCyanPen = P(B(0x78, 0x14, 0xD4, 0xC4), 1.0);
     private static readonly Pen LaRCrimsonPen = P(B(0x68, 0xC8, 0x1E, 0x3A), 1.0);
+    private static readonly Pen LaRRimPen = P(B(0x42, 0x14, 0xD4, 0xC4), 1.2);
     private static readonly Pen LaRGridPen = P(B(0x28, 0x14, 0xD4, 0xC4), 0.7);
+    private static readonly Brush LaRTopBevelCompact = CreateHorizontalGlow(0x3A, 0x14, 0xD4, 0xC4);
+    private static readonly Brush LaRTopBevelExpanded = CreateHorizontalGlow(0x48, 0x14, 0xD4, 0xC4);
+
+    private static Brush CreateHorizontalGlow(byte a, byte r, byte g, byte b)
+    {
+        var br = new LinearGradientBrush(Color.FromArgb(a, r, g, b), Color.FromArgb(0, r, g, b), 0);
+        br.Freeze();
+        return br;
+    }
 
     private void DrawLaRCorp(DrawingContext dc, double w, double h)
     {
@@ -724,10 +741,9 @@ public sealed class SeasonView : FrameworkElement
         dc.DrawEllipse(Glow(C(0x14, 0xD4, 0xC4), (byte)(0x2A + 0x08 * openK)), null, new Point(w * 0.90, h * 0.08), w * 0.42, h * (1.15 - 0.63 * openK));
 
         // top cyan razor sheen & subtle outline rim
-        var topBevel = new LinearGradientBrush(Color.FromArgb((byte)(0x3A + 0x0E * openK), 0x14, 0xD4, 0xC4), Color.FromArgb(0, 0x14, 0xD4, 0xC4), 0);
         if (Outline != null)
-            dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(0x42, 0x14, 0xD4, 0xC4)), 1.2), Outline);
-        dc.DrawRectangle(topBevel, null, new Rect(0, 0, w, 1.5));
+            dc.DrawGeometry(null, LaRRimPen, Outline);
+        dc.DrawRectangle(openK > 0.5 ? LaRTopBevelExpanded : LaRTopBevelCompact, null, new Rect(0, 0, w, 1.5));
 
         double pulse = 0.5 + 0.5 * Math.Sin(_t * 2.4);
 
@@ -839,7 +855,7 @@ public sealed class SeasonView : FrameworkElement
 
             // central crimson-turquoise prism diamond
             dc.PushOpacity(0.65);
-            dc.DrawGeometry(B(0x55, 0xC8, 0x1E, 0x3A), LaRCyanPen, StarPetal(rInner * 0.72, rInner * 0.72));
+            dc.DrawGeometry(LaRDiamondFill, LaRCyanPen, StarPetal(rInner * 0.72, rInner * 0.72));
             dc.DrawEllipse(B((byte)(0xA0 + 0x55 * pulse), 0x14, 0xD4, 0xC4), null, new Point(0, 0), 2.1, 2.1);
             dc.Pop();
             dc.Pop();

@@ -1060,7 +1060,7 @@ public sealed class MediaService : IDisposable
         {
             using var ras = await reference.OpenReadAsync();
             using var stream = ras.AsStreamForRead();
-            var ms = new MemoryStream();
+            using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             return ms.Length > 0 ? ms.ToArray() : null;
         }
@@ -1071,11 +1071,12 @@ public sealed class MediaService : IDisposable
     {
         try
         {
+            using var ms = new MemoryStream(bytes, writable: false);
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.DecodePixelWidth = 400;   // fills a whole small widget at 150 %
-            bmp.StreamSource = new MemoryStream(bytes);
+            bmp.StreamSource = ms;
             bmp.EndInit();
             bmp.Freeze();
             return bmp;

@@ -600,14 +600,17 @@ public partial class MainWindow
     private void ShapeChanged(Geometry g, double width)
     {
         // the shadow follows the outline; EvenOdd group cuts out the interior without CSG polygon tessellation every frame
-        IslandShadowPath.Data = g;
-        ShadowHost.Width = width;
-        ShadowHost.Height = Math.Max(1, Island.Height);
-        // a box with the outline as a hole by the even-odd rule: the same clip as box minus outline, without working out
-        // their difference every frame the island moves (a sum on the render thread, each frame)
-        var outside = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = { new RectangleGeometry(new Rect(-200, -200, width + 400, Island.Height + 400)), g } };
-        outside.Freeze();
-        ShadowHost.Clip = outside;
+        if (!_hidden && _settings.ShowShadow)
+        {
+            IslandShadowPath.Data = g;
+            ShadowHost.Width = width;
+            ShadowHost.Height = Math.Max(1, Island.Height);
+            // a box with the outline as a hole by the even-odd rule: the same clip as box minus outline, without working out
+            // their difference every frame the island moves (a sum on the render thread, each frame)
+            var outside = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = { new RectangleGeometry(new Rect(-200, -200, width + 400, Island.Height + 400)), g } };
+            outside.Freeze();
+            ShadowHost.Clip = outside;
+        }
         FrostHost.Clip = g;
         PhotoHost.Clip = g;
         TabBgHost.Clip = g;
@@ -616,7 +619,7 @@ public partial class MainWindow
         Season.Width = Math.Max(1, width);
         Season.Height = Math.Max(1, Island.Height);
         Season.Compact = _mode is Mode.Compact or Mode.Toast or Mode.Claude && Island.Height < 56;
-        if (Season.IsVisible && Season.Kind.Length > 0) Season.InvalidateVisual();   // keep scene & rim light aligned every morph frame
+        if (!_hidden && !_fullscreenHidden && !_gameMode && Season.IsVisible && Season.Kind.Length > 0) Season.InvalidateVisual();   // keep scene & rim light aligned every morph frame
         PhotoImage.Width = Math.Max(1, width);
         PhotoImage.Height = Math.Max(1, Island.Height);
         TabBgImage.Width = Math.Max(1, width);

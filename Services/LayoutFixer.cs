@@ -161,6 +161,8 @@ public sealed class LayoutFixer
         private readonly LayoutFixer _owner;
         private readonly BlockingCollection<Job> _jobs = new();
         private readonly ManualResetEventSlim _ready = new();
+        private readonly Thread _workThread;
+        private readonly Thread _hookThreadObj;
         private uint _hookThread;
 
         // both threads: real key presses and clicks so far (the fix types only if none came after the word), and
@@ -195,8 +197,10 @@ public sealed class LayoutFixer
         public Run(LayoutFixer owner)
         {
             _owner = owner;
-            new Thread(Work) { IsBackground = true, Name = "layout fix" }.Start();
-            new Thread(Hook) { IsBackground = true, Name = "layout fix hook" }.Start();
+            _workThread = new Thread(Work) { IsBackground = true, Name = "layout fix" };
+            _hookThreadObj = new Thread(Hook) { IsBackground = true, Name = "layout fix hook" };
+            _workThread.Start();
+            _hookThreadObj.Start();
             _ready.Wait(2000);
         }
 
@@ -204,6 +208,9 @@ public sealed class LayoutFixer
         {
             if (_hookThread != 0) Native.PostThreadMessage(_hookThread, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
             _jobs.CompleteAdding();
+            var cur = Thread.CurrentThread;
+            if (_hookThreadObj != cur) _hookThreadObj.Join(300);
+            if (_workThread != cur) _workThread.Join(300);
         }
 
         public void PostUndo() => Post(new Job(JobKind.Undo, [], IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, _clicksSeen, -1));

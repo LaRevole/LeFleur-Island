@@ -120,6 +120,16 @@ public partial class MainWindow
         return hit;
     }
 
+    private static readonly Pen HitPen8 = CreateHitPen(8.0);
+    private static readonly Pen HitPen16 = CreateHitPen(16.0);
+
+    private static Pen CreateHitPen(double thickness)
+    {
+        var pen = new Pen(Brushes.Black, thickness);
+        pen.Freeze();
+        return pen;
+    }
+
     /// <summary>The island's own outline as drawn now (with its waves, its pull towards the cursor, its ears).</summary>
     private bool OnOutline(Point screen, double pad = 0.25)
     {
@@ -130,7 +140,11 @@ public partial class MainWindow
         {
             var box = shape.Bounds;
             box.Inflate(pad, pad);
-            if (box.Contains(pt)) return shape.StrokeContains(new Pen(Brushes.Black, pad * 2), pt);
+            if (box.Contains(pt))
+            {
+                var pen = pad <= 4.0 ? HitPen8 : pad <= 8.0 ? HitPen16 : CreateHitPen(pad * 2);
+                return shape.StrokeContains(pen, pt);
+            }
         }
         return false;
     }

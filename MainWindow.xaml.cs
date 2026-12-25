@@ -3802,6 +3802,7 @@ public partial class MainWindow : Window
         ShutdownGarlandComposition();
         _media.Dispose();
         _audio.Dispose();
+        _audioProbe.Dispose();
         ShutdownChat();
         ShutdownMusicPlayer();
         _settings.Save();
@@ -3897,10 +3898,26 @@ public partial class MainWindow : Window
         CompositionTarget.Rendering += OnRendering;
     }
 
+    private void StopRendering()
+    {
+        if (!_rendering) return;
+        CompositionTarget.Rendering -= OnRendering;
+        _rendering = false;
+    }
+
+    private bool ShouldRenderMusicLoop() =>
+        _lastMedia?.IsPlaying == true && !_hidden && !_fullscreenHidden && !_gameFront
+        && (Liquid || (_settings.Reactive && !Lite && _mode == Mode.Compact));
+
     private void OnRendering(object? sender, EventArgs e) => Measure("frame: island", () => RenderFrame(e));
 
     private void RenderFrame(EventArgs e)
     {
+        if ((_hidden && Island.Visibility != Visibility.Visible) || (_fullscreenHidden && Root.Visibility != Visibility.Visible))
+        {
+            StopRendering();
+            return;
+        }
         var now = ((RenderingEventArgs)e).RenderingTime;
         if (now == _lastFrame) return;
         if (_lastFrame != TimeSpan.Zero)
@@ -3946,9 +3963,9 @@ public partial class MainWindow : Window
 
         if (_w.IsSettled && _h.IsSettled && _r.IsSettled && _y.IsSettled && !liquid && !content)
         {
-            CompositionTarget.Rendering -= OnRendering;
-            _rendering = false;
-            if (ShadowHost.CacheMode == null) ShadowHost.CacheMode = new BitmapCache();
+            StopRendering();
+            if (ShadowHost.CacheMode == null && !_hidden && !_fullscreenHidden && !_gameFront)
+                ShadowHost.CacheMode = new BitmapCache();
             UpdateShape(false);
             ShrinkWindowToPill();
             Dispatcher.InvokeAsync(CaptureFrost, System.Windows.Threading.DispatcherPriority.Background);
@@ -4805,6 +4822,13 @@ public partial class MainWindow : Window
         void Finish()
         {
             Island.Visibility = Visibility.Hidden;
+            StopRendering();
+            SetEqualizer(false);
+            SyncSeasonTimer();
+            VizControl();
+            CaptureFrost();
+            CompactFrostBuffers();
+            ShadowHost.CacheMode = null;
             // the handle waits at the top of the screen (from a side or the taskbar: at its middle)
             double cx = _edge is Edge.Free or Edge.Top ? Left + Width / 2 : _edgeScreen.Left + _edgeScreen.Width / 2;
             MoveWindow(cx - Width / 2, _edgeScreen.Top);
@@ -4847,6 +4871,10 @@ public partial class MainWindow : Window
         Emerge();   // out of a point where it stands, or out of the edge it is flush with
         if (!Attached && !_inBar) Kick(3);
         HandlePill.BeginAnimation(WidthProperty, null);
+        SyncSeasonTimer();
+        SetEqualizer(!_fullscreenHidden && !_gameFront && _lastMedia?.IsPlaying == true);
+        CaptureFrost();
+        OnTick();
     }
 
     private double MonitorTop()
@@ -4941,10 +4969,15 @@ public partial class MainWindow : Window
         {
             _fullscreenHidden = fs;
             UpdateAuraVisibility();
+            SyncSeasonTimer();
+            SetEqualizer(!fs && !_hidden && !_gameFront && _lastMedia?.IsPlaying == true);
             CaptureFrost();
             if (fs)
             {
                 if (_yield.Reset() && !_invulnerable) ClickThrough(false);
+                StopRendering();
+                CompactFrostBuffers();
+                ShadowHost.CacheMode = null;
                 Root.IsHitTestVisible = false;
                 Fade(Root, 0, 180, 0, () => { if (_fullscreenHidden) Root.Visibility = Visibility.Hidden; });
             }
@@ -4954,6 +4987,7 @@ public partial class MainWindow : Window
                 Root.IsHitTestVisible = true;
                 Fade(Root, 1, 250, 0);
                 Kick(3);
+                OnTick();
             }
         }
         // a menu of ours is open: pulling the island to the very top now would put it over that menu
@@ -4995,6 +5029,21 @@ public partial class MainWindow : Window
     {
         _tickCount++;
         UiStep("tick");
+        if (_hidden || _fullscreenHidden)
+        {
+            _timer.Tick();
+            WatchTyping();
+            KeepRepeating();
+            WatchKeyboard();
+            if (_tickCount % 8 == 0) _media.PollInBackground();
+            if (_tickCount % 4 == 0) _slowDue = true;
+            if (_slowDue && !Morphing)
+            {
+                _slowDue = false;
+                Measure("slow tick", SlowTick);
+            }
+            return;
+        }
         var now = _demoClock ?? DateTime.Now.ToString(ClockFormat, System.Globalization.CultureInfo.InvariantCulture);
         if (ExpandedTime.Text != now) ExpandedTime.Text = now;
         if (KaraokeTime.Text != now) KaraokeTime.Text = now;

@@ -131,7 +131,7 @@ public sealed class NotificationMirror
                     var stream = n.AppInfo!.DisplayInfo.GetLogo(new global::Windows.Foundation.Size(64, 64));
                     using var ras = await stream.OpenReadAsync();
                     using var s = ras.AsStreamForRead();
-                    var ms = new MemoryStream();
+                    using var ms = new MemoryStream();
                     await s.CopyToAsync(ms);
                     ms.Position = 0;
                     logo = new BitmapImage();

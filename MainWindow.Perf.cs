@@ -136,13 +136,28 @@ public partial class MainWindow
     /// </summary>
     private void WatchMemory()
     {
-        long now = Environment.TickCount64, mb;
-        try { using var p = Process.GetCurrentProcess(); mb = p.PrivateMemorySize64 / 1048576; }
+        long now = Environment.TickCount64, mb, wsMb;
+        int handles, threads;
+        uint gdi = 0, user = 0;
+        try
+        {
+            using var p = Process.GetCurrentProcess();
+            mb = p.PrivateMemorySize64 / 1048576;
+            wsMb = p.WorkingSet64 / 1048576;
+            handles = p.HandleCount;
+            threads = p.Threads.Count;
+            gdi = Native.GetGuiResources(p.Handle, 0);
+            user = Native.GetGuiResources(p.Handle, 1);
+        }
         catch { return; }
         if (_memBase == 0 || mb < _memBase || now - _memBaseAt > 120_000) { _memBase = mb; _memBaseAt = now; return; }
         if (mb - _memBase < 150) return;
         string page = _mode == Mode.Expanded ? CurrentPage.Name : _mode.ToString();
-        Log.Write($"memory: {mb} MB (+{mb - _memBase} in {(now - _memBaseAt) / 1000} s), managed {GC.GetTotalMemory(false) / 1048576} MB: {page}, " +
+        Log.Write($"memory: {mb} MB (+{mb - _memBase} in {(now - _memBaseAt) / 1000} s), ws {wsMb} MB, managed {GC.GetTotalMemory(false) / 1048576} MB, " +
+                  $"handles {handles}, GDI {gdi}, USER {user}, threads {threads}: {page}, " +
+                  $"hidden={_hidden}, fsHidden={_fullscreenHidden}, gameFront={_gameFront}, gameMode={_gameMode}, " +
+                  $"render={_rendering}, season={_seasonTimer.IsEnabled}, eq={_eqRunning}, viz={_viz.Running}, frost={_frostWant != null}, " +
+                  $"playing={_lastMedia?.IsPlaying == true} ({_lastMedia?.AppId ?? "none"}), " +
                   $"music player {(_musicWeb != null ? "open" : "closed")}, snowfall {(_snowfall != null ? "on" : "off")}, widgets {_widgets.Count}, " +
                   $"pictures in the clipboard {_clips.Count(c => c.Image != null)}, windows {Application.Current.Windows.Count}");
         _memBase = mb; _memBaseAt = now;

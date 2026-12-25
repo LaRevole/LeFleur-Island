@@ -202,10 +202,11 @@ public partial class MainWindow
         try
         {
             // keep our own small copy: the original can move or be deleted
+            using var ms = new MemoryStream(File.ReadAllBytes(dlg.FileName));
             var src = new BitmapImage();
             src.BeginInit();
             src.CacheOption = BitmapCacheOption.OnLoad;
-            src.StreamSource = new MemoryStream(File.ReadAllBytes(dlg.FileName));
+            src.StreamSource = ms;
             src.DecodePixelWidth = 1400;
             src.EndInit();
             src.Freeze();
@@ -244,10 +245,11 @@ public partial class MainWindow
         {
             try
             {
+                using var ms = new MemoryStream(File.ReadAllBytes(PhotoPath));
                 img = new BitmapImage();
                 img.BeginInit();
                 img.CacheOption = BitmapCacheOption.OnLoad;
-                img.StreamSource = new MemoryStream(File.ReadAllBytes(PhotoPath));
+                img.StreamSource = ms;
                 img.EndInit();
                 img.Freeze();
             }

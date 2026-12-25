@@ -45,14 +45,16 @@ public partial class MainWindow
         SyncTypingSoundsState();
         Log.Write("game in front: " + (on ? "glass and music effects rest" : "back to normal"));
         CaptureFrost();
-        SetEqualizer(!on && _lastMedia?.IsPlaying == true);
-        if (!on && _lastMedia?.IsPlaying == true) StartRendering();
+        bool effectsOn = !on && !_hidden && !_fullscreenHidden && _lastMedia?.IsPlaying == true;
+        SetEqualizer(effectsOn);
+        if (effectsOn && ShouldRenderMusicLoop()) StartRendering();
     }
 
     private void OnGameModeChanged(bool game)
     {
         Karaoke.LowOverhead = game || _gameFront;
         SyncTypingSoundsState();
+        SyncSeasonTimer();
         if (game && !IsToolRun) _fps.Start();
         else _fps.Stop();
         UpdateAuraVisibility();
