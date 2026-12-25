@@ -165,7 +165,7 @@ public partial class MainWindow
             if (!_settings.LikedTracks.Contains(key))
             {
                 _settings.LikedTracks.Insert(0, key);
-                _settings.LikedFrom[key] = track.Provider.Length > 0 ? track.Provider : "Shazam";
+                _settings.LikedFrom[key] = track.Provider.Length > 0 ? track.Provider : "API";
                 if (!string.IsNullOrWhiteSpace(track.SourceLink))
                     _settings.LikedLinks[key] = track.SourceLink;
                 _settings.Save();
@@ -211,7 +211,7 @@ public partial class MainWindow
         TrackRecognizerSettingsHost.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Caption"),
-            Text = L.T("РАСПОЗНАВАНИЕ ТРЕКОВ (SHAZAM / API)"),
+            Text = L.T("РАСПОЗНАВАНИЕ ТРЕКОВ (API)"),
             Margin = new Thickness(0, 0, 0, 6),
         });
         TrackRecognizerSettingsHost.Children.Add(SettingsHint(L.T("Ключи шифруются локально (DPAPI) и не попадают в экспорт конфигураций.")));

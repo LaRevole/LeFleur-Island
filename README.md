@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.5.2 update](#fork-additions-252)
+- [Fork additions & v2.5.3 update](#fork-additions-253)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,19 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-252"></a>
-## Fork additions & v2.5.2 update
+<a id="fork-additions-253"></a>
+## Fork additions & v2.5.3 update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) under **`GPL-3.0-or-later`** (upstream MIT notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.5.3, v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.5.3`:**
+    - **App Pulse — Lightweight Activity Tracker (`ActivityDb`, `ActivityTrackerService`):** dedicated **Activity** tab powered by local SQLite (`WAL`, in-memory interval merging, 60 s batched flushes, `daily_rollups`), day timeline (`00:00–24:00`), daily trend chart, browser title/domain parsing, Incognito scrubbing, excluded apps, AFK detection with fullscreen-media override, break reminders, full editor for built-in and custom categories (regex, colors, 3-state productivity; teal `#2DD4BF` for System, gray `#8E8E93` strictly for uncategorized), JSON/CSV import & export, and a master disable toggle in **Settings → General**.
+    - **Track Recognition via API (`TrackRecognizerService`):** 6-second on-demand audio capture from **system audio** or **external microphone** (quick toggle right beside **Identify** in the **Music** tab and in Settings), processed entirely in memory as mono `16 kHz` PCM WAV with zero idle overhead; supports **AudD** and **ACRCloud** with locally DPAPI-encrypted keys, auto-copy to clipboard, auto-hide status/results, and 1-click **Add to LFI Favorites**.
+    - **Atelier Sync & Lightweight Tab/Tile Backgrounds (`MainWindow.TabBackgrounds.cs`):** synced Atelier & Outfits with LFI options (`IdleOpacity`, `InvulnerableOpacity`, `GlassTint`, `ShowShadow`, `MenuButton`, schedule/country/mute/camera indicators, music waves, karaoke priority, `WheelSwitchesTabs`, `MergeTimerCalendar`), fixed `MiniArtTrack` corner-radius updates, and added per-tab & shared tile background images (one-time downscaled JPEG cache, frozen GPU textures, opacity sliders, excluded from config export).
+    - **Floating Overlay Dropdowns, Config List & Clipboard Pinning:** converted `SoftCombo` (Language, VPN, hotkeys, Configurations) into a topmost-managed floating `Popup` with LFI's slim `ThinScrollViewer`; styled the **App Volume** mixer scrollbar; added persistent **PinnedClips** (survives clears, 30-item cap, and restarts) and **Send to shelf** for file clips.
+    - **Fixes & Safety:** fixed typing sound volume resetting to `5%` on restart, fixed rapid wheel tab-switching leaving pages unclickable, fixed replacing island/tab/tile photos without WPF URI cache locks, added automatic pre-update `settings.json.bak` backups, and isolated tests via `TestSettingsGuard`.
+    - **Full Localization:** updated all 6 language files (`en`, `uk`, `de`, `es`, `pt`, `zh` — 1,794 keys each).
   - **What's New in `v2.5.2`:**
     - **Desktop Widgets System Rewrite (fixes upstream [#36](https://github.com/Fuwni/dynamic-island-windows/issues/36)):** true Z-order & Win10/11-safe occlusion detection (`WidgetPause.CoveredAbove`, per-monitor fullscreen checks), unified event-driven push updates & per-widget scheduler (`WidgetSchedule`), consistent pause contract across animations (`MusicRecordView`, `MusicBarsView`, `WaterWidget`, `BreatheWidget`), leak-free `WidgetCleanup` lifecycle, shared `_playerMedia` across music widgets, cached frozen brushes/pens, widget stats in the debug panel (`Ctrl+Alt+Shift+D`), and new `WidgetSystemTests`.
     - **Shareable Config Export/Import (`Settings.ShareableConfigKeys`):** strict allowlist ensures exported configs and saved profiles contain only LeFleur Island settings — never favorites, local paths, schedules, notes, todos, reminders, alarms, API keys, habits, or monitor coordinates.

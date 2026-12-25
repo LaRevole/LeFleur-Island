@@ -624,7 +624,7 @@
                   <Button x:Name="RecognizeSourceButton" Style="{StaticResource IconButton}" Content="&#xE7F5;" FontSize="12" Width="28" Height="28"
                           Margin="0,0,2,0" ToolTip="Источник распознавания: системный звук (нажмите для микрофона)" Click="RecognizeSource_Click"/>
                   <Button x:Name="RecognizeTrackButton" Style="{StaticResource ToolChip}" Content="Узнать" Margin="0,0,6,0"
-                          ToolTip="Распознать играющий трек по системному звуку (Shazam / API)" Click="RecognizeTrack_Click"/>
+                          ToolTip="Распознать играющий трек по аудио (API)" Click="RecognizeTrack_Click"/>
                   <Button x:Name="AmbientToggleButton" Style="{StaticResource ToolChip}" Content="Эмбиент" Margin="0,0,6,0"
                           ToolTip="Фоновый эмбиент-микшер (дождь, костёр, ветер, шум, кафе)" Click="AmbientToggle_Click"/>
                   <Button x:Name="MusicPlaylistsButton" Style="{StaticResource ToolChip}" Content="Плейлисты" Click="MusicPlaylists_Click"/>
@@ -1913,7 +1913,7 @@
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="ЗАПУСК" Margin="0,0,0,10"/>
                     <CheckBox x:Name="WidgetsEnabledSwitch" Style="{StaticResource Switch}" Click="WidgetsEnabled_Click" Content="Система виджетов на рабочем столе"/>
-                    <CheckBox x:Name="ActivityPulseEnabledSwitch" Style="{StaticResource Switch}" Click="ActivityPulseEnabled_Click" Content="Трекер активности (App Pulse / ActivityWatch)"/>
+                    <CheckBox x:Name="ActivityPulseEnabledSwitch" Style="{StaticResource Switch}" Click="ActivityPulseEnabled_Click" Content="Трекер активности (App Pulse)"/>
                     <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Click="Autostart_Click" Content="Запускать вместе с Windows"/>
                     <CheckBox x:Name="CleanDesktopSwitch" Style="{StaticResource Switch}" Click="CleanDesktopSwitch_Click"
                               Content="Чистый рабочий стол: прятать значки"/>

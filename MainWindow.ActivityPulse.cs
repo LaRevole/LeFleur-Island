@@ -555,10 +555,10 @@ public partial class MainWindow
     private void OpenActivityMenu(Button anchor, ActivityDb db, DateOnly from, DateOnly to)
     {
         var menu = new ContextMenu();
-        var imp = new MenuItem { Header = L.T("Импорт из ActivityWatch (JSON)…") };
+        var imp = new MenuItem { Header = L.T("Импорт истории (JSON)…") };
         imp.Click += (_, _) =>
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Title = L.T("Импорт ActivityWatch"), Filter = "JSON (*.json)|*.json" };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = L.T("Импорт истории"), Filter = "JSON (*.json)|*.json" };
             if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
             try
             {
@@ -568,7 +568,7 @@ public partial class MainWindow
             }
             catch (Exception ex) { ShowToast("\uE783", L.T("Не получилось"), ex.Message); }
         };
-        var expJson = new MenuItem { Header = L.T("Экспорт JSON (совместимый с AW)…") };
+        var expJson = new MenuItem { Header = L.T("Экспорт истории (JSON)…") };
         expJson.Click += (_, _) =>
         {
             var dlg = new Microsoft.Win32.SaveFileDialog { Title = L.T("Экспорт JSON"), Filter = "JSON (*.json)|*.json", FileName = $"lfi-activity-{DateTime.Now:yyyy-MM-dd}.json" };
