@@ -79,7 +79,7 @@ public static class ActivityCategories
         new() { Name = "Общение", ColorHex = "#5E5CE6", RuleRegex = @"\b(telegram|ayugram|discord|whatsapp|viber|skype|zoom|signal|element|vk|вконтакте|gmail|mail)\b", MatchField = "both", IsProductive = 0 },
         new() { Name = "Медиа", ColorHex = "#FF9F0A", RuleRegex = @"\b(youtube|twitch|netflix|kinopoisk|кинопоиск|vlc|mpv|aimp|spotify|music\.yandex|яндекс музыка|soundcloud|potplayer|mpc-hc)\b", MatchField = "both", IsProductive = -1 },
         new() { Name = "Игры", ColorHex = "#FF453A", RuleRegex = @"\b(steam|cs2|csgo|dota2|valorant|fortnite|minecraft|roblox|terraria|tmodloader|epicgames|battle\.net|riotclient|genshin|gta5|cyberpunk|eldenring|overwatch|apex|witcher|unity)\b", MatchField = "both", IsProductive = -1 },
-        new() { Name = "Система", ColorHex = "#8E8E93", RuleRegex = @"\b(explorer|taskmgr|regedit|control|systemsettings|mmc|mmc\.exe|installer|msiexec|lockapp|searchhost|shellexperiencehost)\b", MatchField = "app", IsProductive = 0 },
+        new() { Name = "Система", ColorHex = "#2DD4BF", RuleRegex = @"\b(explorer|taskmgr|regedit|control|systemsettings|mmc|mmc\.exe|installer|msiexec|lockapp|searchhost|shellexperiencehost|dynamicisland|snippingtool)\b", MatchField = "app", IsProductive = 0 },
     ];
 
     public static bool IsBrowser(string? app) =>

@@ -370,7 +370,7 @@ public partial class MainWindow
         return tile;
     }
 
-    private static readonly string[] ActivityCatColors = ["#0A84FF", "#30D158", "#BF5AF2", "#64D2FF", "#5E5CE6", "#FF9F0A", "#FF453A", "#8E8E93"];
+    private static readonly string[] ActivityCatColors = ["#0A84FF", "#30D158", "#BF5AF2", "#64D2FF", "#5E5CE6", "#FF9F0A", "#FF453A", "#2DD4BF", "#8E8E93"];
 
     private Border BuildCategoriesEditorTile(ActivityDb db)
     {
