@@ -27,17 +27,18 @@ public class V233SyncTests
 
         var root = RepoRoot();
         var csproj = File.ReadAllText(Path.Combine(root, "DynamicIsland.csproj"));
-        Assert.Contains("<Version>2.5.3</Version>", csproj);
+        Assert.Contains("<Version>2.5.3.1</Version>", csproj);
         Assert.Contains("<Product>LeFleur Island</Product>", csproj);
         Assert.Contains("<AssemblyTitle>LeFleur Island</AssemblyTitle>", csproj);
 
         var iss = File.ReadAllText(Path.Combine(root, "installer", "DynamicIsland.iss"));
-        Assert.Contains("#define AppVer \"2.5.3\"", iss);
+        Assert.Contains("#define AppVer \"2.5.3.1\"", iss);
         Assert.Contains("#define AppNum", iss);
         Assert.Contains("https://github.com/LaRevole/LeFleur-Island", iss);
         Assert.Contains("OutputBaseFilename=LeFleur-Island-{#AppVer}-setup", iss);
 
         var changelog = File.ReadAllText(Path.Combine(root, "CHANGELOG.md"));
+        Assert.Contains("## 2.5.3.1 ", changelog);
         Assert.Contains("## 2.5.3 ", changelog);
         Assert.Contains("## 2.5.2 ", changelog);
         Assert.Contains("## 2.5.1 ", changelog);

@@ -45,6 +45,67 @@ public sealed class MemoryLeakStressTests
         if (error != null) throw error;
     }
 
+    private static int Median(params int[] values)
+    {
+        Array.Sort(values);
+        return values[values.Length / 2];
+    }
+
+    private static long Median(params long[] values)
+    {
+        Array.Sort(values);
+        return values[values.Length / 2];
+    }
+
+    /// <summary>
+    /// Runs three equal batches and asserts the median delta stays bounded.
+    /// A real leak grows in every batch; a one-time init by a parallel xUnit test class only spikes one batch.
+    /// </summary>
+    private static void AssertNoSustainedLeak(
+        string label,
+        Action runBatch,
+        long maxPrivMb = 32,
+        int maxHandles = 20,
+        int maxGdi = 8,
+        int maxUser = 8,
+        int maxThreads = 6)
+    {
+        var dPriv = new long[3];
+        var dHandles = new int[3];
+        var dGdi = new int[3];
+        var dUser = new int[3];
+        var dThreads = new int[3];
+
+        for (int b = 0; b < 3; b++)
+        {
+            var before = Snapshot();
+            runBatch();
+            var after = Snapshot();
+            dPriv[b] = after.PrivMb - before.PrivMb;
+            dHandles[b] = after.Handles - before.Handles;
+            dGdi[b] = (int)after.Gdi - (int)before.Gdi;
+            dUser[b] = (int)after.User - (int)before.User;
+            dThreads[b] = after.Threads - before.Threads;
+        }
+
+        long medPriv = Median(dPriv);
+        int medHandles = Median(dHandles);
+        int medGdi = Median(dGdi);
+        int medUser = Median(dUser);
+        int medThreads = Median(dThreads);
+
+        Assert.True(medPriv <= maxPrivMb,
+            $"{label} private memory median delta {medPriv} MB exceeded {maxPrivMb} MB (batches: [{string.Join(", ", dPriv)}])");
+        Assert.True(medHandles <= maxHandles,
+            $"{label} handles median delta {medHandles} exceeded {maxHandles} (batches: [{string.Join(", ", dHandles)}])");
+        Assert.True(medGdi <= maxGdi,
+            $"{label} GDI median delta {medGdi} exceeded {maxGdi} (batches: [{string.Join(", ", dGdi)}])");
+        Assert.True(medUser <= maxUser,
+            $"{label} USER median delta {medUser} exceeded {maxUser} (batches: [{string.Join(", ", dUser)}])");
+        Assert.True(medThreads <= maxThreads,
+            $"{label} threads median delta {medThreads} exceeded {maxThreads} (batches: [{string.Join(", ", dThreads)}])");
+    }
+
     [Theory]
     [InlineData("larcorp")]
     [InlineData("lefleur")]
@@ -66,26 +127,16 @@ public sealed class MemoryLeakStressTests
                 rtb.Render(view);
             }
 
-            var before = Snapshot();
-
-            for (int i = 0; i < 200; i++)
+            AssertNoSustainedLeak($"SeasonView({kind})", () =>
             {
-                view.Compact = (i & 1) == 0;
-                view.Step(0.033);
-                rtb.Clear();
-                rtb.Render(view);
-            }
-
-            var after = Snapshot();
-
-            Assert.True(after.PrivMb - before.PrivMb <= 48,
-                $"SeasonView({kind}) private memory grew from {before.PrivMb} MB to {after.PrivMb} MB");
-            Assert.True(after.Handles - before.Handles <= 30,
-                $"SeasonView({kind}) handles grew from {before.Handles} to {after.Handles}");
-            Assert.True((int)after.Gdi - (int)before.Gdi <= 10,
-                $"SeasonView({kind}) GDI grew from {before.Gdi} to {after.Gdi}");
-            Assert.True((int)after.User - (int)before.User <= 10,
-                $"SeasonView({kind}) USER grew from {before.User} to {after.User}");
+                for (int i = 0; i < 150; i++)
+                {
+                    view.Compact = (i & 1) == 0;
+                    view.Step(0.033);
+                    rtb.Clear();
+                    rtb.Render(view);
+                }
+            });
         });
     }
 
@@ -109,26 +160,17 @@ public sealed class MemoryLeakStressTests
                 rtb.Render(view);
             }
 
-            var before = Snapshot();
-
-            for (int i = 0; i < 150; i++)
+            int seq = 0;
+            AssertNoSustainedLeak("KaraokeView", () =>
             {
-                view.SetLine($"Simulating track lyric line #{i} — test", TimeSpan.FromSeconds(i * 3), TimeSpan.FromSeconds((i + 1) * 3));
-                view.Sync(TimeSpan.FromSeconds(i * 3 + 1.5), playing: true);
-                rtb.Clear();
-                rtb.Render(view);
-            }
-
-            var after = Snapshot();
-
-            Assert.True(after.PrivMb - before.PrivMb <= 48,
-                $"KaraokeView private memory grew from {before.PrivMb} MB to {after.PrivMb} MB");
-            Assert.True(after.Handles - before.Handles <= 30,
-                $"KaraokeView handles grew from {before.Handles} to {after.Handles}");
-            Assert.True((int)after.Gdi - (int)before.Gdi <= 10,
-                $"KaraokeView GDI grew from {before.Gdi} to {after.Gdi}");
-            Assert.True((int)after.User - (int)before.User <= 10,
-                $"KaraokeView USER grew from {before.User} to {after.User}");
+                for (int i = 0; i < 100; i++, seq++)
+                {
+                    view.SetLine($"Simulating track lyric line #{seq} — test", TimeSpan.FromSeconds(seq * 3), TimeSpan.FromSeconds((seq + 1) * 3));
+                    view.Sync(TimeSpan.FromSeconds(seq * 3 + 1.5), playing: true);
+                    rtb.Clear();
+                    rtb.Render(view);
+                }
+            });
         });
     }
 
@@ -140,21 +182,16 @@ public sealed class MemoryLeakStressTests
         fixer.Start();
         fixer.Stop();
 
-        var before = Snapshot();
-
-        for (int i = 0; i < 15; i++)
+        AssertNoSustainedLeak("LayoutFixer", () =>
         {
-            fixer.Start();
-            Thread.Sleep(25);
-            fixer.Stop();
-        }
-
-        var after = Snapshot();
+            for (int i = 0; i < 10; i++)
+            {
+                fixer.Start();
+                Thread.Sleep(20);
+                fixer.Stop();
+            }
+        });
 
         Assert.False(fixer.Running);
-        Assert.True(after.Handles - before.Handles <= 30,
-            $"LayoutFixer rapid toggle handles grew from {before.Handles} to {after.Handles}");
-        Assert.True(after.Threads - before.Threads <= 6,
-            $"LayoutFixer rapid toggle threads grew from {before.Threads} to {after.Threads}");
     }
 }
