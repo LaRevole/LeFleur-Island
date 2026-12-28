@@ -185,9 +185,14 @@ public partial class MainWindow
 
         ClaudeGlowSwitch.IsChecked = _settings.ClaudeGlow;
         CleanDesktopSwitch.IsChecked = _settings.CleanDesktop;
+        DeviceBatteriesSwitch.IsChecked = _settings.DeviceBatteries;
         HandDrawnSwitch.IsChecked = _settings.HandDrawn;
         GameStatsSwitch.IsChecked = _settings.GameStats;
+        AutoGameModeSwitch.IsChecked = _settings.AutoGameMode;
         GameOnlyListedSwitch.IsChecked = _settings.GameStatsOnlyListed;
+        SteamDownloadsSwitch.IsChecked = _settings.SteamDownloads;
+        MatchFoundSwitch.IsChecked = _settings.MatchFoundAlerts;
+        GameStateStatsSwitch.IsChecked = _settings.GameStateStats;
         RefreshGameAppsBlock();
         LockSwitch.IsChecked = _settings.LockPosition;
         SmartSwitch.IsChecked = _settings.SmartIsland;
@@ -420,7 +425,28 @@ public partial class MainWindow
         }
         _settings.HideInFullscreen = FullscreenSwitch.IsChecked == true;
         _settings.GameStats = GameStatsSwitch.IsChecked == true;
+        _settings.AutoGameMode = AutoGameModeSwitch.IsChecked == true;
         _settings.GameStatsOnlyListed = GameOnlyListedSwitch.IsChecked == true;
+        SyncTypingSoundsState();
+        SyncAutoGameMode();
+        bool steamOn = SteamDownloadsSwitch.IsChecked == true;
+        if (_settings.SteamDownloads != steamOn)
+        {
+            _settings.SteamDownloads = steamOn;
+            if (!steamOn) _steam.Reset();
+        }
+        bool matchOn = MatchFoundSwitch.IsChecked == true;
+        if (_settings.MatchFoundAlerts != matchOn)
+        {
+            _settings.MatchFoundAlerts = matchOn;
+            if (!matchOn) _matchFound.Reset();
+        }
+        bool gsiOn = GameStateStatsSwitch.IsChecked == true;
+        if (_settings.GameStateStats != gsiOn)
+        {
+            _settings.GameStateStats = gsiOn;
+            SyncGameStateService();
+        }
         RefreshGameAppsBlock();
         Remeasure();
         _settings.LockPosition = LockSwitch.IsChecked == true;

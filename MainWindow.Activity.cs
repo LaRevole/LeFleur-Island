@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using DynamicIsland.Services;
@@ -13,6 +13,73 @@ namespace DynamicIsland;
 public partial class MainWindow
 {
     private readonly ProgressWatcher _progress = new();
+    private readonly SteamDownloadService _steam = new();
+    private readonly MatchFoundService _matchFound = new();
+    private readonly GameStateService _gsi = new();
+    private bool _steamBusy;
+
+    private void InitGameIntegrations()
+    {
+        _steam.Completed += done =>
+        {
+            if (!_settings.SteamDownloads || FocusMode.IsOn) return;
+            string title = done.IsNewInstall ? L.T("Игра установлена") : L.T("Обновление завершено");
+            ShowToast("\uE73E", title, done.Name, null, (Brush)FindResource("Accent"), ms: 5500, keep: true);
+        };
+
+        _gsi.Changed += () => { if (!_shutDown) Dispatcher.BeginInvoke(UpdateLive); };
+        _gsi.AceScored += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (!_settings.GameStateStats) return;
+            ShowToast("\uE945", L.T("ЭЙС!"), L.T("5 убийств за раунд"), null, CreateFrozenBrush(0xFF, 0xD6, 0x0A), ms: 4000, keep: true);
+        });
+        _gsi.MatchFinished += snap => Dispatcher.BeginInvoke(() =>
+        {
+            if (!_settings.GameStateStats) return;
+            string title = snap.Won ? L.T("Победа!") : L.T("Поражение");
+            string sub = snap.Game == "cs2"
+                ? $"{snap.OurScore}:{snap.EnemyScore} · {snap.Kills}/{snap.Deaths}/{snap.Assists}"
+                : $"{(snap.Hero.Length > 0 ? snap.Hero + " · " : "")}{snap.Kills}/{snap.Deaths}/{snap.Assists}";
+            var color = snap.Won ? CreateFrozenBrush(0x30, 0xD1, 0x58) : CreateFrozenBrush(0xFF, 0x45, 0x3A);
+            ShowToast(snap.Won ? "\uE734" : "\uE7FC", title, sub, null, color, ms: 9000, keep: true);
+        });
+
+        SyncGameStateService();
+    }
+
+    private void SyncGameStateService()
+    {
+        if (IsToolRun) return;
+        if (_settings.GameStateStats)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.GameStateToken))
+            {
+                _settings.GameStateToken = GameStateService.GenerateToken();
+                if (!Settings.ReadOnly) _settings.Save();
+            }
+            if (!_gsi.IsRunning)
+                _ = Task.Run(() => _gsi.Start(_settings.GameStatePort, _settings.GameStateToken));
+        }
+        else
+        {
+            if (_gsi.IsRunning)
+                _ = Task.Run(() => _gsi.Stop(removeConfigs: true));
+        }
+    }
+
+    private void OnMatchFlash(IntPtr window)
+    {
+        if (!_settings.MatchFoundAlerts || Settings.Safe || _demoMedia != null || window == IntPtr.Zero || window == _hwnd) return;
+        var alert = _matchFound.HandleShellFlash(window, Native.GetForegroundWindow());
+        if (alert == null) return;
+
+        Log.Write("match found: " + alert.GameName);
+        if (!FocusMode.IsOn) System.Media.SystemSounds.Exclamation.Play();
+        var green = Color.FromRgb(0x30, 0xD1, 0x58);
+        FlashEdge(green);
+        ShowToast("\uE7FC", L.T("Матч найден!"), L.F("{0} · нажмите, чтобы открыть", alert.GameName),
+            () => MatchFoundService.FocusGameWindow(alert.Window), new SolidColorBrush(green), ms: 12000, keep: true, glow: green);
+    }
 
     // ------------------------------------------------------------------ a messenger blinks in the taskbar
 
@@ -45,6 +112,7 @@ public partial class MainWindow
 
     private void OnWindowFlash(IntPtr window)
     {
+        OnMatchFlash(window);
         if (!FlashFallback || _demoMedia != null || window == IntPtr.Zero || window == _hwnd) return;
         if (window == Native.GetForegroundWindow()) return;   // you are looking at it
         string name;

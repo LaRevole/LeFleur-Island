@@ -100,6 +100,14 @@ public sealed class ScheduleItem
     public List<int> Days { get; set; } = [];
 }
 
+public sealed class CustomVoiceCommand
+{
+    public string Phrase { get; set; } = "";
+    /// <summary>"app", "url", or "search".</summary>
+    public string Action { get; set; } = "app";
+    public string Target { get; set; } = "";
+}
+
 public sealed class CustomTheme
 {
     public string Id { get; set; } = "";
@@ -387,6 +395,48 @@ public sealed class Settings
     public bool GameStatsOnlyListed { get; set; }
     /// <summary>Programs (exe names without .exe) that get the FPS pill when <see cref="GameStatsOnlyListed"/> is on.</summary>
     public List<string> GameStatsApps { get; set; } = [];
+    /// <summary>Track active Steam downloads and updates in the compact pill with a completion toast.</summary>
+    public bool SteamDownloads { get; set; } = true;
+    /// <summary>Show an urgent alert when a minimized supported game flashes in the taskbar ("Match found").</summary>
+    public bool MatchFoundAlerts { get; set; } = true;
+    /// <summary>Enable live CS2 and Dota 2 match stats via local Valve Game State Integration (opt-in).</summary>
+    public bool GameStateStats { get; set; }
+    /// <summary>Local auth token for Valve Game State Integration (never exported in shareable configs).</summary>
+    public string GameStateToken { get; set; } = "";
+    /// <summary>Local loopback port for Valve Game State Integration.</summary>
+    public int GameStatePort { get; set; } = 29341;
+    /// <summary>Show battery levels for connected Bluetooth devices, gamepads and supported wireless peripherals.</summary>
+    public bool DeviceBatteries { get; set; } = true;
+    /// <summary>Enable offline on-device TinyASR recognition (Push-to-Talk and voice memo transcription).</summary>
+    public bool TinyAsrEnabled { get; set; }
+    /// <summary>Path to the uncompressed TinyASR model file (.tzf).</summary>
+    public string TinyAsrModelPath { get; set; } = "";
+    /// <summary>Path to silero_vad.onnx (v5 or v6) required by tinyasr_load_file.</summary>
+    public string TinyAsrVadPath { get; set; } = "";
+    /// <summary>Optional path to tinyasr.dll (defaults to app folder or %APPDATA%\DynamicIsland\tinyasr\tinyasr.dll).</summary>
+    public string TinyAsrDllPath { get; set; } = "";
+    /// <summary>Single recognition language code for TinyASR ("ru", "en", or "uk").</summary>
+    public string TinyAsrLanguage { get; set; } = "ru";
+    /// <summary>Push-to-Talk global hotkey for offline voice control.</summary>
+    public string TinyAsrHotkey { get; set; } = "Ctrl+Alt+V";
+    /// <summary>When recognized speech is not a command, copy it to the clipboard.</summary>
+    public bool TinyAsrCopyFallback { get; set; } = true;
+    /// <summary>Enable optional local DPDFNet ONNX speech denoising before TinyASR recognition.</summary>
+    public bool TinyAsrDenoiseEnabled { get; set; }
+    /// <summary>Path to the DPDFNet streaming ONNX model (e.g. baseline.onnx or dpdfnet2.onnx).</summary>
+    public string TinyAsrDenoiserModelPath { get; set; } = "";
+    /// <summary>Enable hands-free wake-word activation using TinyASR (uses energy gating for near-zero idle CPU).</summary>
+    public bool TinyAsrWakeWordEnabled { get; set; }
+    /// <summary>Wake phrase used for hands-free voice activation (default: "остров").</summary>
+    public string TinyAsrWakeWord { get; set; } = "остров";
+    /// <summary>When recording in the Voice tab, also save a DPDFNet-cleaned copy beside the raw WAV.</summary>
+    public bool VoiceRecCleanMode { get; set; }
+    /// <summary>Temporarily duck system volume while listening for Push-to-Talk or wake-word follow-up.</summary>
+    public bool TinyAsrDuckAudio { get; set; } = true;
+    /// <summary>Automatically pause wake-word, mute typing sounds and trim idle WebView2 memory while a game is in front.</summary>
+    public bool AutoGameMode { get; set; }
+    /// <summary>User-defined offline voice commands (phrase -> app, URL, or browser search). Local only.</summary>
+    public List<CustomVoiceCommand> CustomVoiceCommands { get; set; } = [];
     public bool Karaoke { get; set; } = true;
     /// <summary>Keep active karaoke lyrics above other live activities in the compact pill.</summary>
     public bool KaraokePriority { get; set; }
@@ -794,6 +844,14 @@ public sealed class Settings
         var own = JsonSerializer.SerializeToNode(this) as JsonObject;
         ShowLevels = false;
         ShowProgress = false;
+        SteamDownloads = false;
+        MatchFoundAlerts = false;
+        GameStateStats = false;
+        DeviceBatteries = false;
+        TinyAsrEnabled = false;
+        TinyAsrDenoiseEnabled = false;
+        TinyAsrWakeWordEnabled = false;
+        AutoGameMode = false;
         FollowMonitor = false;
         Karaoke = false;
         PillExtra = 0;
@@ -953,6 +1011,9 @@ public sealed class Settings
         nameof(ShowKeyboardLayout), nameof(ShowDiscordCall), nameof(DiscordSidePill),
         nameof(ShowCameraSideDot), nameof(ShowMicMuteDot), nameof(ShowSoundMuteDot), nameof(ShowCountryIndicator),
         nameof(SmartIsland), nameof(GameStats), nameof(GameStatsOnlyListed),
+        nameof(SteamDownloads), nameof(MatchFoundAlerts), nameof(GameStateStats), nameof(DeviceBatteries),
+        nameof(TinyAsrEnabled), nameof(TinyAsrLanguage), nameof(TinyAsrHotkey), nameof(TinyAsrCopyFallback),
+        nameof(TinyAsrDenoiseEnabled), nameof(TinyAsrWakeWordEnabled), nameof(TinyAsrWakeWord), nameof(TinyAsrDuckAudio), nameof(VoiceRecCleanMode), nameof(AutoGameMode),
         nameof(Karaoke), nameof(KaraokePriority), nameof(ShowDataWithKaraoke),
         nameof(MirrorNotifications), nameof(MirrorAllApps),
         nameof(ClipboardHistory), nameof(ClipboardImages), nameof(WatchDownloads), nameof(HardwareMonitor),

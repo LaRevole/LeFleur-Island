@@ -319,6 +319,7 @@ public partial class MainWindow
         BatteryLine.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;
         if (battery is { } b)
             BatteryLine.Text = b.Charging ? L.F("Батарея {0}% · заряжается", b.Percent) : L.F("Батарея {0}%", b.Percent);
+        RenderDeviceBatteries();
     }
 
     private async Task ToggleRadio(RadioKind kind)
@@ -427,6 +428,325 @@ public partial class MainWindow
         if (!RunWithModalDialog(() => dlg.ShowDialog() == true)) return;
         var name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
         SetVpnApp(name, dlg.FileName);
+    }
+
+    // ------------------------------------------------------------------ external device batteries
+
+    private readonly DeviceBatteryService _deviceBatteries = new();
+
+    private bool _hasCheckedBatteries;
+    private bool _hasG435;
+    private Border? _deviceBubble, _deviceBubbleBadge;
+    private System.Windows.Shapes.Ellipse? _deviceBubbleRing;
+    private TextBlock? _deviceBubbleIcon;
+    private DispatcherTimer? _deviceBubbleTimer;
+    private bool _deviceBubbleShown;
+
+    private void InitDeviceBatteries()
+    {
+        if (IsToolRun) return;
+        _deviceBatteries.Changed += () => { if (!_shutDown) _ = Dispatcher.BeginInvoke(RenderDeviceBatteries); };
+        _deviceBatteries.DeviceConnected += d =>
+        {
+            if (!_settings.DeviceBatteries || FocusMode.IsOn || _shutDown) return;
+            _ = Dispatcher.BeginInvoke(() => ShowDeviceBubble(d, connected: true));
+        };
+        _deviceBatteries.DeviceDisconnected += d =>
+        {
+            if (!_settings.DeviceBatteries || FocusMode.IsOn || _shutDown) return;
+            _ = Dispatcher.BeginInvoke(() => ShowDeviceBubble(d, connected: false));
+        };
+        _deviceBatteries.LowBattery += d =>
+        {
+            if (!_settings.DeviceBatteries || FocusMode.IsOn || _shutDown) return;
+            _ = Dispatcher.BeginInvoke(() => ShowToast(d.Glyph, L.T("Низкий заряд устройства"),
+                $"{d.Name} · {d.Percent}%", () => OpenTab(TabSystem),
+                CreateFrozenBrush(0xFF, d.Percent <= 10 ? (byte)0x45 : (byte)0x9F, d.Percent <= 10 ? (byte)0x3A : (byte)0x0A),
+                ms: 6000, keep: true));
+        };
+        RenderDeviceBatteries();
+        if (_settings.DeviceBatteries && !Settings.Safe)
+        {
+            _deviceBatteries.StartWatchers();
+            _ = RefreshDeviceBatteriesAsync();
+        }
+    }
+
+    private void EnsureDeviceBubble()
+    {
+        if (_deviceBubble != null) return;
+        if (_sideLayer == null)
+        {
+            _sideLayer = new Canvas { Opacity = _invulnerable ? InvulnerableAlpha : 1.0, IsHitTestVisible = !_invulnerable };
+            Root.Children.Add(_sideLayer);
+        }
+
+        // Exact LFI style (matches DiscordPill & MicMuteBadge): 36x36 outer IslandBg circle with 1px GlassRim,
+        // 3px padding -> exact 28x28 centered content slot (zero overflow or clipping on any side/DPI).
+        _deviceBubbleRing = new System.Windows.Shapes.Ellipse
+        {
+            StrokeThickness = 1.75,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            IsHitTestVisible = false,
+        };
+
+        _deviceBubbleIcon = new TextBlock
+        {
+            FontFamily = (FontFamily)FindResource("IconFont"),
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        _deviceBubbleBadge = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(11),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _deviceBubbleIcon,
+            IsHitTestVisible = false,
+        };
+
+        var inner = new Grid
+        {
+            Width = 28,
+            Height = 28,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        inner.Children.Add(_deviceBubbleRing);
+        inner.Children.Add(_deviceBubbleBadge);
+
+        _deviceBubble = new Border
+        {
+            Width = 36,
+            Height = 36,
+            CornerRadius = new CornerRadius(18),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(3),
+            Cursor = Cursors.Hand,
+            Opacity = 0,
+            Visibility = Visibility.Collapsed,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new ScaleTransform(0.6, 0.6),
+            UseLayoutRounding = true,
+            Child = inner,
+        };
+        _deviceBubble.SetResourceReference(Border.BackgroundProperty, "IslandBg");
+        _deviceBubble.SetResourceReference(Border.BorderBrushProperty, "GlassRim");
+        _deviceBubble.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            HideDeviceBubble();
+            OpenTab(TabSystem);
+        };
+        _sideLayer.Children.Add(_deviceBubble);
+
+        _deviceBubbleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2800) };
+        _deviceBubbleTimer.Tick += (_, _) => HideDeviceBubble();
+    }
+
+    private void ShowDeviceBubble(DeviceBatteryService.DeviceInfo d, bool connected)
+    {
+        if (_hidden || _fullscreenHidden || !IsLoaded) return;
+        EnsureDeviceBubble();
+
+        var (r, g, b) = connected
+            ? d.Percent <= 15 ? ((byte)0xFF, (byte)0x45, (byte)0x3A)
+              : d.Percent <= 30 ? ((byte)0xFF, (byte)0x9F, (byte)0x0A)
+              : ((byte)0x30, (byte)0xD1, (byte)0x58)
+            : ((byte)0x8E, (byte)0x8E, (byte)0x93);
+
+        var accent = CreateFrozenBrush(r, g, b);
+        var tint = new SolidColorBrush(Color.FromArgb(connected ? (byte)0x33 : (byte)0x22, r, g, b));
+        tint.Freeze();
+
+        _deviceBubbleIcon!.Text = d.Glyph;
+        _deviceBubbleIcon.Foreground = connected ? accent : CreateFrozenBrush(0xAE, 0xAE, 0xB2);
+        _deviceBubbleBadge!.Background = tint;
+        _deviceBubbleRing!.Stroke = accent;
+        _deviceBubbleRing.Opacity = connected ? 0.95 : 0.65;
+        _deviceBubble!.ToolTip = connected
+            ? $"{d.Name} · {d.Percent}%{(d.Charging ? " ⚡" : "")} ({L.T("Устройство подключено")})"
+            : $"{d.Name} ({L.T("Устройство отключено")})";
+
+        if (!PlaceBeside(_deviceBubble, SideTaken, allowLeftFallback: true)) return;
+
+        bool wasShown = _deviceBubbleShown;
+        _deviceBubbleShown = true;
+        _deviceBubble.Visibility = Visibility.Visible;
+        _deviceBubble.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 150)));
+        var pop = new DoubleAnimation(wasShown ? 1.12 : 0.6, 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 280))
+        {
+            EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut },
+        };
+        ((ScaleTransform)_deviceBubble.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        ((ScaleTransform)_deviceBubble.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+
+        _deviceBubbleTimer!.Stop();
+        _deviceBubbleTimer.Start();
+    }
+
+    private void HideDeviceBubble()
+    {
+        _deviceBubbleTimer?.Stop();
+        if (!_deviceBubbleShown || _deviceBubble == null) return;
+        _deviceBubbleShown = false;
+        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 180));
+        fade.Completed += (_, _) => { if (!_deviceBubbleShown) _deviceBubble.Visibility = Visibility.Collapsed; };
+        _deviceBubble.BeginAnimation(OpacityProperty, fade);
+        var shrink = new DoubleAnimation(0.6, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 180));
+        ((ScaleTransform)_deviceBubble.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+        ((ScaleTransform)_deviceBubble.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+    }
+
+    /// <summary>Keeps external side toast and side device circle aligned as the island morphs or settles.</summary>
+    private void SyncSideOverlays()
+    {
+        if (_sideToast?.IsShown == true && IsLoaded && PresentationSource.FromVisual(Island) != null)
+        {
+            try
+            {
+                var tl = Island.PointToScreen(new Point(0, 0));
+                var br = Island.PointToScreen(new Point(Island.ActualWidth, Island.ActualHeight));
+                _sideToast.AnchorTo(new Rect(tl, br));
+            }
+            catch { /* window closing */ }
+        }
+        if (_deviceBubbleShown && _deviceBubble != null && IsLoaded)
+            PlaceBeside(_deviceBubble, SideTaken, allowLeftFallback: true);
+    }
+
+    private async Task RefreshDeviceBatteriesAsync()
+    {
+        if (!_settings.DeviceBatteries) { RenderDeviceBatteries(); return; }
+        var g435Task = Task.Run(() => HeadsetBattery.HasDevice(0x0ACB));
+        await _deviceBatteries.RefreshAsync();
+        _hasG435 = await g435Task;
+        _hasCheckedBatteries = true;
+        if (!_shutDown) _ = Dispatcher.BeginInvoke(RenderDeviceBatteries);
+    }
+
+    private void RenderDeviceBatteries()
+    {
+        if (BatteryRows == null || BatteryText == null) return;
+        BatteryRefreshBtn.Visibility = _settings.DeviceBatteries ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!_settings.DeviceBatteries)
+        {
+            BatteryRows.Visibility = Visibility.Collapsed;
+            BatteryRows.Children.Clear();
+            BatteryText.Visibility = Visibility.Visible;
+            BatteryText.Text = L.T("Выключено в настройках.");
+            return;
+        }
+
+        var items = _demoMedia != null ? [] : _deviceBatteries.Current;
+        if (items.Count == 0)
+        {
+            BatteryRows.Visibility = Visibility.Collapsed;
+            BatteryRows.Children.Clear();
+            BatteryText.Visibility = Visibility.Visible;
+            BatteryText.Text = !_hasCheckedBatteries
+                ? L.T("Проверяю…")
+                : _hasG435
+                    ? L.T("Logitech G435 не передаёт заряд компьютеру — даже G HUB его не показывает. Здесь появятся устройства, которые умеют сообщать заряд.")
+                    : L.T("Нет устройств, которые сообщают заряд.");
+            return;
+        }
+
+        BatteryText.Visibility = Visibility.Collapsed;
+        BatteryRows.Visibility = Visibility.Visible;
+        BatteryRows.Children.Clear();
+        var iconFont = (FontFamily)FindResource("IconFont");
+        var fg = (Brush)FindResource("Fg");
+
+        foreach (var d in items)
+        {
+            var color = d.Charging
+                ? CreateFrozenBrush(0x30, 0xD1, 0x58)
+                : d.Percent <= 15
+                    ? CreateFrozenBrush(0xFF, 0x45, 0x3A)
+                    : d.Percent <= 35
+                        ? CreateFrozenBrush(0xFF, 0x9F, 0x0A)
+                        : CreateFrozenBrush(0x30, 0xD1, 0x58);
+
+            var pctText = new TextBlock
+            {
+                Text = d.Charging ? $"{d.Percent}% ⚡" : $"{d.Percent}%",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = color,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            DockPanel.SetDock(pctText, Dock.Right);
+
+            var iconText = new TextBlock
+            {
+                Text = d.Glyph,
+                FontFamily = iconFont,
+                FontSize = 12.5,
+                Foreground = fg,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 7, 0),
+                Width = 16,
+                TextAlignment = TextAlignment.Center,
+            };
+            DockPanel.SetDock(iconText, Dock.Left);
+
+            var row = new DockPanel
+            {
+                Margin = new Thickness(0, 2, 0, 2),
+                ToolTip = $"{d.Name} · {d.Percent}%{(d.Charging ? " · " + L.T("заряжается") : "")} ({d.Source})",
+            };
+            row.Children.Add(pctText);
+            row.Children.Add(iconText);
+            row.Children.Add(new TextBlock
+            {
+                Text = d.Name,
+                FontSize = 12,
+                Foreground = fg,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            BatteryRows.Children.Add(row);
+        }
+        Remeasure();
+    }
+
+    private void DeviceBatteriesRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_settings.DeviceBatteries) return;
+        _ = RefreshDeviceBatteriesAsync();
+    }
+
+    private void DeviceBatteriesSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.DeviceBatteries = DeviceBatteriesSwitch.IsChecked == true;
+        _settings.Save();
+        if (_settings.DeviceBatteries)
+        {
+            _deviceBatteries.StartWatchers();
+            _ = RefreshDeviceBatteriesAsync();
+        }
+        else _deviceBatteries.Reset();
+        RenderDeviceBatteries();
+    }
+
+    private void SaveDesktopIcons_Click(object sender, RoutedEventArgs e)
+    {
+        int count = CleanDesktop.SaveSnapshotToDisk();
+        ShowToast("\uE74E", count > 0 ? L.F("Позиции иконок сохранены ({0})", count) : L.T("Не удалось прочитать иконки"), null);
+    }
+
+    private void RestoreDesktopIcons_Click(object sender, RoutedEventArgs e)
+    {
+        int moved = CleanDesktop.RestoreSnapshotFromDisk();
+        ShowToast("\uE72C", moved > 0 ? L.F("Восстановлено иконок: {0}", moved) : L.T("Иконки уже на своих местах"), null);
     }
 
     // ------------------------------------------------------------------ clean desktop

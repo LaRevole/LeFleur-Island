@@ -162,4 +162,86 @@ public sealed class ActivityPulseTests : IDisposable
         Assert.Equal("Работа и проекты", updated!.Name);
         Assert.Equal(600, db.GetSummary(DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).ProductiveSec);
     }
+
+    [Fact]
+    public void ActivityDb_CategoriesAreCaseInsensitive_AndDeduplicateLegacyRows()
+    {
+        using var db = new ActivityDb(_dbPath);
+        int baseCount = db.GetCategories().Count;
+
+        long id1 = db.UpsertCategory(new ActivityCategory { Name = "Учёба", RuleRegex = "anki", ColorHex = "#0A84FF", IsProductive = 1 });
+        long id2 = db.UpsertCategory(new ActivityCategory { Name = "учёба", RuleRegex = "anki|duolingo", ColorHex = "#30D158", IsProductive = 1 });
+        long id3 = db.UpsertCategory(new ActivityCategory { Name = "УЧЁБА", RuleRegex = "anki|duolingo|coursera", ColorHex = "#30D158", IsProductive = 1 });
+
+        Assert.Equal(id1, id2);
+        Assert.Equal(id1, id3);
+        Assert.Equal(baseCount + 1, db.GetCategories().Count);
+
+        // Renaming another category to collide case-insensitively is rejected cleanly.
+        var otherId = db.UpsertCategory(new ActivityCategory { Name = "Хобби", RuleRegex = "paint", ColorHex = "#FF9F0A" });
+        var other = db.GetCategories().First(c => c.Id == otherId);
+        other.Name = "учёба";
+        Assert.Throws<InvalidOperationException>(() => db.UpdateCategory(other));
+
+        // Top titles group case-insensitively.
+        long t0 = new DateTimeOffset(DateTime.Today.AddHours(12), TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUnixTimeSeconds();
+        db.FlushEvents([
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0, 120, "chrome", "GitHub", false, null),
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0 + 120, 180, "chrome", "github", false, null),
+        ]);
+        var titles = db.GetTopTitlesForApp(DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today), "chrome");
+        Assert.Single(titles);
+        Assert.Equal(300, titles[0].Seconds);
+    }
+
+    [Fact]
+    public void ActivityDb_IncrementalRollupsCoalescingAndSnapshot()
+    {
+        using var db = new ActivityDb(_dbPath);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        long t0 = new DateTimeOffset(DateTime.Today.AddHours(14), TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUnixTimeSeconds();
+
+        // Two separate flushes accumulate incrementally without losing earlier counts.
+        db.FlushEvents([
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0, 100, "code", "A.cs", false, null),
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0 + 110, 200, "code", "A.cs", false, null),
+        ]);
+        db.FlushEvents([
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0 + 320, 300, "code", "B.cs", false, null),
+        ]);
+
+        var snap = db.GetSnapshot(today, today, today, today.AddDays(-6), today, 10);
+        Assert.Equal(600, snap.Summary.ActiveSec);
+        Assert.Equal(7, snap.Trend.Count);
+        Assert.Equal(600, snap.Trend[^1].ActiveSec);
+        // Adjacent same-app segments within 60 s gap coalesce into a single timeline bar.
+        Assert.Single(snap.Timeline);
+        Assert.Equal(620, snap.Timeline[0].DurationSec);
+    }
+
+    [Fact]
+    public void ActivityDb_RejectsInvalidRegex_AndPrefersCategorizedTopApp()
+    {
+        Assert.True(ActivityCategories.IsValidRegex(@"\b(terraria|steam)\b", out _));
+        Assert.False(ActivityCategories.IsValidRegex(@"\b(terraria)|steam)\b", out _));
+
+        using var db = new ActivityDb(_dbPath);
+        Assert.Throws<ArgumentException>(() => db.UpsertCategory(new ActivityCategory
+        {
+            Name = "BadCat",
+            RuleRegex = @"\b(terraria)|steam)\b",
+        }));
+
+        // Even if an app has both uncategorized (0) and categorized rollup rows, GetTopApps chooses the category.
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        long t0 = new DateTimeOffset(DateTime.Today.AddHours(15), TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUnixTimeSeconds();
+        var gameCat = db.GetCategories().First(c => c.Name == "Игры");
+        db.FlushEvents([
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0, 300, "terraria", "Terraria", false, 0),
+            new ActivityEventRow(0, ActivityDb.WindowBucketId, t0 + 300, 120, "terraria", "Terraria", false, gameCat.Id),
+        ]);
+        var top = db.GetTopApps(today, today, 10).First(a => a.App == "terraria");
+        Assert.Equal(420, top.Seconds);
+        Assert.Equal("Игры", top.CategoryName);
+    }
 }

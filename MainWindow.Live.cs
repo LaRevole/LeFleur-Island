@@ -65,6 +65,8 @@ public partial class MainWindow
                 ShowToast("\uE73E", L.T("Готово"), ProgressWatcher.Friendly(app), null, (Brush)FindResource("Accent"), ms: 4000, keep: true);
         };
         Safely("shell hook", InitShellHook);
+        Safely("game integrations", InitGameIntegrations);
+        Safely("device batteries", InitDeviceBatteries);
         Safely("check page", InitSelfCheck);
         Safely("widgets", InitWidgets);
         Safely("system settings", WatchSystemSettings);
@@ -108,6 +110,8 @@ public partial class MainWindow
                 if (_gameText == null || _tickCount % 4 == 0) _gameText = GameStatsText(gs);   // once a second: every change redraws the window over the game
                 lives.Add(("game", "\uE7FC", _gameText, -1, ringBrush));
             }
+            if (_settings.GameStateStats && GameStateService.FormatPillText(_gsi.Current, DateTime.Now) is { } matchText)
+                lives.Add(("match", "\uE7FC", matchText, -1, ringBrush));
             if (_timer.Active)
             {
                 var b = _timer.Kind == TimerKind.Pomodoro && !_timer.PomodoroWork ? (Brush)FindResource("AccentBlue") : ringBrush;
@@ -128,6 +132,11 @@ public partial class MainWindow
                 lives.Add(("download", "\uE896",
                            L.F("{0} · {1}/с", Shorten(d.Name, 22), DownloadWatcher.FormatBytes(d.BytesPerSecond)) + (d.Count > 1 ? L.F(" · ещё {0}", d.Count - 1) : ""),
                            (_tickCount % 8) / 8.0, (Brush)FindResource("AccentBlue")));
+            if (_settings.SteamDownloads && _steam.Current is { } sj)
+                lives.Add(("steam", sj.Phase == SteamDownloadService.JobPhase.Installing ? "\uE895" : "\uE896",
+                           SteamDownloadService.FormatPillText(sj),
+                           sj.Percent is int steamPct ? Math.Max(0.02, steamPct / 100.0) : (_tickCount % 8) / 8.0,
+                           (Brush)FindResource("AccentBlue")));
             if (_settings.ShowProgress && _progress.Current is { } job)
                 lives.Add(("progress", job.App.Equals("explorer", StringComparison.OrdinalIgnoreCase) ? "\uE8C8" : "\uE895",
                            $"{ProgressWatcher.Friendly(job.App)} · {job.Percent}%", Math.Max(0.02, job.Percent / 100.0), (Brush)FindResource("AccentBlue")));
@@ -415,6 +424,27 @@ public partial class MainWindow
                 Measure("progress watcher", () => _progress.Apply(t.Result));
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
+        // Poll every 1 s while Steam is actively downloading so speed & percent stay crisp; every 3 s while idle.
+        if (_settings.SteamDownloads && !_gameMode && _demoMedia == null && !_steamBusy && (_steam.Current != null || _slowCount % 3 == 1))
+        {
+            _steamBusy = true;
+            _ = Task.Run(_steam.Scan).ContinueWith(t =>
+            {
+                _steamBusy = false;
+                if (t.IsFaulted) { Log.Write("steam: " + t.Exception?.InnerException?.Message); return; }
+                Measure("steam watcher", () =>
+                {
+                    _steam.Apply(t.Result);
+                    if (_steam.Current != null) UpdateLive();
+                });
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+        if (_settings.MatchFoundAlerts && !Settings.Safe && _slowCount % 2 == 0)
+            _matchFound.ObserveForegroundWindow(Native.GetForegroundWindow());
+        if (_settings.GameStateStats && _gsi.Current != null && _slowCount % 2 == 0)
+            _gsi.ClearIfGameExited();
+        if (_settings.DeviceBatteries && !Settings.Safe && _demoMedia == null && _slowCount % 60 == 8)
+            _ = RefreshDeviceBatteriesAsync();
         if (_slowCount % 4 == 1) Measure("volume device", WatchVolumeDevice);
         WatchMonitor();
         if (_slowCount % 2 == 1) WatchMessengerTitles();
@@ -685,23 +715,9 @@ public partial class MainWindow
         if (full && DateTime.Now - _batteryAt > TimeSpan.FromSeconds(30))
         {
             _batteryAt = DateTime.Now;
-            BatteryText.Text = L.T("Проверяю…");
-            var check = Task.Run(async () =>
-            {
-                var list = await HeadsetBattery.ReadFromGHubAsync();
-                if (list.Count == 0 && HeadsetBattery.Read() is { } r) list.Add(r);
-                return list;
-            });
-            // never leave "Проверяю…" hanging
-            var readings = await Task.WhenAny(check, Task.Delay(6000)) == check ? check.Result : [];
-            bool g435 = await Task.Run(() => HeadsetBattery.HasDevice(0x0ACB));
-            BatteryText.Text = readings.Count > 0
-                ? string.Join("\n", readings.Select(x => $"{x.Device}: {x.Percent}%{(x.Charging ? " ⚡" : "")}"))
-                : g435
-                    ? L.T("Logitech G435 не передаёт заряд компьютеру — даже G HUB его не показывает. Здесь появятся устройства, которые умеют сообщать заряд.")
-                    : L.T("Нет устройств, которые сообщают заряд.");
-            if (_demoMedia != null) BatteryText.Text = L.T("Нет устройств, которые сообщают заряд.");
-            Remeasure();
+            RenderDeviceBatteries();
+            if (_settings.DeviceBatteries && !Settings.Safe && _demoMedia == null)
+                _ = RefreshDeviceBatteriesAsync();
         }
     }
 

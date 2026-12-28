@@ -204,6 +204,7 @@ public partial class MainWindow : Window
         Safely("claude", InitClaude);
         Safely("recording", InitRecording);
         Safely("voice recorder", InitVoiceRecorder);
+        Safely("tinyasr", InitTinyAsr);
         Safely("audio watch", () =>
         {
             _audio.MuteStateChanged += OnAudioMuteStateChanged;
@@ -3735,6 +3736,11 @@ public partial class MainWindow : Window
         if (_media.HandleWindowMessage(msg, wParam, lParam)) { handled = true; return new IntPtr(1); }
         if (WindowMessage(msg, wParam, lParam)) { handled = true; return IntPtr.Zero; }
         if (msg == WidgetPause.WM_POWERBROADCAST && wParam.ToInt32() == WidgetPause.PBT_POWERSETTINGCHANGE) { OnPowerSetting(lParam); return IntPtr.Zero; }
+        if (msg == 0x0219 && _settings.DeviceBatteries && !Settings.Safe)   // WM_DEVICECHANGE: USB/HID/BT hotplug
+        {
+            _deviceBatteries.NotifyHardwareChanged();
+            return IntPtr.Zero;
+        }
         if (msg == Native.WM_CLIPBOARDUPDATE)
         {
             Dispatcher.BeginInvoke(OnClipboardChanged, DispatcherPriority.Background);
@@ -3768,6 +3774,7 @@ public partial class MainWindow : Window
                 case 15: ToggleDebugPanel(); break;
                 case 16 or 17: ToggleSchedulePause(); break;
                 case 18 or 19: TogglePinActiveWindow(); break;
+                case 20: OnTinyAsrHotkey(); break;
             }
             handled = true;
         }
@@ -3780,7 +3787,7 @@ public partial class MainWindow : Window
     {
         if (_shutDown) return;
         _shutDown = true;
-        for (int id = 1; id <= 19; id++) Native.UnregisterHotKey(_hwnd, id);
+        for (int id = 1; id <= 20; id++) Native.UnregisterHotKey(_hwnd, id);
         CloseDebugPanel();
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();
@@ -3811,6 +3818,9 @@ public partial class MainWindow : Window
         StartupGuard.Done();
         FocusMode.End(); // never leave Windows notifications switched off
         _fps.Dispose();
+        _gsi.Dispose();
+        _deviceBatteries.Dispose();
+        ShutdownTinyAsr();
         ShutdownControlCenter(); // taskbar and desktop icons come back
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         if (_recording.IsRecording) _recording.Stop();
@@ -3949,6 +3959,7 @@ public partial class MainWindow : Window
         Island.Height = Math.Max(10, shownH);
         ShiftIsland();
         FollowEdge();   // near the screen's edge (or attached to one) the island opens inward: the window moves with its size
+        SyncSideOverlays();
 
         bool liquid = StepLiquid(dt) | StepLens(dt) | StepRings(dt);
         bool content = StepContent(dt);
@@ -3968,6 +3979,7 @@ public partial class MainWindow : Window
                 ShadowHost.CacheMode = new BitmapCache();
             UpdateShape(false);
             ShrinkWindowToPill();
+            SyncSideOverlays();
             Dispatcher.InvokeAsync(CaptureFrost, System.Windows.Threading.DispatcherPriority.Background);
         }
     }

@@ -34,10 +34,17 @@ public sealed record CategoryUsageItem(long? CategoryId, string Name, string Col
 public sealed record TimelineSegment(long TsStart, int DurationSec, string App, string Title, bool IsAfk, string ColorHex, string CategoryName);
 public sealed record DayTrendItem(DateOnly Date, long ActiveSec, long AfkSec, long ProductiveSec);
 
+public sealed record ActivitySnapshot(
+    ActivitySummary Summary,
+    List<AppUsageItem> TopApps,
+    List<CategoryUsageItem> Categories,
+    List<TimelineSegment> Timeline,
+    List<DayTrendItem> Trend);
+
 /// <summary>
 /// Lightweight SQLite store for App Pulse (full ActivityWatch-compatible replacement).
-/// Uses WAL mode, NORMAL synchronous, in-memory temp store, batched transactional flushes,
-/// and pre-aggregated daily rollups for instant week/month/year queries.
+/// Uses WAL mode, NORMAL synchronous, in-memory temp store, cached categories, incremental
+/// rollup upserts, and pre-aggregated daily rollups for instant week/month/year queries.
 /// </summary>
 public sealed class ActivityDb : IDisposable
 {
@@ -47,6 +54,8 @@ public sealed class ActivityDb : IDisposable
 
     private readonly object _lock = new();
     private readonly SqliteConnection _conn;
+    private List<ActivityCategory>? _categoriesCache;
+    private Dictionary<long, ActivityCategory>? _categoriesByIdCache;
     private bool _disposed;
 
     public string DbPath { get; }
@@ -77,6 +86,7 @@ public sealed class ActivityDb : IDisposable
                 PRAGMA journal_mode = WAL;
                 PRAGMA synchronous = NORMAL;
                 PRAGMA temp_store = MEMORY;
+                PRAGMA cache_size = -8000;
                 PRAGMA foreign_keys = ON;
 
                 CREATE TABLE IF NOT EXISTS buckets (
@@ -121,6 +131,8 @@ public sealed class ActivityDb : IDisposable
                     afk_sec INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (date, app, category_id)
                 );
+
+                CREATE INDEX IF NOT EXISTS idx_rollups_date ON daily_rollups(date);
                 """);
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -146,7 +158,104 @@ public sealed class ActivityDb : IDisposable
                 foreach (var c in ActivityCategories.Defaults())
                     UpsertCategoryInternal(c);
             }
+            else
+            {
+                DeduplicateCategoriesCaseInsensitiveInternal();
+            }
+            InvalidateCategoriesLocked();
         }
+    }
+
+    private void InvalidateCategoriesLocked()
+    {
+        _categoriesCache = null;
+        _categoriesByIdCache = null;
+    }
+
+    private List<ActivityCategory> GetCategoriesLocked()
+    {
+        if (_categoriesCache != null) return _categoriesCache;
+        var list = new List<ActivityCategory>();
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = "SELECT id, name, parent_id, color_hex, rule_regex, match_field, is_productive FROM categories;";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new ActivityCategory
+            {
+                Id = r.GetInt64(0),
+                Name = r.GetString(1),
+                ParentId = r.IsDBNull(2) ? null : r.GetInt64(2),
+                ColorHex = r.GetString(3),
+                RuleRegex = r.GetString(4),
+                MatchField = r.GetString(5),
+                IsProductive = r.GetInt32(6),
+            });
+        }
+        list.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
+        _categoriesCache = list;
+        _categoriesByIdCache = list.ToDictionary(c => c.Id);
+        return list;
+    }
+
+    private Dictionary<long, ActivityCategory> GetCategoriesByIdLocked()
+    {
+        if (_categoriesByIdCache != null) return _categoriesByIdCache;
+        _ = GetCategoriesLocked();
+        return _categoriesByIdCache!;
+    }
+
+    /// <summary>Merges any legacy categories that differ only by letter case (ASCII or Cyrillic).</summary>
+    private void DeduplicateCategoriesCaseInsensitiveInternal()
+    {
+        InvalidateCategoriesLocked();
+        var all = GetCategoriesLocked();
+        var canonicalByKey = new Dictionary<string, ActivityCategory>(StringComparer.OrdinalIgnoreCase);
+        var merges = new List<(long DupId, long KeepId)>();
+
+        foreach (var cat in all)
+        {
+            string key = cat.Name.Trim();
+            if (canonicalByKey.TryGetValue(key, out var existing))
+            {
+                merges.Add((cat.Id, existing.Id));
+            }
+            else
+            {
+                canonicalByKey[key] = cat;
+            }
+        }
+
+        if (merges.Count == 0) return;
+
+        using var tx = _conn.BeginTransaction();
+        using (var upd = _conn.CreateCommand())
+        {
+            upd.Transaction = tx;
+            upd.CommandText = "UPDATE events SET category_id = $keep WHERE category_id = $dup;";
+            var pk = upd.Parameters.Add("$keep", SqliteType.Integer);
+            var pd = upd.Parameters.Add("$dup", SqliteType.Integer);
+            foreach (var (dupId, keepId) in merges)
+            {
+                pk.Value = keepId;
+                pd.Value = dupId;
+                upd.ExecuteNonQuery();
+            }
+        }
+        using (var del = _conn.CreateCommand())
+        {
+            del.Transaction = tx;
+            del.CommandText = "DELETE FROM categories WHERE id = $dup;";
+            var pd = del.Parameters.Add("$dup", SqliteType.Integer);
+            foreach (var (dupId, _) in merges)
+            {
+                pd.Value = dupId;
+                del.ExecuteNonQuery();
+            }
+        }
+        RebuildRollupsInternal(tx);
+        tx.Commit();
+        InvalidateCategoriesLocked();
     }
 
     private void Exec(string sql)
@@ -168,27 +277,7 @@ public sealed class ActivityDb : IDisposable
 
     public List<ActivityCategory> GetCategories()
     {
-        lock (_lock)
-        {
-            var list = new List<ActivityCategory>();
-            using var cmd = _conn.CreateCommand();
-            cmd.CommandText = "SELECT id, name, parent_id, color_hex, rule_regex, match_field, is_productive FROM categories ORDER BY name;";
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                list.Add(new ActivityCategory
-                {
-                    Id = r.GetInt64(0),
-                    Name = r.GetString(1),
-                    ParentId = r.IsDBNull(2) ? null : r.GetInt64(2),
-                    ColorHex = r.GetString(3),
-                    RuleRegex = r.GetString(4),
-                    MatchField = r.GetString(5),
-                    IsProductive = r.GetInt32(6),
-                });
-            }
-            return list;
-        }
+        lock (_lock) return GetCategoriesLocked().ToList();
     }
 
     public long UpsertCategory(ActivityCategory cat)
@@ -200,6 +289,14 @@ public sealed class ActivityDb : IDisposable
     {
         lock (_lock)
         {
+            string name = cat.Name.Trim();
+            string regex = cat.RuleRegex ?? "";
+            if (!ActivityCategories.IsValidRegex(regex, out var rxErr))
+                throw new ArgumentException(L.F("Ошибка в regex: {0}", rxErr ?? ""));
+            var clash = GetCategoriesLocked().FirstOrDefault(c => c.Id != cat.Id && string.Equals(c.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            if (clash != null)
+                throw new InvalidOperationException(L.F("Категория «{0}» уже существует", clash.Name));
+
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
                 UPDATE categories SET
@@ -212,37 +309,62 @@ public sealed class ActivityDb : IDisposable
                 WHERE id = $id;
                 """;
             cmd.Parameters.AddWithValue("$id", cat.Id);
-            cmd.Parameters.AddWithValue("$name", cat.Name.Trim());
+            cmd.Parameters.AddWithValue("$name", name);
             cmd.Parameters.AddWithValue("$pid", (object?)cat.ParentId ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$color", string.IsNullOrWhiteSpace(cat.ColorHex) ? "#8E8E93" : cat.ColorHex.Trim());
             cmd.Parameters.AddWithValue("$regex", cat.RuleRegex ?? "");
             cmd.Parameters.AddWithValue("$field", string.IsNullOrWhiteSpace(cat.MatchField) ? "both" : cat.MatchField);
             cmd.Parameters.AddWithValue("$prod", Math.Clamp(cat.IsProductive, -1, 1));
             cmd.ExecuteNonQuery();
+            InvalidateCategoriesLocked();
         }
     }
 
     private long UpsertCategoryInternal(ActivityCategory cat)
     {
+        string name = cat.Name.Trim();
+        string regex = cat.RuleRegex ?? "";
+        if (!ActivityCategories.IsValidRegex(regex, out var rxErr))
+            throw new ArgumentException(L.F("Ошибка в regex: {0}", rxErr ?? ""));
+        var existing = GetCategoriesLocked().FirstOrDefault(c => string.Equals(c.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            using var upd = _conn.CreateCommand();
+            upd.CommandText = """
+                UPDATE categories SET
+                    parent_id = $pid,
+                    color_hex = $color,
+                    rule_regex = $regex,
+                    match_field = $field,
+                    is_productive = $prod
+                WHERE id = $id;
+                """;
+            upd.Parameters.AddWithValue("$id", existing.Id);
+            upd.Parameters.AddWithValue("$pid", (object?)cat.ParentId ?? DBNull.Value);
+            upd.Parameters.AddWithValue("$color", string.IsNullOrWhiteSpace(cat.ColorHex) ? "#8E8E93" : cat.ColorHex.Trim());
+            upd.Parameters.AddWithValue("$regex", cat.RuleRegex ?? "");
+            upd.Parameters.AddWithValue("$field", string.IsNullOrWhiteSpace(cat.MatchField) ? "both" : cat.MatchField);
+            upd.Parameters.AddWithValue("$prod", Math.Clamp(cat.IsProductive, -1, 1));
+            upd.ExecuteNonQuery();
+            InvalidateCategoriesLocked();
+            return existing.Id;
+        }
+
         using var cmd = _conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO categories (name, parent_id, color_hex, rule_regex, match_field, is_productive)
-            VALUES ($name, $pid, $color, $regex, $field, $prod)
-            ON CONFLICT(name) DO UPDATE SET
-                parent_id = excluded.parent_id,
-                color_hex = excluded.color_hex,
-                rule_regex = excluded.rule_regex,
-                match_field = excluded.match_field,
-                is_productive = excluded.is_productive;
-            SELECT id FROM categories WHERE name = $name;
+            VALUES ($name, $pid, $color, $regex, $field, $prod);
+            SELECT last_insert_rowid();
             """;
-        cmd.Parameters.AddWithValue("$name", cat.Name.Trim());
+        cmd.Parameters.AddWithValue("$name", name);
         cmd.Parameters.AddWithValue("$pid", (object?)cat.ParentId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$color", string.IsNullOrWhiteSpace(cat.ColorHex) ? "#8E8E93" : cat.ColorHex.Trim());
         cmd.Parameters.AddWithValue("$regex", cat.RuleRegex ?? "");
         cmd.Parameters.AddWithValue("$field", string.IsNullOrWhiteSpace(cat.MatchField) ? "both" : cat.MatchField);
         cmd.Parameters.AddWithValue("$prod", Math.Clamp(cat.IsProductive, -1, 1));
-        return Convert.ToInt64(cmd.ExecuteScalar());
+        long id = Convert.ToInt64(cmd.ExecuteScalar());
+        InvalidateCategoriesLocked();
+        return id;
     }
 
     public void DeleteCategory(long id)
@@ -253,6 +375,7 @@ public sealed class ActivityDb : IDisposable
             cmd.CommandText = "DELETE FROM categories WHERE id = $id;";
             cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
+            InvalidateCategoriesLocked();
         }
     }
 
@@ -301,8 +424,10 @@ public sealed class ActivityDb : IDisposable
         lock (_lock)
         {
             if (_disposed) return;
-            var cats = GetCategories();
-            var touchedDates = new HashSet<string>(StringComparer.Ordinal);
+            var cats = GetCategoriesLocked();
+            var matchCache = new Dictionary<(string App, string Title), long?>();
+            var rollupDelta = new Dictionary<(string Date, string App, long CatId), (long Total, long Active, long Afk)>();
+
             using var tx = _conn.BeginTransaction();
             using var ins = _conn.CreateCommand();
             ins.Transaction = tx;
@@ -322,15 +447,24 @@ public sealed class ActivityDb : IDisposable
             foreach (var ev in batch)
             {
                 if (ev.DurationSec <= 0) continue;
+                string app = ev.App ?? "";
+                string title = ev.Title ?? "";
                 var catId = ev.CategoryId;
                 if (catId == null && ev.BucketId == WindowBucketId)
-                    catId = ActivityCategories.MatchCategory(cats, ev.App ?? "", ev.Title ?? "")?.Id;
+                {
+                    var mk = (app, title);
+                    if (!matchCache.TryGetValue(mk, out catId))
+                    {
+                        catId = ActivityCategories.MatchCategory(cats, app, title)?.Id;
+                        matchCache[mk] = catId;
+                    }
+                }
 
                 pb.Value = ev.BucketId;
                 pts.Value = ev.TsStart;
                 pdur.Value = ev.DurationSec;
-                papp.Value = ev.App ?? "";
-                ptitle.Value = ev.Title ?? "";
+                papp.Value = app;
+                ptitle.Value = title;
                 pafk.Value = ev.IsAfk ? 1 : 0;
                 pcat.Value = (object?)catId ?? DBNull.Value;
                 pextra.Value = (object?)ev.ExtraJson ?? DBNull.Value;
@@ -338,15 +472,57 @@ public sealed class ActivityDb : IDisposable
 
                 if (ev.BucketId == WindowBucketId)
                 {
-                    var d1 = LocalDateKey(ev.TsStart);
-                    var d2 = LocalDateKey(ev.TsStart + ev.DurationSec);
-                    touchedDates.Add(d1);
-                    touchedDates.Add(d2);
+                    // Incremental O(batch) rollup accumulation clipped to local day boundaries.
+                    long evStart = ev.TsStart;
+                    long evEnd = ev.TsStart + ev.DurationSec;
+                    var dStart = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(evStart).LocalDateTime);
+                    var dEnd = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(Math.Max(evStart, evEnd - 1)).LocalDateTime);
+                    long cid = catId ?? 0;
+
+                    for (var d = dStart; d <= dEnd; d = d.AddDays(1))
+                    {
+                        var (dayStart, dayEnd) = LocalDayBounds(d);
+                        long clipped = Math.Min(evEnd, dayEnd) - Math.Max(evStart, dayStart);
+                        if (clipped <= 0) continue;
+                        var key = (d.ToString("yyyy-MM-dd"), app, cid);
+                        rollupDelta.TryGetValue(key, out var cur);
+                        rollupDelta[key] = (
+                            cur.Total + clipped,
+                            cur.Active + (ev.IsAfk ? 0 : clipped),
+                            cur.Afk + (ev.IsAfk ? clipped : 0));
+                    }
                 }
             }
 
-            foreach (var dateKey in touchedDates)
-                RebuildRollupForDateInternal(tx, dateKey);
+            if (rollupDelta.Count > 0)
+            {
+                using var up = _conn.CreateCommand();
+                up.Transaction = tx;
+                up.CommandText = """
+                    INSERT INTO daily_rollups (date, app, category_id, total_sec, active_sec, afk_sec)
+                    VALUES ($d, $app, $cat, $tot, $act, $afk)
+                    ON CONFLICT(date, app, category_id) DO UPDATE SET
+                        total_sec = total_sec + excluded.total_sec,
+                        active_sec = active_sec + excluded.active_sec,
+                        afk_sec = afk_sec + excluded.afk_sec;
+                    """;
+                var rd = up.Parameters.Add("$d", SqliteType.Text);
+                var ra = up.Parameters.Add("$app", SqliteType.Text);
+                var rc = up.Parameters.Add("$cat", SqliteType.Integer);
+                var rt = up.Parameters.Add("$tot", SqliteType.Integer);
+                var rac = up.Parameters.Add("$act", SqliteType.Integer);
+                var raf = up.Parameters.Add("$afk", SqliteType.Integer);
+                foreach (var ((dateKey, app, cid), (tot, act, afk)) in rollupDelta)
+                {
+                    rd.Value = dateKey;
+                    ra.Value = app;
+                    rc.Value = cid;
+                    rt.Value = tot;
+                    rac.Value = act;
+                    raf.Value = afk;
+                    up.ExecuteNonQuery();
+                }
+            }
 
             tx.Commit();
         }
@@ -454,41 +630,57 @@ public sealed class ActivityDb : IDisposable
 
     // ------------------------------------------------------------------ analytics queries
 
-    public ActivitySummary GetSummary(DateOnly from, DateOnly to)
+    /// <summary>Loads summary, top apps, category breakdown, timeline and daily bars in a single lock acquisition.</summary>
+    public ActivitySnapshot GetSnapshot(DateOnly from, DateOnly to, DateOnly timelineDate, DateOnly trendFrom, DateOnly trendTo, int topAppsLimit = 20)
     {
         lock (_lock)
         {
-            var cats = GetCategories().ToDictionary(c => c.Id);
-            long active = 0, afk = 0, prod = 0, neutral = 0, distract = 0;
-
-            using (var cmd = _conn.CreateCommand())
-            {
-                cmd.CommandText = """
-                    SELECT category_id, SUM(active_sec), SUM(afk_sec)
-                    FROM daily_rollups
-                    WHERE date >= $f AND date <= $t
-                    GROUP BY category_id;
-                    """;
-                cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
-                cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
-                using var r = cmd.ExecuteReader();
-                while (r.Read())
-                {
-                    long catId = r.GetInt64(0);
-                    long act = r.GetInt64(1);
-                    long af = r.GetInt64(2);
-                    active += act;
-                    afk += af;
-                    int score = cats.TryGetValue(catId, out var c) ? c.IsProductive : 0;
-                    if (score > 0) prod += act;
-                    else if (score < 0) distract += act;
-                    else neutral += act;
-                }
-            }
-
-            long longest = ComputeLongestSessionInternal(from, to);
-            return new ActivitySummary(active, afk, prod, neutral, distract, longest);
+            var summary = GetSummaryInternal(from, to);
+            var topApps = GetTopAppsInternal(from, to, topAppsLimit);
+            var categories = GetCategoryBreakdownInternal(from, to);
+            var timeline = GetTimelineInternal(timelineDate);
+            var trend = GetDailyTrendInternal(trendFrom, trendTo);
+            return new ActivitySnapshot(summary, topApps, categories, timeline, trend);
         }
+    }
+
+    public ActivitySummary GetSummary(DateOnly from, DateOnly to)
+    {
+        lock (_lock) return GetSummaryInternal(from, to);
+    }
+
+    private ActivitySummary GetSummaryInternal(DateOnly from, DateOnly to)
+    {
+        var cats = GetCategoriesByIdLocked();
+        long active = 0, afk = 0, prod = 0, neutral = 0, distract = 0;
+
+        using (var cmd = _conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT category_id, SUM(active_sec), SUM(afk_sec)
+                FROM daily_rollups
+                WHERE date >= $f AND date <= $t
+                GROUP BY category_id;
+                """;
+            cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                long catId = r.GetInt64(0);
+                long act = r.GetInt64(1);
+                long af = r.GetInt64(2);
+                active += act;
+                afk += af;
+                int score = cats.TryGetValue(catId, out var c) ? c.IsProductive : 0;
+                if (score > 0) prod += act;
+                else if (score < 0) distract += act;
+                else neutral += act;
+            }
+        }
+
+        long longest = ComputeLongestSessionInternal(from, to);
+        return new ActivitySummary(active, afk, prod, neutral, distract, longest);
     }
 
     private long ComputeLongestSessionInternal(DateOnly from, DateOnly to)
@@ -523,36 +715,62 @@ public sealed class ActivityDb : IDisposable
 
     public List<AppUsageItem> GetTopApps(DateOnly from, DateOnly to, int limit = 25)
     {
-        lock (_lock)
+        lock (_lock) return GetTopAppsInternal(from, to, limit);
+    }
+
+    private List<AppUsageItem> GetTopAppsInternal(DateOnly from, DateOnly to, int limit)
+    {
+        var cats = GetCategoriesByIdLocked();
+        var byApp = new Dictionary<string, (long TotalSec, long BestCatId, long BestCatSec)>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = _conn.CreateCommand())
         {
-            var cats = GetCategories().ToDictionary(c => c.Id);
-            var rows = new List<AppUsageItem>();
-            using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
                 SELECT app, category_id, SUM(active_sec) AS sec
                 FROM daily_rollups
                 WHERE date >= $f AND date <= $t AND active_sec > 0
-                GROUP BY app
-                ORDER BY sec DESC
-                LIMIT $lim;
+                GROUP BY app, category_id;
                 """;
             cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
             cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
-            cmd.Parameters.AddWithValue("$lim", Math.Clamp(limit, 1, 200));
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
+                string app = r.GetString(0);
                 long catId = r.GetInt64(1);
-                var cat = cats.GetValueOrDefault(catId);
-                rows.Add(new AppUsageItem(
-                    r.GetString(0),
-                    r.GetInt64(2),
+                long sec = r.GetInt64(2);
+                byApp.TryGetValue(app, out var cur);
+                long total = cur.TotalSec + sec;
+                long bestCat = cur.BestCatId;
+                long bestSec = cur.BestCatSec;
+                // Prefer any categorized bucket over 0, or the category with more seconds.
+                if (bestCat == 0 && catId != 0)
+                {
+                    bestCat = catId;
+                    bestSec = sec;
+                }
+                else if (catId != 0 && (bestCat == 0 || sec > bestSec))
+                {
+                    bestCat = catId;
+                    bestSec = sec;
+                }
+                byApp[app] = (total, bestCat, bestSec);
+            }
+        }
+
+        return byApp
+            .OrderByDescending(kv => kv.Value.TotalSec)
+            .Take(Math.Clamp(limit, 1, 200))
+            .Select(kv =>
+            {
+                var cat = cats.GetValueOrDefault(kv.Value.BestCatId);
+                return new AppUsageItem(
+                    kv.Key,
+                    kv.Value.TotalSec,
                     cat?.Id,
                     cat?.Name ?? L.T("Прочее"),
-                    cat?.ColorHex ?? "#8E8E93"));
-            }
-            return rows;
-        }
+                    cat?.ColorHex ?? "#8E8E93");
+            })
+            .ToList();
     }
 
     public List<TitleUsageItem> GetTopTitlesForApp(DateOnly from, DateOnly to, string app, int limit = 15)
@@ -561,7 +779,7 @@ public sealed class ActivityDb : IDisposable
         {
             var (startUnix, _) = LocalDayBounds(from);
             var (_, endUnix) = LocalDayBounds(to);
-            var agg = new Dictionary<string, (string? Domain, long Sec)>(StringComparer.Ordinal);
+            var agg = new Dictionary<string, (string? Domain, long Sec)>(StringComparer.OrdinalIgnoreCase);
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
                 SELECT ts_start, duration_sec, title, extra_json
@@ -605,112 +823,130 @@ public sealed class ActivityDb : IDisposable
 
     public List<CategoryUsageItem> GetCategoryBreakdown(DateOnly from, DateOnly to)
     {
-        lock (_lock)
+        lock (_lock) return GetCategoryBreakdownInternal(from, to);
+    }
+
+    private List<CategoryUsageItem> GetCategoryBreakdownInternal(DateOnly from, DateOnly to)
+    {
+        var cats = GetCategoriesByIdLocked();
+        var list = new List<CategoryUsageItem>();
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT category_id, SUM(active_sec) AS sec
+            FROM daily_rollups
+            WHERE date >= $f AND date <= $t AND active_sec > 0
+            GROUP BY category_id
+            ORDER BY sec DESC;
+            """;
+        cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
         {
-            var cats = GetCategories().ToDictionary(c => c.Id);
-            var list = new List<CategoryUsageItem>();
-            using var cmd = _conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT category_id, SUM(active_sec) AS sec
-                FROM daily_rollups
-                WHERE date >= $f AND date <= $t AND active_sec > 0
-                GROUP BY category_id
-                ORDER BY sec DESC;
-                """;
-            cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
-            cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                long catId = r.GetInt64(0);
-                var cat = cats.GetValueOrDefault(catId);
-                list.Add(new CategoryUsageItem(
-                    cat?.Id,
-                    cat?.Name ?? L.T("Прочее"),
-                    cat?.ColorHex ?? "#8E8E93",
-                    cat?.IsProductive ?? 0,
-                    r.GetInt64(1)));
-            }
-            return list;
+            long catId = r.GetInt64(0);
+            var cat = cats.GetValueOrDefault(catId);
+            list.Add(new CategoryUsageItem(
+                cat?.Id,
+                cat?.Name ?? L.T("Прочее"),
+                cat?.ColorHex ?? "#8E8E93",
+                cat?.IsProductive ?? 0,
+                r.GetInt64(1)));
         }
+        return list;
     }
 
     public List<TimelineSegment> GetTimeline(DateOnly date)
     {
-        lock (_lock)
+        lock (_lock) return GetTimelineInternal(date);
+    }
+
+    private List<TimelineSegment> GetTimelineInternal(DateOnly date)
+    {
+        var cats = GetCategoriesByIdLocked();
+        var (startUnix, endUnix) = LocalDayBounds(date);
+        var list = new List<TimelineSegment>();
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT ts_start, duration_sec, app, title, is_afk, COALESCE(category_id, 0)
+            FROM events
+            WHERE bucket_id = $b AND ts_start < $end AND (ts_start + duration_sec) > $start
+            ORDER BY ts_start;
+            """;
+        cmd.Parameters.AddWithValue("$b", WindowBucketId);
+        cmd.Parameters.AddWithValue("$start", startUnix);
+        cmd.Parameters.AddWithValue("$end", endUnix);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
         {
-            var cats = GetCategories().ToDictionary(c => c.Id);
-            var (startUnix, endUnix) = LocalDayBounds(date);
-            var list = new List<TimelineSegment>();
-            using var cmd = _conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT ts_start, duration_sec, app, title, is_afk, COALESCE(category_id, 0)
-                FROM events
-                WHERE bucket_id = $b AND ts_start < $end AND (ts_start + duration_sec) > $start
-                ORDER BY ts_start;
-                """;
-            cmd.Parameters.AddWithValue("$b", WindowBucketId);
-            cmd.Parameters.AddWithValue("$start", startUnix);
-            cmd.Parameters.AddWithValue("$end", endUnix);
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
+            long ts = r.GetInt64(0);
+            long dur = r.GetInt32(1);
+            long s = Math.Max(ts, startUnix);
+            long e = Math.Min(ts + dur, endUnix);
+            if (e <= s) continue;
+            bool afk = r.GetInt32(4) != 0;
+            long catId = r.GetInt64(5);
+            var cat = cats.GetValueOrDefault(catId);
+            string app = r.GetString(2);
+            string title = r.GetString(3);
+            string colorHex = afk ? "#3A3A3C" : (cat?.ColorHex ?? "#8E8E93");
+            string catName = afk ? "AFK" : (cat?.Name ?? L.T("Прочее"));
+
+            // Coalesce adjacent same-app/same-category segments so WPF renders far fewer Borders.
+            if (list.Count > 0)
             {
-                long ts = r.GetInt64(0);
-                long dur = r.GetInt32(1);
-                long s = Math.Max(ts, startUnix);
-                long e = Math.Min(ts + dur, endUnix);
-                if (e <= s) continue;
-                bool afk = r.GetInt32(4) != 0;
-                long catId = r.GetInt64(5);
-                var cat = cats.GetValueOrDefault(catId);
-                list.Add(new TimelineSegment(
-                    s,
-                    (int)(e - s),
-                    r.GetString(2),
-                    r.GetString(3),
-                    afk,
-                    afk ? "#3A3A3C" : (cat?.ColorHex ?? "#8E8E93"),
-                    afk ? "AFK" : (cat?.Name ?? L.T("Прочее"))));
+                var prev = list[^1];
+                if (prev.IsAfk == afk
+                    && string.Equals(prev.App, app, StringComparison.OrdinalIgnoreCase)
+                    && prev.ColorHex == colorHex
+                    && s - (prev.TsStart + prev.DurationSec) <= 60)
+                {
+                    int mergedDur = (int)(Math.Max(prev.TsStart + prev.DurationSec, e) - prev.TsStart);
+                    list[^1] = prev with { DurationSec = mergedDur };
+                    continue;
+                }
             }
-            return list;
+            list.Add(new TimelineSegment(s, (int)(e - s), app, title, afk, colorHex, catName));
         }
+        return list;
     }
 
     public List<DayTrendItem> GetDailyTrend(DateOnly from, DateOnly to)
     {
-        lock (_lock)
-        {
-            var cats = GetCategories().ToDictionary(c => c.Id);
-            var map = new Dictionary<string, (long Act, long Afk, long Prod)>(StringComparer.Ordinal);
-            using var cmd = _conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT date, category_id, SUM(active_sec), SUM(afk_sec)
-                FROM daily_rollups
-                WHERE date >= $f AND date <= $t
-                GROUP BY date, category_id;
-                """;
-            cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
-            cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                var d = r.GetString(0);
-                long catId = r.GetInt64(1);
-                long act = r.GetInt64(2);
-                long afk = r.GetInt64(3);
-                long prod = cats.TryGetValue(catId, out var c) && c.IsProductive > 0 ? act : 0;
-                map.TryGetValue(d, out var cur);
-                map[d] = (cur.Act + act, cur.Afk + afk, cur.Prod + prod);
-            }
+        lock (_lock) return GetDailyTrendInternal(from, to);
+    }
 
-            var list = new List<DayTrendItem>();
-            for (var d = from; d <= to; d = d.AddDays(1))
-            {
-                map.TryGetValue(d.ToString("yyyy-MM-dd"), out var v);
-                list.Add(new DayTrendItem(d, v.Act, v.Afk, v.Prod));
-            }
-            return list;
+    private List<DayTrendItem> GetDailyTrendInternal(DateOnly from, DateOnly to)
+    {
+        var cats = GetCategoriesByIdLocked();
+        var map = new Dictionary<string, (long Act, long Afk, long Prod)>(StringComparer.Ordinal);
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT date, category_id, SUM(active_sec), SUM(afk_sec)
+            FROM daily_rollups
+            WHERE date >= $f AND date <= $t
+            GROUP BY date, category_id;
+            """;
+        cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var d = r.GetString(0);
+            long catId = r.GetInt64(1);
+            long act = r.GetInt64(2);
+            long afk = r.GetInt64(3);
+            long prod = cats.TryGetValue(catId, out var c) && c.IsProductive > 0 ? act : 0;
+            map.TryGetValue(d, out var cur);
+            map[d] = (cur.Act + act, cur.Afk + afk, cur.Prod + prod);
         }
+
+        var list = new List<DayTrendItem>();
+        for (var d = from; d <= to; d = d.AddDays(1))
+        {
+            map.TryGetValue(d.ToString("yyyy-MM-dd"), out var v);
+            list.Add(new DayTrendItem(d, v.Act, v.Afk, v.Prod));
+        }
+        return list;
     }
 
     // ------------------------------------------------------------------ retention & clear

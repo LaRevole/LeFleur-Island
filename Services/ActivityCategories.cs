@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace DynamicIsland.Services;
@@ -125,6 +126,32 @@ public static class ActivityCategories
         return (title, null);
     }
 
+    private static readonly ConcurrentDictionary<string, Regex?> CompiledRules = new(StringComparer.Ordinal);
+
+    /// <summary>Validates a category regex pattern and returns an error message when invalid.</summary>
+    public static bool IsValidRegex(string? pattern, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(pattern)) return true;
+        try
+        {
+            _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(20));
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static Regex? GetCompiledRegex(string pattern) =>
+        CompiledRules.GetOrAdd(pattern, static p =>
+        {
+            try { return new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(20)); }
+            catch (ArgumentException) { return null; }
+        });
+
     public static ActivityCategory? MatchCategory(
         IReadOnlyList<ActivityCategory> categories,
         string app,
@@ -136,16 +163,18 @@ public static class ActivityCategories
         foreach (var cat in categories)
         {
             if (string.IsNullOrWhiteSpace(cat.RuleRegex)) continue;
-            string target = cat.MatchField switch
+            var rx = GetCompiledRegex(cat.RuleRegex);
+            if (rx == null) continue;
+
+            string target = (cat.MatchField ?? "both").ToLowerInvariant() switch
             {
                 "app" => app,
                 "title" => title,
                 _ => app + " " + title,
             };
             bool matched;
-            try { matched = Regex.IsMatch(target, cat.RuleRegex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(20)); }
+            try { matched = rx.IsMatch(target); }
             catch (RegexMatchTimeoutException) { matched = false; }
-            catch (ArgumentException) { matched = false; }
 
             if (!matched) continue;
             int score = (cat.ParentId.HasValue ? 1000 : 0) + cat.RuleRegex.Length;

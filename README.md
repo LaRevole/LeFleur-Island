@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.5.3 update](#fork-additions-253)
+- [Fork additions & v2.5.4-XQ update](#fork-additions-254)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,26 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-253"></a>
-## Fork additions & v2.5.3 update
+<a id="fork-additions-254"></a>
+## Fork additions & v2.5.4-XQ update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) under **`GPL-3.0-or-later`** (upstream MIT notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.5.3, v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.5.4-XQ, v2.5.3, v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.5.4-XQ`:**
+    - **Game Integrations (`SteamDownloadService`, `MatchFoundService`, `GameStateService`):** local Steam download tracker with hybrid NIC + `content_log.txt` speed (1 s polling while active), `HSHELL_FLASH` match-found alerts, and opt-in CS2/Dota 2 live stats via local Valve GSI (`127.0.0.1:29341`, constant-time token check, UTF-8 no BOM). Each integration is independently toggleable in Settings.
+    - **Universal Device Battery Monitor & Side Badge (`DeviceBatteryService`, `Views/SideToast.cs`):** unified original **System** battery tile for Bluetooth Classic/BLE PnP, Logitech G HUB & HID++ 2.0, Sony DualSense/DS4, WinRT wireless gamepads, and AJAZZ AJ139 V2 (2.4G/USB), with jump filtering, instant hotplug (`DeviceWatcher` + `WM_DEVICECHANGE`), 36×36 connect/disconnect side badge, and smooth toast anchoring when collapsing.
+    - **Desktop Icon Save/Restore (`CleanDesktop`):** auto-saves and restores `SysListView32` icon positions (`desktop-icons.json`) with Clean Desktop, plus manual Save/Restore buttons.
+    - **Offline Voice Control, Wake Word & DPDFNet Denoiser (`TinyAsrService`, `VoiceWakeService`, `VoiceCommandParser`, `DpdfNetDenoiserService`):** optional local Push-to-Talk and hands-free wake word (`остров`) with adaptive noise floor, fast `_audio.Master` audio ducking, `Microsoft.ML.OnnxRuntime 1.32.0` CPU speech enhancer (mixed-radix 320-pt FFT), **Plain / Clean voice (DPDFNet)** recorder mode, broad RU/EN/UK commands (Windows apps, folders, `AppIndex`, AyuGram/Steam/AIMP/Sublime Text aliases, embedded Yandex Music, browser search), editable LFI-styled custom voice commands with installed Steam game picker (`steam://rungameid/<id>`), and download page buttons in **Settings → AI Agents**.
+    - **Unified Auto Game Mode & Pinned Window Recovery (`MainWindow.Games.cs`, `PinWindowService`):** optional `AutoGameMode` pauses wake-word, mutes typing sounds, and trims idle WebView2 memory while playing; pinned windows persist `{Hwnd, Pid}` across unclean exits/restarts so the pin indicator restores automatically.
+    - **App Pulse Upgrades (`ActivityDb`, `ActivityCategories`, `MainWindow.ActivityPulse.cs`):** instant async tab loading, always-visible clickable **Daily bars** chart with productive overlay, incremental rollup upserts + cached categories/compiled regexes, Unicode case-insensitive categories with deduplication, regex validation warnings, and fixed `GetTopApps` category selection.
+    - **Optional Voice Dependencies & Download Links:** not bundled in the installer to keep downloads small — open the links directly via the download buttons in **Settings → AI Agents**:
+      - `en-ru-uk.tzf` (unpack `.gz` after downloading): [TelegramMessenger/TinyASR models](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
+      - `silero_vad.onnx`: [snakers4/silero-vad](https://github.com/snakers4/silero-vad/tree/master/src/silero_vad/data)
+      - `tinyasr.dll` (source/build, `cargo build --release --features c-api`): [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr)
+      - `baseline.onnx` / `dpdfnet2.onnx` (optional speech denoiser): [Ceva-IP/DPDFNet ONNX](https://huggingface.co/Ceva-IP/DPDFNet/tree/main/onnx)
+    - **New NuGet Dependency:** `Microsoft.ML.OnnxRuntime` `1.32.0` (MIT) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+    - **Full Localization:** updated all 6 language files (`en`, `uk`, `de`, `es`, `pt`, `zh` — 1,910 keys each).
   - **What's New in `v2.5.3`:**
     - **App Pulse — Lightweight Activity Tracker (`ActivityDb`, `ActivityTrackerService`):** dedicated **Activity** tab powered by local SQLite (`WAL`, in-memory interval merging, 60 s batched flushes, `daily_rollups`), day timeline (`00:00–24:00`), daily trend chart, browser title/domain parsing, Incognito scrubbing, excluded apps, AFK detection with fullscreen-media override, break reminders, full editor for built-in and custom categories (regex, colors, 3-state productivity; teal `#2DD4BF` for System, gray `#8E8E93` strictly for uncategorized), JSON/CSV import & export, and a master disable toggle in **Settings → General**.
     - **Track Recognition via API (`TrackRecognizerService`):** 6-second on-demand audio capture from **system audio** or **external microphone** (quick toggle right beside **Identify** in the **Music** tab and in Settings), processed entirely in memory as mono `16 kHz` PCM WAV with zero idle overhead; supports **AudD** and **ACRCloud** with locally DPAPI-encrypted keys, auto-copy to clipboard, auto-hide status/results, and 1-click **Add to LFI Favorites**.

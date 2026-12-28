@@ -24,7 +24,9 @@ public partial class MainWindow
     private void InitPinWindow()
     {
         _pinWindow.Changed += () => Dispatcher.BeginInvoke(UpdatePinDot);
+        _pinWindow.Restore(_hwnd);
         UpdatePinDot();
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdatePinDot);
     }
 
     private bool RegisterPinWindowHotkey() => RegisterBackedHotkey(

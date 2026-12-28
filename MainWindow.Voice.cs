@@ -113,7 +113,7 @@ public partial class MainWindow
         target = Regex.Replace(target, @"\s+", " ").Trim();
 
         var directAddress = target.TrimEnd('.', ',', '!', '?', ';');
-        if (directAddress.Contains('.') || directAddress.Contains('/') || directAddress.Contains(':'))
+        if (IsLikelyWebAddress(directAddress))
         {
             var directUrl = ToSafeWebUrl(directAddress);
             if (directUrl != null) return "url:" + directUrl;
@@ -135,10 +135,26 @@ public partial class MainWindow
         var appTarget = aliases.FirstOrDefault(x => x.Value.Any(tokens.Contains)).Key;
         if (!string.IsNullOrEmpty(appTarget)) return appTarget;
 
-        var address = target.Trim().TrimEnd('.', ',', '!', '?', ';');
-        if (address.Contains(' ')) return null;
-        var websiteUrl = ToSafeWebUrl(address);
-        return websiteUrl == null ? null : "url:" + websiteUrl;
+        return null;
+    }
+
+    internal static bool IsLikelyWebAddress(string address)
+    {
+        if (string.IsNullOrWhiteSpace(address) || address.Contains(' ')) return false;
+        if (address.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            address.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (address.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) &&
+            (address.Length == 9 || address[9] is ':' or '/'))
+            return true;
+        int slash = address.IndexOf('/');
+        string host = slash >= 0 ? address[..slash] : address;
+        int colon = host.IndexOf(':');
+        if (colon >= 0) host = host[..colon];
+        int lastDot = host.LastIndexOf('.');
+        if (lastDot <= 0 || lastDot >= host.Length - 2) return false;
+        string tld = host[(lastDot + 1)..];
+        return tld.Length is >= 2 and <= 12 && tld.All(char.IsLetter);
     }
 
     private static string? ToSafeWebUrl(string address)

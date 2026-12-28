@@ -25,7 +25,7 @@ public sealed class SideToast : Window
     private readonly ScaleTransform _scale = new(0.7, 0.7);
     private readonly DispatcherTimer _timer = new();
     private Action? _action;
-    private bool _shown, _sticky, _invulnerable;
+    private bool _shown, _sticky, _invulnerable, _lastUnder;
     private double _invulnerableOpacity = 0.80;
 
     /// <summary>It went away: by a click, a button, or its time ran out.</summary>
@@ -94,6 +94,8 @@ public sealed class SideToast : Window
         };
     }
 
+    public bool IsShown => _shown;
+
     public bool IsInteractive => _action != null || _buttons.Children.Count > 0;
 
     /// <summary>Matches the island's invulnerability mode (translucent and click-through).</summary>
@@ -126,6 +128,7 @@ public sealed class SideToast : Window
                      IReadOnlyList<(string Label, Action Do)>? buttons = null, bool under = false, bool sticky = false)
     {
         _sticky = sticky;
+        _lastUnder = under;
         _buttons.Children.Clear();
         foreach (var (label, act) in buttons ?? [])
         {
@@ -159,6 +162,31 @@ public sealed class SideToast : Window
 
         if (!IsVisible) { Left = -10000; Top = -10000; base.Show(); }
         UpdateLayout();
+        PositionBeside(island, under);
+
+        bool again = _shown;
+        _shown = true;
+        ApplyInvulnerableVisual();
+        bool activeInvuln = _invulnerable && !IsInteractive;
+        BeginAnimation(OpacityProperty, new DoubleAnimation(activeInvuln ? _invulnerableOpacity : 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 180)));
+        var pop = new DoubleAnimation(again ? 1.06 : 0.7, 1, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 380))
+        { EasingFunction = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut } };
+        _scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        _scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        _timer.Stop();
+        _timer.Interval = TimeSpan.FromMilliseconds(ms);
+        _timer.Start();
+    }
+
+    /// <summary>Keeps an already-visible side notice gliding beside the island as it opens or collapses.</summary>
+    public void AnchorTo(Rect island)
+    {
+        if (!_shown || !IsVisible) return;
+        PositionBeside(island, _lastUnder);
+    }
+
+    private void PositionBeside(Rect island, bool under)
+    {
         var dpi = VisualTreeHelper.GetDpi(this);
         var screen = System.Windows.Forms.Screen.FromRectangle(new System.Drawing.Rectangle((int)island.X, (int)island.Y, (int)Math.Max(1, island.Width), (int)Math.Max(1, island.Height))).WorkingArea;
         double w = ActualWidth * dpi.DpiScaleX, gap = 2 * dpi.DpiScaleX;
@@ -179,19 +207,6 @@ public sealed class SideToast : Window
             Left = Math.Max(screen.Left, x) / dpi.DpiScaleX;
             Top = island.Top / dpi.DpiScaleY - _pill.Margin.Top + 2;
         }
-
-        bool again = _shown;
-        _shown = true;
-        ApplyInvulnerableVisual();
-        bool activeInvuln = _invulnerable && !IsInteractive;
-        BeginAnimation(OpacityProperty, new DoubleAnimation(activeInvuln ? _invulnerableOpacity : 1.0, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 180)));
-        var pop = new DoubleAnimation(again ? 1.06 : 0.7, 1, TimeSpan.FromMilliseconds(Motion.Reduced ? 1 : 380))
-        { EasingFunction = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut } };
-        _scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
-        _scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
-        _timer.Stop();
-        _timer.Interval = TimeSpan.FromMilliseconds(ms);
-        _timer.Start();
     }
 
     public void Hide(bool animate)

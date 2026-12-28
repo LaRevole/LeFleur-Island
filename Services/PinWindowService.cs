@@ -1,4 +1,7 @@
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 
 namespace DynamicIsland.Services;
 
@@ -27,10 +30,99 @@ public sealed class PinWindowService
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
+    internal sealed record SavedPin(long Hwnd, uint Pid);
+
     private readonly HashSet<IntPtr> _pinned = [];
+    private readonly Dictionary<IntPtr, uint> _pinnedPids = [];
     private readonly object _lock = new();
+    private readonly string _statePath;
+
+    public PinWindowService(string? statePath = null)
+    {
+        _statePath = statePath ?? Path.Combine(
+            Path.GetDirectoryName(Settings.FilePath) ?? AppContext.BaseDirectory,
+            "pinned-windows.json");
+    }
 
     public event Action? Changed;
+
+    private static readonly UTF8Encoding Utf8NoBom = new(false);
+
+    internal static string SerializePins(IEnumerable<SavedPin> pins) =>
+        JsonSerializer.Serialize(pins.ToList());
+
+    internal static List<SavedPin> DeserializePins(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return JsonSerializer.Deserialize<List<SavedPin>>(json) ?? []; }
+        catch { return []; }
+    }
+
+    private void SaveState(List<SavedPin> snapshot)
+    {
+        try
+        {
+            if (snapshot.Count == 0)
+            {
+                if (File.Exists(_statePath)) File.Delete(_statePath);
+                return;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+            string tmp = _statePath + ".tmp";
+            File.WriteAllText(tmp, SerializePins(snapshot), Utf8NoBom);
+            File.Move(tmp, _statePath, overwrite: true);
+        }
+        catch (Exception ex) { Log.Write("pin state save: " + ex.Message); }
+    }
+
+    private List<SavedPin> SnapshotPinsLocked() =>
+        _pinned.Select(h => new SavedPin(h.ToInt64(), _pinnedPids.GetValueOrDefault(h))).ToList();
+
+    /// <summary>
+    /// Re-adopts any windows that were pinned before an unclean exit / kill and are still alive, topmost,
+    /// and owned by the exact same process ID. Returns the number of restored windows.
+    /// </summary>
+    public int Restore(IntPtr islandHwnd = default)
+    {
+        List<SavedPin> saved;
+        try
+        {
+            if (!File.Exists(_statePath)) return 0;
+            saved = DeserializePins(File.ReadAllText(_statePath, Utf8NoBom));
+        }
+        catch { return 0; }
+        if (saved.Count == 0) return 0;
+
+        uint ownPid = (uint)Environment.ProcessId;
+        int restored = 0;
+        List<SavedPin> snapshot;
+        lock (_lock)
+        {
+            foreach (var entry in saved)
+            {
+                var h = new IntPtr(entry.Hwnd);
+                if (h == IntPtr.Zero || !Native.IsWindow(h)) continue;
+                if ((Native.GetWindowLong(h, Native.GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) continue;
+                Native.GetWindowThreadProcessId(h, out uint pid);
+                if (entry.Pid != 0 && pid != entry.Pid) continue; // recycled HWND guard
+                if (!CanPinWindow(h, Native.ClassName(h), pid, ownPid)) continue;
+                if (_pinned.Add(h))
+                {
+                    _pinnedPids[h] = pid;
+                    restored++;
+                }
+            }
+            snapshot = SnapshotPinsLocked();
+        }
+
+        if (snapshot.Count != saved.Count) SaveState(snapshot);
+        if (restored > 0)
+        {
+            Log.Write($"pin: restored {restored} window(s) from previous session");
+            Changed?.Invoke();
+        }
+        return restored;
+    }
 
     public static bool CanPinWindow(IntPtr hwnd, string className, uint windowPid, uint ownPid)
     {
@@ -126,6 +218,7 @@ public sealed class PinWindowService
         lock (_lock)
             targetPin = !(_pinned.Contains(hwnd) || isTopmost);
 
+        List<SavedPin> stateSnapshot;
         if (targetPin)
         {
             var anchor = FindInsertAfterAnchor(hwnd, islandHwnd);
@@ -134,15 +227,26 @@ public sealed class PinWindowService
             if (!ok && anchor != HWND_TOPMOST)
                 ok = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             if (!ok) return (false, false, "");
-            lock (_lock) _pinned.Add(hwnd);
+            lock (_lock)
+            {
+                _pinned.Add(hwnd);
+                _pinnedPids[hwnd] = pid;
+                stateSnapshot = SnapshotPinsLocked();
+            }
         }
         else
         {
             bool ok = SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             if (!ok) return (false, true, "");
-            lock (_lock) _pinned.Remove(hwnd);
+            lock (_lock)
+            {
+                _pinned.Remove(hwnd);
+                _pinnedPids.Remove(hwnd);
+                stateSnapshot = SnapshotPinsLocked();
+            }
         }
 
+        SaveState(stateSnapshot);
         var title = Native.WindowText(hwnd).Trim();
         if (title.Length == 0) title = cls;
         Changed?.Invoke();
@@ -157,6 +261,7 @@ public sealed class PinWindowService
     {
         bool changed = false;
         List<IntPtr> alive;
+        List<SavedPin> stateSnapshot = [];
         lock (_lock)
         {
             foreach (var h in _pinned.ToList())
@@ -164,11 +269,14 @@ public sealed class PinWindowService
                 if (!Native.IsWindow(h) || (Native.GetWindowLong(h, Native.GWL_EXSTYLE) & WS_EX_TOPMOST) == 0)
                 {
                     _pinned.Remove(h);
+                    _pinnedPids.Remove(h);
                     changed = true;
                 }
             }
             alive = _pinned.ToList();
+            if (changed) stateSnapshot = SnapshotPinsLocked();
         }
+        if (changed) SaveState(stateSnapshot);
 
         if (alive.Count > 0 && islandHwnd != IntPtr.Zero)
         {
@@ -190,7 +298,9 @@ public sealed class PinWindowService
         {
             snapshot = _pinned.ToList();
             _pinned.Clear();
+            _pinnedPids.Clear();
         }
+        SaveState([]);
         int count = 0;
         foreach (var h in snapshot)
         {

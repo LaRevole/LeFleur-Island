@@ -36,6 +36,7 @@ public partial class MainWindow
     private void SyncTypingSoundsState()
     {
         if (_typingSounds == null) return;
+        _typingSounds.MuteInGames = _settings.TypingSoundMuteInGames || _settings.AutoGameMode;
         _typingSounds.InGame = _gameFront || _gameMode || _fullscreenHidden;
         _typingSounds.InCall = _discordInCall || _privacy.Mic.Count > 0 || _voiceRec.IsRecording;
     }

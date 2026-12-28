@@ -15,9 +15,13 @@ public partial class MainWindow
 {
     private readonly ActivityTrackerService _activity = new();
     private string _activityPeriod = "today"; // today, week, month, all
+    private DateOnly? _activitySelectedDay;
     private string? _activityExpandedApp;
     private bool _activityShowCategories;
     private long? _editingCategoryId;
+    private ActivitySnapshot? _activitySnapshot;
+    private string _activitySnapshotKey = "";
+    private int _activityRenderSeq;
 
     private void InitActivityPulse()
     {
@@ -77,6 +81,7 @@ public partial class MainWindow
 
     private (DateOnly From, DateOnly To) ActivityDateRange()
     {
+        if (_activitySelectedDay is { } sel) return (sel, sel);
         var today = DateOnly.FromDateTime(DateTime.Today);
         return _activityPeriod switch
         {
@@ -84,6 +89,17 @@ public partial class MainWindow
             "month" => (today.AddDays(-29), today),
             "all" => (new DateOnly(2020, 1, 1), today),
             _ => (today, today),
+        };
+    }
+
+    private (DateOnly From, DateOnly To) ActivityTrendRange()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        return _activityPeriod switch
+        {
+            "month" => (today.AddDays(-29), today),
+            "all" => (today.AddDays(-29), today),
+            _ => (today.AddDays(-6), today),
         };
     }
 
@@ -100,10 +116,12 @@ public partial class MainWindow
     private void RenderActivityPage()
     {
         if (ActivityHost == null) return;
-        ActivityHost.Children.Clear();
 
         if (!_settings.ActivityPulseEnabled || _activity.Db == null)
         {
+            _activityRenderSeq++;
+            _activitySnapshot = null;
+            ActivityHost.Children.Clear();
             ActivityHost.Children.Add(new Border
             {
                 Style = (Style)FindResource("Tile"),
@@ -117,14 +135,51 @@ public partial class MainWindow
             return;
         }
 
-        _activity.Flush();
         var db = _activity.Db;
         var (from, to) = ActivityDateRange();
-        var summary = db.GetSummary(from, to);
-        var topApps = db.GetTopApps(from, to, 20);
-        var categories = db.GetCategoryBreakdown(from, to);
+        var (trendFrom, trendTo) = ActivityTrendRange();
+        var timelineDate = _activitySelectedDay ?? DateOnly.FromDateTime(DateTime.Today);
+        string key = $"{_activityPeriod}|{from:yyyyMMdd}|{to:yyyyMMdd}|{trendFrom:yyyyMMdd}|{trendTo:yyyyMMdd}";
 
-        // Header: period switcher + refresh / categories / import / export / clear
+        // Render cached snapshot immediately so the tab opens with zero perceived lag.
+        if (_activitySnapshot != null && _activitySnapshotKey == key)
+            RenderActivitySnapshot(db, _activitySnapshot, from, to, timelineDate);
+        else if (_activitySnapshot != null)
+            RenderActivitySnapshot(db, _activitySnapshot, from, to, timelineDate);
+        else
+        {
+            ActivityHost.Children.Clear();
+            ActivityHost.Children.Add(BuildActivityHeader(db, from, to));
+            ActivityHost.Children.Add(new Border
+            {
+                Style = (Style)FindResource("Tile"),
+                Child = new TextBlock { Text = L.T("Загружаю активность…"), Style = (Style)FindResource("Muted") },
+            });
+            Remeasure();
+        }
+
+        int seq = ++_activityRenderSeq;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _activity.Flush();
+                var snap = db.GetSnapshot(from, to, timelineDate, trendFrom, trendTo, 20);
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (seq != _activityRenderSeq) return;
+                    _activitySnapshot = snap;
+                    _activitySnapshotKey = key;
+                    if (TabActivity.IsChecked == true)
+                        RenderActivitySnapshot(db, snap, from, to, timelineDate);
+                });
+            }
+            catch (Exception ex) { Log.Write("activity render: " + ex.Message); }
+        });
+    }
+
+    private DockPanel BuildActivityHeader(ActivityDb db, DateOnly from, DateOnly to)
+    {
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(actions, Dock.Right);
@@ -132,7 +187,7 @@ public partial class MainWindow
         var refreshBtn = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE72C", Width = 28, Height = 28, FontSize = 12, ToolTip = L.T("Обновить") };
         refreshBtn.Click += (_, _) => RenderActivityPage();
         var catToggle = new Button { Style = (Style)FindResource("ToolChip"), Content = L.T("Категории"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(4, 0, 4, 0) };
-        catToggle.Click += (_, _) => { _activityShowCategories = !_activityShowCategories; RenderActivityPage(); Remeasure(); };
+        catToggle.Click += (_, _) => { _activityShowCategories = !_activityShowCategories; if (_activitySnapshot != null) RenderActivitySnapshot(db, _activitySnapshot, from, to, _activitySelectedDay ?? DateOnly.FromDateTime(DateTime.Today)); else RenderActivityPage(); };
         var moreBtn = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE712", Width = 28, Height = 28, FontSize = 12, ToolTip = L.T("Импорт / экспорт / очистка") };
         moreBtn.Click += (_, _) => OpenActivityMenu(moreBtn, db, from, to);
 
@@ -146,16 +201,55 @@ public partial class MainWindow
         var segs = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var (id, label) in new[] { ("today", L.T("Сегодня")), ("week", L.T("7 дней")), ("month", L.T("30 дней")), ("all", L.T("Всё")) })
         {
-            var rb = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "ActPeriod", Content = label, IsChecked = _activityPeriod == id, Padding = new Thickness(10, 4, 10, 4) };
+            var rb = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "ActPeriod", Content = label, IsChecked = _activitySelectedDay == null && _activityPeriod == id, Padding = new Thickness(10, 4, 10, 4) };
             var pid = id;
-            rb.Checked += (_, _) => { _activityPeriod = pid; _activityExpandedApp = null; RenderActivityPage(); Remeasure(); };
+            rb.Click += (_, _) =>
+            {
+                _activityPeriod = pid;
+                _activitySelectedDay = null;
+                _activityExpandedApp = null;
+                RenderActivityPage();
+            };
             segs.Children.Add(rb);
         }
         segBorder.Child = segs;
         header.Children.Add(segBorder);
-        ActivityHost.Children.Add(header);
+        return header;
+    }
+
+    private void RenderActivitySnapshot(ActivityDb db, ActivitySnapshot snap, DateOnly from, DateOnly to, DateOnly timelineDate)
+    {
+        if (ActivityHost == null) return;
+        ActivityHost.Children.Clear();
+
+        ActivityHost.Children.Add(BuildActivityHeader(db, from, to));
+
+        // Selected day banner when user clicked a bar in the daily chart
+        if (_activitySelectedDay is { } sel)
+        {
+            var backRow = new DockPanel { Margin = new Thickness(0, -4, 0, 8) };
+            var resetBtn = new Button
+            {
+                Style = (Style)FindResource("GhostPill"),
+                Content = L.T("← К периоду"),
+                Padding = new Thickness(10, 3, 10, 3),
+                FontSize = 11,
+            };
+            resetBtn.Click += (_, _) => { _activitySelectedDay = null; RenderActivityPage(); };
+            DockPanel.SetDock(resetBtn, Dock.Right);
+            backRow.Children.Add(resetBtn);
+            backRow.Children.Add(new TextBlock
+            {
+                Text = L.F("Выбран день: {0}", sel.ToString("dd MMMM yyyy")),
+                Style = (Style)FindResource("Muted"),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            ActivityHost.Children.Add(backRow);
+        }
 
         // KPI Summary cards
+        var summary = snap.Summary;
         var kpi = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 10) };
         kpi.Children.Add(KpiCard(L.T("Активно"), FormatDuration(summary.ActiveSec), "#30D158"));
         kpi.Children.Add(KpiCard("AFK", FormatDuration(summary.AfkSec), "#8E8E93"));
@@ -163,22 +257,23 @@ public partial class MainWindow
         kpi.Children.Add(KpiCard(L.T("Макс. сессия"), FormatDuration(summary.LongestSessionSec), "#BF5AF2"));
         ActivityHost.Children.Add(kpi);
 
-        // Timeline (for Today) or Daily trend bars (for Week / Month / All)
-        if (_activityPeriod == "today")
-            ActivityHost.Children.Add(BuildTimelineTile(db.GetTimeline(from)));
-        else
-            ActivityHost.Children.Add(BuildTrendTile(db.GetDailyTrend(from, to)));
+        // Always show daily bars column/chart so users can compare days and click any bar to drill in.
+        ActivityHost.Children.Add(BuildTrendTile(snap.Trend, timelineDate));
+
+        // Timeline shown for Today or any clicked single day
+        if (_activityPeriod == "today" || _activitySelectedDay.HasValue)
+            ActivityHost.Children.Add(BuildTimelineTile(snap.Timeline, timelineDate));
 
         // Category editor (collapsible)
         if (_activityShowCategories)
             ActivityHost.Children.Add(BuildCategoriesEditorTile(db));
 
         // Category breakdown bar
-        if (categories.Count > 0)
-            ActivityHost.Children.Add(BuildCategoryBreakdownTile(categories, summary.ActiveSec));
+        if (snap.Categories.Count > 0)
+            ActivityHost.Children.Add(BuildCategoryBreakdownTile(snap.Categories, summary.ActiveSec));
 
         // Top apps (click to expand titles / parsed browser domains)
-        ActivityHost.Children.Add(BuildTopAppsTile(db, topApps, from, to, summary.ActiveSec));
+        ActivityHost.Children.Add(BuildTopAppsTile(db, snap.TopApps, from, to, summary.ActiveSec));
 
         // Compact tracker settings row
         ActivityHost.Children.Add(BuildActivitySettingsTile());
@@ -201,11 +296,14 @@ public partial class MainWindow
         };
     }
 
-    private Border BuildTimelineTile(List<TimelineSegment> segments)
+    private Border BuildTimelineTile(List<TimelineSegment> segments, DateOnly date)
     {
         var tile = new Border { Style = (Style)FindResource("Tile"), Margin = new Thickness(0, 0, 0, 10) };
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("ЛЕНТА ДНЯ (00:00 – 24:00)"), Margin = new Thickness(0, 0, 0, 8) });
+        string title = date == DateOnly.FromDateTime(DateTime.Today)
+            ? L.T("ЛЕНТА ДНЯ (00:00 – 24:00)")
+            : L.F("ЛЕНТА ДНЯ · {0}", date.ToString("dd.MM.yyyy"));
+        stack.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = title, Margin = new Thickness(0, 0, 0, 8) });
 
         var track = new Grid { Height = 20, ClipToBounds = true };
         var bg = new Border { CornerRadius = new CornerRadius(6) };
@@ -213,7 +311,8 @@ public partial class MainWindow
         track.Children.Add(bg);
 
         var canvas = new Canvas { Height = 20, Width = 590, HorizontalAlignment = HorizontalAlignment.Left };
-        var dayStart = new DateTimeOffset(DateTime.Today, TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUnixTimeSeconds();
+        var dayLocal = date.ToDateTime(TimeOnly.MinValue);
+        var dayStart = new DateTimeOffset(dayLocal, TimeZoneInfo.Local.GetUtcOffset(dayLocal)).ToUnixTimeSeconds();
         foreach (var seg in segments)
         {
             double x = Math.Clamp((seg.TsStart - dayStart) / 86400.0 * 590.0, 0, 590);
@@ -246,35 +345,115 @@ public partial class MainWindow
         return tile;
     }
 
-    private Border BuildTrendTile(List<DayTrendItem> trend)
+    private Border BuildTrendTile(List<DayTrendItem> trend, DateOnly selectedDay)
     {
         var tile = new Border { Style = (Style)FindResource("Tile"), Margin = new Thickness(0, 0, 0, 10) };
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("АКТИВНОСТЬ ПО ДНЯМ"), Margin = new Thickness(0, 0, 0, 8) });
+        var capRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var hint = new TextBlock { Text = L.T("нажмите на день"), Style = (Style)FindResource("Muted"), FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(hint, Dock.Right);
+        capRow.Children.Add(hint);
+        capRow.Children.Add(new TextBlock { Style = (Style)FindResource("Caption"), Text = L.T("СТОЛБИКИ ПО ДНЯМ") });
+        stack.Children.Add(capRow);
 
         var shown = trend.Count > 30 ? trend.TakeLast(30).ToList() : trend;
+        bool compactLabels = shown.Count <= 7;
         long maxSec = Math.Max(60, shown.Count > 0 ? shown.Max(d => d.ActiveSec) : 60);
-        var row = new Grid { Height = 64 };
+        var today = DateOnly.FromDateTime(DateTime.Today);
+
+        var grid = new Grid();
         for (int i = 0; i < shown.Count; i++)
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         for (int i = 0; i < shown.Count; i++)
         {
             var d = shown[i];
-            double h = d.ActiveSec > 0 ? Math.Max(4, d.ActiveSec / (double)maxSec * 52.0) : 2;
-            var bar = new Border
+            bool isSelected = (_activitySelectedDay.HasValue && d.Date == _activitySelectedDay.Value)
+                || (!_activitySelectedDay.HasValue && _activityPeriod == "today" && d.Date == today);
+
+            var col = new StackPanel
             {
-                Height = h,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(1, 0, 1, 0),
-                CornerRadius = new CornerRadius(3),
-                Background = d.ActiveSec > 0 ? (AtelierBrush("#0A84FF") ?? Brushes.DodgerBlue) : (Brush)FindResource("TrackBg"),
-                ToolTip = $"{d.Date:dd.MM}: {FormatDuration(d.ActiveSec)} ({L.T("продукт.")}: {FormatDuration(d.ProductiveSec)})",
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(compactLabels ? 3 : 1, 0, compactLabels ? 3 : 1, 0),
+                Background = Brushes.Transparent,
+                ToolTip = $"{d.Date:dd.MM.yyyy}: {FormatDuration(d.ActiveSec)} ({L.T("продукт.")}: {FormatDuration(d.ProductiveSec)})",
             };
-            Grid.SetColumn(bar, i);
-            row.Children.Add(bar);
+            var clickedDate = d.Date;
+            col.MouseLeftButtonUp += (_, _) =>
+            {
+                _activitySelectedDay = _activitySelectedDay == clickedDate ? null : clickedDate;
+                _activityExpandedApp = null;
+                RenderActivityPage();
+            };
+
+            if (compactLabels)
+            {
+                string shortDur = d.ActiveSec >= 3600 ? $"{d.ActiveSec / 3600.0:0.0}ч"
+                    : d.ActiveSec >= 60 ? $"{d.ActiveSec / 60}м"
+                    : d.ActiveSec > 0 ? "<1м" : "";
+                col.Children.Add(new TextBlock
+                {
+                    Text = shortDur,
+                    Style = (Style)FindResource("Muted"),
+                    FontSize = 9.5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 2),
+                });
+            }
+
+            double maxH = compactLabels ? 56.0 : 52.0;
+            double barH = d.ActiveSec > 0 ? Math.Max(5, d.ActiveSec / (double)maxSec * maxH) : 3;
+            double prodH = d.ProductiveSec > 0 ? Math.Clamp(d.ProductiveSec / (double)Math.Max(1, d.ActiveSec) * barH, 2, barH) : 0;
+
+            var barHost = new Grid { Height = maxH, VerticalAlignment = VerticalAlignment.Bottom };
+            var barBg = new Border
+            {
+                Height = barH,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                CornerRadius = new CornerRadius(compactLabels ? 5 : 3),
+                Background = d.ActiveSec > 0
+                    ? (AtelierBrush(isSelected ? "#0A84FF" : "#5E5CE6") ?? Brushes.DodgerBlue)
+                    : (Brush)FindResource("TrackBg"),
+                Opacity = isSelected ? 1.0 : (d.ActiveSec > 0 ? 0.72 : 0.7),
+                BorderThickness = isSelected ? new Thickness(1) : new Thickness(0),
+            };
+            if (isSelected) barBg.SetResourceReference(Border.BorderBrushProperty, "Fg");
+            barHost.Children.Add(barBg);
+
+            if (prodH > 0)
+            {
+                barHost.Children.Add(new Border
+                {
+                    Height = prodH,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    CornerRadius = new CornerRadius(compactLabels ? 5 : 3),
+                    Background = AtelierBrush("#30D158") ?? Brushes.MediumSeaGreen,
+                    Opacity = isSelected ? 0.92 : 0.72,
+                    IsHitTestVisible = false,
+                });
+            }
+            col.Children.Add(barHost);
+
+            string dayLabel = compactLabels
+                ? d.Date.ToString("ddd")
+                : (i == 0 || i == shown.Count - 1 || i % 5 == 0 ? d.Date.ToString("dd.MM") : "");
+            var lbl = new TextBlock
+            {
+                Text = dayLabel,
+                FontSize = 9.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 3, 0, 0),
+                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            if (isSelected) lbl.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+            else lbl.Style = (Style)FindResource("Muted");
+            col.Children.Add(lbl);
+
+            Grid.SetColumn(col, i);
+            grid.Children.Add(col);
         }
-        stack.Children.Add(row);
+
+        stack.Children.Add(grid);
         tile.Child = stack;
         return tile;
     }
@@ -344,7 +523,10 @@ public partial class MainWindow
             rowPanel.MouseLeftButtonUp += (_, _) =>
             {
                 _activityExpandedApp = string.Equals(_activityExpandedApp, app, StringComparison.OrdinalIgnoreCase) ? null : app;
-                RenderActivityPage();
+                if (_activitySnapshot != null)
+                    RenderActivitySnapshot(db, _activitySnapshot, from, to, _activitySelectedDay ?? DateOnly.FromDateTime(DateTime.Today));
+                else
+                    RenderActivityPage();
             };
             stack.Children.Add(rowPanel);
 
@@ -507,14 +689,20 @@ public partial class MainWindow
             row.Children.Add(dot);
 
             string prodTag = c.IsProductive > 0 ? L.T("продукт.") : c.IsProductive < 0 ? L.T("отвлеч.") : L.T("нейтр.");
-            row.Children.Add(new TextBlock
+            bool validRx = ActivityCategories.IsValidRegex(c.RuleRegex, out var rxErr);
+            var rowText = new TextBlock
             {
-                Text = $"{c.Name}  ·  {prodTag}  ·  {c.RuleRegex}",
-                Style = (Style)FindResource("Muted"),
+                Text = validRx
+                    ? $"{c.Name}  ·  {prodTag}  ·  {c.RuleRegex}"
+                    : $"⚠ {c.Name}  ·  {L.T("ошибка regex")}  ·  {c.RuleRegex}",
                 FontSize = 11,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+                ToolTip = validRx ? null : rxErr,
+            };
+            if (validRx) rowText.Style = (Style)FindResource("Muted");
+            else rowText.Foreground = AtelierBrush("#FF453A") ?? Brushes.OrangeRed;
+            row.Children.Add(rowText);
             stack.Children.Add(row);
         }
 

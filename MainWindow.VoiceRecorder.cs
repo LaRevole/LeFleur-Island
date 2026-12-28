@@ -24,6 +24,7 @@ public partial class MainWindow
             BuildHome();
             UpdateEyesVisibility();
             UpdateMicMuteBadge();
+            SyncWakeService();
             if (_mode == Mode.Compact) MorphTo(TargetSize(Mode.Compact));
             if (TabVoice.IsChecked == true) RenderVoicePage();
             if (path != null)
@@ -31,6 +32,8 @@ public partial class MainWindow
                 ShowToast("\uE720", L.T("Голосовая запись сохранена"), Path.GetFileName(path),
                     () => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }),
                     (Brush)FindResource("Accent"), ms: 5500, keep: true);
+                if (_settings.VoiceRecCleanMode && DpdfNetDenoiserService.CheckStatus(_settings.TinyAsrDenoiserModelPath).Ready)
+                    DenoiseVoiceFile(path);
             }
             else if (!string.IsNullOrEmpty(error))
             {
@@ -57,6 +60,7 @@ public partial class MainWindow
             ShowToast("\uE783", L.T("Не удалось включить диктофон"), err ?? "");
             return;
         }
+        _wakeService.IsMuted = true;
 
         BuildHome();
         UpdateEyesVisibility();
@@ -241,6 +245,34 @@ public partial class MainWindow
         controls.Children.Add(folderBtn);
         topStack.Children.Add(controls);
 
+        // Recording mode choice: raw WAV vs raw + DPDFNet-cleaned voice copy for A/B comparison
+        bool denoiserReady = DpdfNetDenoiserService.CheckStatus(_settings.TinyAsrDenoiserModelPath).Ready;
+        var modeRow = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var plainMode = new RadioButton
+        {
+            Style = (Style)FindResource("Segment"),
+            GroupName = "VoiceRecMode",
+            Content = L.T("Простая запись"),
+            IsChecked = !_settings.VoiceRecCleanMode || !denoiserReady,
+            Margin = new Thickness(0, 0, 6, 0),
+        };
+        plainMode.Checked += (_, _) => { _settings.VoiceRecCleanMode = false; _settings.Save(); };
+        var cleanMode = new RadioButton
+        {
+            Style = (Style)FindResource("Segment"),
+            GroupName = "VoiceRecMode",
+            Content = L.T("Чистый голос (DPDFNet)"),
+            IsChecked = _settings.VoiceRecCleanMode && denoiserReady,
+            IsEnabled = denoiserReady,
+            ToolTip = denoiserReady
+                ? L.T("Сохраняет оригинал и очищенную копию «(чистый).wav» для сравнения")
+                : L.T("Укажите модель DPDFNet (.onnx) в Настройках → ИИ-агенты"),
+        };
+        cleanMode.Checked += (_, _) => { _settings.VoiceRecCleanMode = true; _settings.Save(); };
+        modeRow.Children.Add(plainMode);
+        modeRow.Children.Add(cleanMode);
+        topStack.Children.Add(modeRow);
+
         topTile.Child = topStack;
         VoicePage.Children.Add(topTile);
 
@@ -289,6 +321,18 @@ public partial class MainWindow
                     RenderVoicePage();
                 };
                 actions.Children.Add(playBtn);
+                if (denoiserReady && !path.Contains("(чистый)", StringComparison.OrdinalIgnoreCase))
+                {
+                    var cleanBtn = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE945", Width = 28, Height = 28, FontSize = 11, Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Очистить голос (DPDFNet)") };
+                    cleanBtn.Click += (_, _) => DenoiseVoiceFile(path);
+                    actions.Children.Add(cleanBtn);
+                }
+                if (_settings.TinyAsrEnabled)
+                {
+                    var trBtn = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE8D2", Width = 28, Height = 28, FontSize = 11, Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Расшифровать (TinyASR)") };
+                    trBtn.Click += (_, _) => TranscribeVoiceFile(path);
+                    actions.Children.Add(trBtn);
+                }
                 actions.Children.Add(revealBtn);
                 actions.Children.Add(delBtn);
 

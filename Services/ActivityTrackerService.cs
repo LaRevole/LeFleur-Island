@@ -177,11 +177,25 @@ public sealed class ActivityTrackerService : IDisposable
 
             RecordHeartbeatLocked(app, title, isAfk, now, extraJson);
             if (now - _lastFlushTs >= FlushIntervalSeconds)
-                FlushLocked();
+                QueueBackgroundFlushLocked();
         }
 
         if (notifyBreakMinutes is int mins)
             BreakDue?.Invoke(mins);
+    }
+
+    private void QueueBackgroundFlushLocked()
+    {
+        if (_pending.Count == 0 || _db == null) return;
+        var batch = _pending.ToArray();
+        var db = _db;
+        _pending.Clear();
+        _lastFlushTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        _ = Task.Run(() =>
+        {
+            try { db.FlushEvents(batch); }
+            catch (Exception ex) { Log.Write("activity pulse flush: " + ex.Message); }
+        });
     }
 
     private void RecordHeartbeatLocked(string app, string title, bool isAfk, long now, string? extraJson = null)

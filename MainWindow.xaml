@@ -1210,7 +1210,14 @@
                 </Border>
                 <Border Uid="battery" Style="{StaticResource Tile}" Margin="5,0,0,0">
                   <StackPanel>
-                    <TextBlock Style="{StaticResource Caption}" Text="ЗАРЯД УСТРОЙСТВ"/>
+                    <DockPanel>
+                      <Button x:Name="BatteryRefreshBtn" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="22" Height="22"
+                              Margin="0,-3,-4,0" Click="DeviceBatteriesRefresh_Click" ToolTip="Обновить заряд устройств">
+                        <TextBlock Text="&#xE72C;" FontFamily="{StaticResource IconFont}" FontSize="10.5"/>
+                      </Button>
+                      <TextBlock Style="{StaticResource Caption}" Text="ЗАРЯД УСТРОЙСТВ" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <StackPanel x:Name="BatteryRows" Margin="0,6,0,0" Visibility="Collapsed"/>
                     <TextBlock x:Name="BatteryText" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12.5" Text="Проверяю…"/>
                   </StackPanel>
                 </Border>
@@ -1594,6 +1601,8 @@
                     </StackPanel>
                     <CheckBox x:Name="FullscreenSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Прятать в играх и полноэкранном режиме"/>
                     <CheckBox x:Name="GameStatsSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="В играх показывать FPS и нагрузку вместо полного скрытия"/>
+                    <CheckBox x:Name="AutoGameModeSwitch" Style="{StaticResource Switch}" Click="Behavior_Click"
+                              Content="Единый игровой режим (пауза wake-word, тише клавиши, меньше ОЗУ)"/>
                     <StackPanel x:Name="GameAppsBlock" Margin="18,0,0,0">
                       <CheckBox x:Name="GameOnlyListedSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Только в выбранных программах"/>
                       <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,-4,0,8"
@@ -1624,6 +1633,11 @@
                                    Text="Поверх игр в «эксклюзивном полноэкранном» режиме ничего показать нельзя — выберите «Оконный без рамки»."/>
                       </StackPanel>
                     </DockPanel>
+                    <CheckBox x:Name="SteamDownloadsSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Показывать загрузки и обновления Steam на острове"/>
+                    <CheckBox x:Name="MatchFoundSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Уведомлять «Матч найден!» для свёрнутых игр"/>
+                    <CheckBox x:Name="GameStateStatsSwitch" Style="{StaticResource Switch}" Click="Behavior_Click" Content="Живая статистика матча CS2 / Dota 2 (Valve GSI)"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,-4,0,4"
+                               Text="GSI работает локально (127.0.0.1) и безопасно для VAC; при выключении файл gamestate_integration_lefleurisland.cfg удаляется."/>
                   </StackPanel>
                 </Border>
                   </StackPanel>
@@ -1820,6 +1834,90 @@
                 </Border>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="ОФФЛАЙН-ГОЛОС · TINYASR (PUSH-TO-TALK)" Margin="0,0,0,8"/>
+                    <CheckBox x:Name="TinyAsrEnabledSwitch" Style="{StaticResource Switch}" Click="TinyAsrSettings_Click"
+                              Content="Включить локальное распознавание (Push-to-Talk и диктофон)"/>
+                    <CheckBox x:Name="TinyAsrCopyFallbackSwitch" Style="{StaticResource Switch}" Click="TinyAsrSettings_Click"
+                              Content="Копировать текст в буфер, если это не команда"/>
+                    <CheckBox x:Name="TinyAsrWakeSwitch" Style="{StaticResource Switch}" Click="TinyAsrSettings_Click"
+                              Content="Активация по голосу (hands-free)"/>
+                    <CheckBox x:Name="TinyAsrDuckSwitch" Style="{StaticResource Switch}" Click="TinyAsrSettings_Click"
+                              Content="Приглушать звук во время слушания (ducking)"/>
+                    <DockPanel Margin="0,-2,0,8">
+                      <TextBox x:Name="TinyAsrWakeBox" Style="{StaticResource SoftBox}" Width="156" Height="30" DockPanel.Dock="Right"
+                               TextChanged="TinyAsrWakeBox_TextChanged" ToolTip="Слово-активатор (например: остров)"/>
+                      <TextBlock Text="Слово-активатор" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="TinyAsrStatusText" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,-2,0,8"/>
+                    <Grid Margin="0,0,0,8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                        <TextBlock Text="Язык" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="TinyAsrLangBox" Style="{StaticResource SoftCombo}" SelectionChanged="TinyAsrCombo_Changed"/>
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                        <TextBlock Text="Хоткей (Push-to-Talk)" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="TinyAsrHotkeyBox" Style="{StaticResource SoftCombo}" SelectionChanged="TinyAsrCombo_Changed"/>
+                      </StackPanel>
+                    </Grid>
+                    <DockPanel Margin="0,0,0,4">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,4" Content="Выбрать…" Click="TinyAsrPickModel_Click"/>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26" FontSize="11" Margin="0,0,4,0"
+                              Content="&#xE896;" ToolTip="Открыть страницу загрузки" Click="TinyAsrDlModel_Click"/>
+                      <TextBlock x:Name="TinyAsrModelLabel" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,4">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,4" Content="Выбрать…" Click="TinyAsrPickVad_Click"/>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26" FontSize="11" Margin="0,0,4,0"
+                              Content="&#xE896;" ToolTip="Открыть страницу загрузки" Click="TinyAsrDlVad_Click"/>
+                      <TextBlock x:Name="TinyAsrVadLabel" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,4">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,4" Content="Выбрать…" Click="TinyAsrPickDll_Click"/>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26" FontSize="11" Margin="0,0,4,0"
+                              Content="&#xE896;" ToolTip="Открыть страницу загрузки" Click="TinyAsrDlDll_Click"/>
+                      <TextBlock x:Name="TinyAsrDllLabel" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <CheckBox x:Name="TinyAsrDenoiseSwitch" Style="{StaticResource Switch}" Margin="0,8,0,4" Click="TinyAsrSettings_Click"
+                              Content="Шумодав речи (DPDFNet ONNX)"/>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,4" Content="Выбрать…" Click="TinyAsrPickDenoiser_Click"/>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26" FontSize="11" Margin="0,0,4,0"
+                              Content="&#xE896;" ToolTip="Открыть страницу загрузки" Click="TinyAsrDlDenoiser_Click"/>
+                      <TextBlock x:Name="TinyAsrDenoiserLabel" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <Border Height="1" Margin="0,12,0,10" Background="{DynamicResource TrackBg}"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="ПОЛЬЗОВАТЕЛЬСКИЕ ГОЛОСОВЫЕ КОМАНДЫ" Margin="0,0,0,6"/>
+                    <StackPanel x:Name="CustomVoiceList"/>
+                    <Grid Margin="0,4,0,6">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="148"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBox x:Name="CustomVoicePhraseBox" Grid.Column="0" Style="{StaticResource SoftBox}" Height="30" Margin="0,0,6,0"
+                               KeyDown="CustomVoiceInput_KeyDown" ToolTip="Фраза (например: рабочий чат)"/>
+                      <ComboBox x:Name="CustomVoiceActionBox" Grid.Column="1" Style="{StaticResource SoftCombo}" Height="30"
+                                SelectionChanged="CustomVoiceAction_Changed"/>
+                    </Grid>
+                    <DockPanel>
+                      <Button x:Name="CustomVoiceCancelBtn" DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,5" Margin="6,0,0,0"
+                              Content="Отмена" Visibility="Collapsed" Click="CustomVoiceCancel_Click"/>
+                      <Button x:Name="CustomVoiceAddBtn" DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="12,5" Margin="6,0,0,0"
+                              Content="Добавить" Click="CustomVoiceAdd_Click"/>
+                      <Button x:Name="CustomVoiceBrowseBtn" DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="9,5" Margin="6,0,0,0"
+                              Content="…" ToolTip="Выбрать приложение или файл" Click="CustomVoiceBrowse_Click"/>
+                      <Button x:Name="CustomVoiceSteamBtn" DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="9,5" Margin="6,0,0,0"
+                              Content="Steam" Visibility="Collapsed" ToolTip="Выбрать установленную игру Steam" Click="CustomVoiceSteam_Click"/>
+                      <TextBox x:Name="CustomVoiceTargetBox" Style="{StaticResource SoftBox}" Height="30"
+                               KeyDown="CustomVoiceInput_KeyDown" ToolTip="Путь к .exe, имя программы, URL или поисковый запрос"/>
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel>
                     <DockPanel>
                       <TextBlock Text="✳" FontSize="16" Foreground="{DynamicResource ClaudeOrange}" VerticalAlignment="Center"/>
                       <TextBlock Style="{StaticResource Caption}" Text="CLAUDE CODE" VerticalAlignment="Center" Margin="8,0,0,0"/>
@@ -1917,6 +2015,14 @@
                     <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Click="Autostart_Click" Content="Запускать вместе с Windows"/>
                     <CheckBox x:Name="CleanDesktopSwitch" Style="{StaticResource Switch}" Click="CleanDesktopSwitch_Click"
                               Content="Чистый рабочий стол: прятать значки"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,-2,0,8">
+                      <Button Style="{StaticResource GhostPill}" Padding="10,4" Margin="0,0,6,0" Content="Сохранить позиции иконок" Click="SaveDesktopIcons_Click"/>
+                      <Button Style="{StaticResource GhostPill}" Padding="10,4" Content="Восстановить позиции" Click="RestoreDesktopIcons_Click"/>
+                    </StackPanel>
+                    <CheckBox x:Name="DeviceBatteriesSwitch" Style="{StaticResource Switch}" Click="DeviceBatteriesSwitch_Click"
+                              Content="Заряд Bluetooth-устройств, геймпадов и периферии"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,-4,0,8"
+                               Text="Показывает устройства Bluetooth/BLE, Logitech (HID++ / G HUB), Sony DualSense / DualShock и беспроводные геймпады. Часть 2.4 ГГц адаптеров использует закрытые протоколы и не отдаёт процент Windows."/>
                     <Button x:Name="UninstallButton" Style="{StaticResource DangerPill}" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,7"
                             Click="Uninstall_Click" ToolTip="Удалить приложение, автозапуск и хуки Claude Code">
                       <StackPanel Orientation="Horizontal">

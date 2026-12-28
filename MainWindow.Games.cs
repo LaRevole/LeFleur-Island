@@ -43,6 +43,7 @@ public partial class MainWindow
         _gameText = null;
         Karaoke.LowOverhead = on || _gameMode;
         SyncTypingSoundsState();
+        SyncAutoGameMode();
         Log.Write("game in front: " + (on ? "glass and music effects rest" : "back to normal"));
         CaptureFrost();
         bool effectsOn = !on && !_hidden && !_fullscreenHidden && _lastMedia?.IsPlaying == true;
@@ -54,10 +55,18 @@ public partial class MainWindow
     {
         Karaoke.LowOverhead = game || _gameFront;
         SyncTypingSoundsState();
+        SyncAutoGameMode();
         SyncSeasonTimer();
         if (game && !IsToolRun) _fps.Start();
         else _fps.Stop();
         UpdateAuraVisibility();
+    }
+
+    private void SyncAutoGameMode()
+    {
+        SyncWakeService();
+        if (_settings.AutoGameMode && (_gameFront || _gameMode))
+            UpdateWebViewsMemoryState();
     }
 
     /// <summary>The text of the game pill: FPS of the game in front (when we may read it) and the load.</summary>
