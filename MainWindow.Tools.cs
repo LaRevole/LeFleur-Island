@@ -811,7 +811,21 @@ public partial class MainWindow
 
         DropActions.Children.Clear();
         AddDropAction("\uE7B8", L.T("На полку"), () => { AddToShelf(files); Done(L.T("На полке"), L.F("{0} файл(ов) ждут во вкладке «Буфер → Полка»", _settings.Shelf.Count)); });
-        AddDropAction("", L.T("Поделиться"), () => FileDropActions.Share(_hwnd, files), keepOpen: true);
+        foreach (var peer in _lanDiscovery.GetPeers().Take(3))
+        {
+            var p = peer;
+            AddDropAction("\uE7F8", p.Name, () => { _dropped = []; SetMode(Mode.Compact); _ = SendFilesToPeerAsync(p, files); }, keepOpen: true);
+        }
+        AddDropAction("\uE8EA", L.T("Поделиться в сети"), () =>
+        {
+            _dropped = [];
+            SetMode(Mode.Expanded);
+            OpenTab(TabClip);
+            ClipSegShelf.IsChecked = true;
+            RenderClipSection();
+            StartLanShare(files);
+        }, keepOpen: true);
+        AddDropAction("", L.T("Поделиться (Windows)"), () => FileDropActions.Share(_hwnd, files), keepOpen: true);
         AddDropAction("", L.T("Копировать для вставки"), () => { FileDropActions.CopyFiles(files); Done(L.T("Файлы в буфере"), L.T("Вставьте в Telegram, чат или папку: Ctrl+V")); });
         AddDropAction("", L.T("В ZIP"), () => _ = WorkOnDrop(files, L.T("Сжимаю в ZIP"), L.T("Архив готов"), p => FileDropActions.Zip(files, p)));
         if (images)

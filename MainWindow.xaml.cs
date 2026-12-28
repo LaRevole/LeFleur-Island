@@ -3834,6 +3834,9 @@ public partial class MainWindow : Window
         FocusMode.End(); // never leave Windows notifications switched off
         _fps.Dispose();
         _gsi.Dispose();
+        ShutdownPlugins();
+        ShutdownLanDrop();
+        ShutdownLanShare();
         _deviceBatteries.Dispose();
         ShutdownTinyAsr();
         ShutdownControlCenter(); // taskbar and desktop icons come back
@@ -4306,9 +4309,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private RadioButton[] Tabs => [TabHome, TabMusic, TabWeather, TabChat, TabTimer, TabClip, TabNotes, TabCalendar, TabSystem, TabVoice, TabWidgets, TabActivity, TabSettings];
+    private RadioButton[] Tabs => [TabHome, TabMusic, TabWeather, TabChat, TabConnect, TabTimer, TabClip, TabNotes, TabCalendar, TabSystem, TabVoice, TabWidgets, TabActivity, TabSettings];
 
-    private FrameworkElement[] AllPages => [HomePage, MusicPage, WeatherPage, ChatPage, TimerPage, ClipPage, NotesPage, CalendarPage, SystemPage, VoicePage, WidgetsPage, ActivityPage, SettingsPage];
+    private FrameworkElement[] AllPages => [HomePage, MusicPage, WeatherPage, ChatPage, ConnectPage, TimerPage, ClipPage, NotesPage, CalendarPage, SystemPage, VoicePage, WidgetsPage, ActivityPage, SettingsPage];
 
     private FrameworkElement CurrentPage
     {
@@ -4600,6 +4603,7 @@ public partial class MainWindow : Window
         else if (TabVoice.IsChecked == true) RenderVoicePage();
         else if (TabWidgets.IsChecked == true) RenderWidgetsPage();
         else if (TabActivity.IsChecked == true) RenderActivityPage();
+        else if (TabConnect.IsChecked == true) RenderConnectPage();
         UpdateWebViewsMemoryState();
         Remeasure();
     }

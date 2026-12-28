@@ -200,6 +200,36 @@ public sealed class Settings
     public Dictionary<string, int> AmbientLevels { get; set; } = [];
     /// <summary>Show a standalone floating camera indicator dot beside the island when the camera is in use.</summary>
     public bool ShowCameraSideDot { get; set; } = true;
+    /// <summary>Enable the opt-in local HTTP/JSON Plugin API on 127.0.0.1.</summary>
+    public bool PluginApiEnabled { get; set; }
+    /// <summary>Loopback port for the local Plugin API (default: 29342).</summary>
+    public int PluginApiPort { get; set; } = PluginApiService.DefaultPort;
+    /// <summary>Bearer token protecting the local Plugin API (generated automatically, local only).</summary>
+    public string PluginApiToken { get; set; } = "";
+    /// <summary>IDs of installed plugins that LFI automatically starts and supervises.</summary>
+    public List<string> EnabledPlugins { get; set; } = [];
+    /// <summary>Per-plugin settings values keyed by pluginId -> settingKey -> value (local only).</summary>
+    public Dictionary<string, Dictionary<string, string>> PluginSettings { get; set; } = [];
+    /// <summary>Enable local-network LFI Drop discovery and direct PC-to-PC TLS transfers.</summary>
+    public bool LanDropEnabled { get; set; }
+    /// <summary>Display name announced in LAN discovery (empty uses Environment.MachineName).</summary>
+    public string LanDropDeviceName { get; set; } = "";
+    /// <summary>Persistent random device ID for LAN discovery and trusted peer pairing.</summary>
+    public string LanDropDeviceId { get; set; } = "";
+    /// <summary>TCP/TLS port for incoming LFI Drop transfers.</summary>
+    public int LanDropPort { get; set; } = DropProtocol.DefaultPort;
+    /// <summary>Automatically accept files from already paired/trusted PCs.</summary>
+    public bool LanDropAutoAcceptTrusted { get; set; } = true;
+    /// <summary>Optional preferred local IPv4 address for LAN sharing/QR links.</summary>
+    public string LanDropPreferredIp { get; set; } = "";
+    /// <summary>Enable the dedicated LFI Connect tab (contacts, chat, status). Drop stays available independently.</summary>
+    public bool ConnectEnabled { get; set; } = true;
+    /// <summary>Share the currently active game name with LFI Connect peers.</summary>
+    public bool ConnectShareGame { get; set; } = true;
+    /// <summary>Share the currently playing music track with LFI Connect peers.</summary>
+    public bool ConnectShareMusic { get; set; } = true;
+    /// <summary>Hide online presence (game/track) from other LFI Connect peers.</summary>
+    public bool ConnectInvisible { get; set; }
     /// <summary>Enable the built-in class/lesson Schedule feature.</summary>
     public bool ScheduleEnabled { get; set; } = true;
     /// <summary>Show the active or upcoming class/lesson inside the folded pill.</summary>
@@ -1040,6 +1070,7 @@ public sealed class Settings
         nameof(TypingSounds), nameof(TypingSoundPack), nameof(TypingSoundVolume),
         nameof(TypingSoundPitchJitter), nameof(TypingSoundMuteInGames), nameof(TypingSoundMuteInCalls),
         nameof(ScheduleEnabled), nameof(ShowScheduleInPill), nameof(ShowScheduleWithKaraoke),
+        nameof(PluginApiEnabled),
         nameof(PomodoroFocus), nameof(PomodoroWorkMin), nameof(PomodoroBreakMin), nameof(PomodoroLongMin),
         nameof(WaterGoal), nameof(TranslateTo), nameof(ChatProvider), nameof(GeminiVoice), nameof(GeminiVoiceVolume),
 

@@ -1,0 +1,15 @@
+{
+  "id": "traffic-counter",
+  "name": "Счётчик трафика",
+  "description": "Считает входящий и исходящий трафик всего ПК за день и месяц (Ethernet, Wi-Fi, USB-модем; без двойного счёта туннелей).",
+  "version": "1.0.0",
+  "author": "LeFleur Island",
+  "runtime": "python",
+  "entry": "traffic_counter.py",
+  "pills": ["traffic"],
+  "settings": [
+    { "key": "mode", "label": "Отображение в пилюле", "type": "select", "arg": "--mode", "default": "both", "options": ["both", "day", "month"] },
+    { "key": "interval", "label": "Интервал (сек)", "type": "number", "arg": "--interval", "default": 10, "min": 2, "max": 120 },
+    { "key": "monthly_limit_gb", "label": "Лимит на месяц (ГБ, 0 = выкл)", "type": "number", "arg": "--monthly-limit-gb", "default": 0, "min": 0, "max": 10000 }
+  ]
+}

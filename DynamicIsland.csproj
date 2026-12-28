@@ -67,6 +67,7 @@
     <None Update="Assets\claude-hook.ps1" CopyToOutputDirectory="PreserveNewest" />
     <!-- шимы сайтов для встроенного плеера (ВК): правятся без пересборки, копия пользователя главнее -->
     <None Update="Assets\music-extras\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="plugins\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <None Update="LICENSE-UPSTREAM-MIT" CopyToOutputDirectory="PreserveNewest" />
     <None Update="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />

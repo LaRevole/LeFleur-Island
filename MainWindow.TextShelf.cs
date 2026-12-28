@@ -13,6 +13,217 @@ public partial class MainWindow
 {
     private bool _draggingOut;   // we are dragging a shelf file out: don't treat it as a drop onto the island
     private bool _textToolsBuilt;
+    private readonly LanShareService _lanShare = new();
+    private System.Windows.Threading.DispatcherTimer? _lanShareTimer;
+
+    private void InitLanShare()
+    {
+        _lanShare.Changed += () =>
+        {
+            if (_shutDown) return;
+            _ = Dispatcher.BeginInvoke(RefreshLanShareCard);
+        };
+        _lanShare.FileUploaded += filePath =>
+        {
+            if (_shutDown) return;
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                ShowToast("\uE896", L.T("Получено с телефона"), Path.GetFileName(filePath), () =>
+                {
+                    if (File.Exists(filePath))
+                        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{filePath}\"") { UseShellExecute = true });
+                }, ms: 6000, keep: true);
+            });
+        };
+    }
+
+    private void ShutdownLanShare()
+    {
+        _lanShareTimer?.Stop();
+        _lanShare.Dispose();
+    }
+
+    private void StartLanShare(IEnumerable<string> paths, string? ipOverride = null)
+    {
+        InitLanShareOnce();
+        _lastSharedPaths = paths.ToList();
+        _lanShare.AutoStopAfterDownload = LanShareAutoStopCheck?.IsChecked == true;
+        var preferredIp = ipOverride ?? (string.IsNullOrWhiteSpace(_settings.LanDropPreferredIp) ? null : _settings.LanDropPreferredIp);
+        var (session, err) = _lanShare.Start(_lastSharedPaths, hostIpOverride: preferredIp);
+        if (session == null && preferredIp != null)
+            (session, err) = _lanShare.Start(_lastSharedPaths);
+        if (session == null)
+        {
+            ShowToast("\uE783", L.T("Не удалось поделиться"), err ?? "", ms: 3800);
+            return;
+        }
+        PopulateLanAdapterCombo(session.HostIp);
+        RefreshLanSharePeers();
+        RefreshLanShareCard();
+        Remeasure();
+    }
+
+    private bool _lanAdapterLoading;
+    private void PopulateLanAdapterCombo(string currentIp)
+    {
+        if (LanShareAdapterBox == null) return;
+        _lanAdapterLoading = true;
+        try
+        {
+            LanShareAdapterBox.Items.Clear();
+            var adapters = LanShareService.ListLanAdapters();
+            int sel = -1;
+            for (int i = 0; i < adapters.Count; i++)
+            {
+                var (name, ip) = adapters[i];
+                LanShareAdapterBox.Items.Add(new ComboBoxItem { Content = $"{name} ({ip})", Tag = ip });
+                if (ip == currentIp) sel = i;
+            }
+            LanShareAdapterBox.SelectedIndex = sel >= 0 ? sel : (adapters.Count > 0 ? 0 : -1);
+        }
+        finally { _lanAdapterLoading = false; }
+    }
+
+    private void LanShareAdapter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_lanAdapterLoading || LanShareAdapterBox?.SelectedItem is not ComboBoxItem item || item.Tag is not string ip)
+            return;
+        if (_lanShare.Current?.HostIp == ip) return;
+        _settings.LanDropPreferredIp = ip;
+        _settings.Save();
+        if (_lastSharedPaths.Count > 0)
+            StartLanShare(_lastSharedPaths, ipOverride: ip);
+    }
+
+    private void LanShareAutoStop_Click(object sender, RoutedEventArgs e)
+    {
+        _lanShare.AutoStopAfterDownload = LanShareAutoStopCheck?.IsChecked == true;
+    }
+
+    private void RefreshLanSharePeers()
+    {
+        if (LanSharePeersPanel == null) return;
+        LanSharePeersPanel.Children.Clear();
+        var peers = _lanDiscovery.GetPeers();
+        if (peers.Count == 0)
+        {
+            LanSharePeersPanel.Children.Add(new TextBlock
+            {
+                Text = _settings.LanDropEnabled
+                    ? L.T("Другие ПК с LFI пока не найдены в сети.")
+                    : L.T("Включите «LFI Drop» в Настройках для поиска соседних ПК."),
+                Style = (Style)FindResource("Muted"),
+                FontSize = 10.5,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return;
+        }
+        foreach (var peer in peers)
+        {
+            var p = peer;
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 0) };
+            var sendBtn = new Button
+            {
+                Style = (Style)FindResource("AccentPill"),
+                Content = L.T("Отправить"),
+                Padding = new Thickness(9, 3, 9, 3),
+            };
+            sendBtn.Click += (_, _) =>
+            {
+                var filesToSend = _lastSharedPaths.Count > 0 ? _lastSharedPaths : _settings.Shelf;
+                _ = SendFilesToPeerAsync(p, filesToSend);
+            };
+            DockPanel.SetDock(sendBtn, Dock.Right);
+            row.Children.Add(sendBtn);
+            row.Children.Add(new TextBlock
+            {
+                Text = $"🖥 {p.Name} ({p.Host})",
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            LanSharePeersPanel.Children.Add(row);
+        }
+    }
+
+    private void LanShareReceive_Click(object sender, RoutedEventArgs e)
+    {
+        var url = (LanShareReceiveBox?.Text ?? "").Trim();
+        if (url.Length == 0)
+        {
+            try { url = Clipboard.GetText().Trim(); } catch { }
+            if (LanShareReceiveBox != null) LanShareReceiveBox.Text = url;
+        }
+        _ = ReceiveFromLinkAsync(url);
+    }
+
+    private bool _lanShareHooked;
+    private void InitLanShareOnce()
+    {
+        if (_lanShareHooked) return;
+        _lanShareHooked = true;
+        InitLanShare();
+    }
+
+    private void RefreshLanShareCard()
+    {
+        if (LanShareCard == null) return;
+        var session = _lanShare.Current;
+        if (session == null)
+        {
+            _lanShareTimer?.Stop();
+            LanShareCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (LanShareQrImage.Source == null || LanShareUrlText.Text != session.Url)
+            LanShareQrImage.Source = TextTools.QrCode(session.Url, size: 280);
+
+        LanShareTitleText.Text = session.Entries.Count == 1
+            ? session.Entries[0].DisplayName
+            : L.F("{0} файл(ов) с полки", session.Entries.Count);
+        LanShareUrlText.Text = session.Url;
+
+        var left = session.ExpiresAtUtc - DateTime.UtcNow;
+        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+        int dl = _lanShare.DownloadCount;
+        LanShareStatusText.Text = dl > 0
+            ? L.F("Осталось {0:mm\\:ss} · скачиваний: {1}", left, dl)
+            : L.F("Наведите камеру телефона · осталось {0:mm\\:ss}", left);
+
+        LanShareCard.Visibility = Visibility.Visible;
+
+        if (_lanShareTimer == null)
+        {
+            _lanShareTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _lanShareTimer.Tick += (_, _) =>
+            {
+                if (_lanShare.Current == null)
+                {
+                    _lanShareTimer.Stop();
+                    LanShareCard.Visibility = Visibility.Collapsed;
+                    Remeasure();
+                    return;
+                }
+                RefreshLanShareCard();
+            };
+        }
+        if (!_lanShareTimer.IsEnabled) _lanShareTimer.Start();
+    }
+
+    private void LanShareCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lanShare.Current is not { } s) return;
+        try { Clipboard.SetText(s.Url); } catch { }
+        ShowToast("\uE8C8", L.T("Ссылка скопирована"), s.Url, ms: 2200);
+    }
+
+    private void LanShareStop_Click(object sender, RoutedEventArgs e)
+    {
+        _lanShare.Stop();
+        RefreshLanShareCard();
+        Remeasure();
+    }
 
     private void ClipSeg_Checked(object sender, RoutedEventArgs e)
     {
@@ -45,6 +256,7 @@ public partial class MainWindow
 
     private void RenderShelf()
     {
+        RefreshLanShareCard();
         ShelfList.Children.Clear();
         // files that were moved or deleted meanwhile just drop off the shelf
         int before = _settings.Shelf.Count;
@@ -57,12 +269,28 @@ public partial class MainWindow
             return;
         }
 
+        RefreshLanShareCard();
+
         if (_settings.Shelf.Count > 1)
         {
-            var all = new Border { Style = (Style)FindResource("Tile"), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.SizeAll };
+            var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var shareAll = new Button
+            {
+                Style = (Style)FindResource("GhostPill"),
+                Content = "Поделиться в сети",
+                Padding = new Thickness(10, 5, 10, 5),
+                Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = L.T("QR для телефона, LAN-ссылка и быстрая отправка на соседние ПК с LFI"),
+            };
+            shareAll.Click += (_, _) => StartLanShare(_settings.Shelf);
+            DockPanel.SetDock(shareAll, Dock.Right);
+            topRow.Children.Add(shareAll);
+
+            var all = new Border { Style = (Style)FindResource("Tile"), Padding = new Thickness(12, 8, 12, 8), Cursor = Cursors.SizeAll };
             all.Child = new TextBlock { Text = L.F("⠿  Потяните отсюда, чтобы забрать все {0}", _settings.Shelf.Count), FontSize = 12.5 };
             MakeDraggable(all, () => _settings.Shelf.ToArray());
-            ShelfList.Children.Add(all);
+            topRow.Children.Add(all);
+            ShelfList.Children.Add(topRow);
         }
 
         foreach (var path in _settings.Shelf.ToList())
@@ -94,10 +322,13 @@ public partial class MainWindow
             row.Children.Add(text);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            var share = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE8EA", Width = 28, Height = 28, FontSize = 12, ToolTip = L.T("Поделиться в сети (QR / LFI Drop)") };
+            share.Click += (_, _) => StartLanShare([path]);
             var open = new Button { Style = (Style)FindResource("IconButton"), Content = "", Width = 28, Height = 28, FontSize = 12, ToolTip = L.T("Показать в папке") };
             open.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
             var del = new Button { Style = (Style)FindResource("IconButton"), Content = "", Width = 28, Height = 28, FontSize = 11, ToolTip = L.T("Убрать с полки (файл останется)") };
             del.Click += (_, _) => { _settings.Shelf.Remove(path); _settings.Save(); RenderShelf(); Remeasure(); };
+            buttons.Children.Add(share);
             buttons.Children.Add(open);
             buttons.Children.Add(del);
             Grid.SetColumn(buttons, 2);

@@ -1,0 +1,16 @@
+{
+  "id": "disk-health",
+  "name": "Здоровье дисков",
+  "description": "Осторожный read-only мониторинг свободного места и состояния физических дисков. Молчит, пока всё в порядке.",
+  "version": "1.0.0",
+  "author": "LeFleur Island",
+  "runtime": "python",
+  "entry": "disk_health.py",
+  "pills": ["disk-health"],
+  "settings": [
+    { "key": "min_free_gb", "label": "Мин. свободно (ГБ)", "type": "number", "arg": "--min-free-gb", "default": 10, "min": 1, "max": 500 },
+    { "key": "min_free_pct", "label": "Мин. свободно (%)", "type": "number", "arg": "--min-free-pct", "default": 10, "min": 1, "max": 50 },
+    { "key": "show_pill", "label": "Показывать статус в пилюле, когда всё OK", "type": "bool", "arg": "--show-pill", "default": false },
+    { "key": "read_temps", "label": "Читать температуры/износ (opt-in)", "type": "bool", "arg": "--read-temps", "default": false }
+  ]
+}

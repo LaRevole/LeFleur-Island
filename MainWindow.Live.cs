@@ -66,6 +66,8 @@ public partial class MainWindow
         };
         Safely("shell hook", InitShellHook);
         Safely("game integrations", InitGameIntegrations);
+        Safely("plugin api", InitPluginApi);
+        Safely("lan drop", InitLanDrop);
         Safely("device batteries", InitDeviceBatteries);
         Safely("check page", InitSelfCheck);
         Safely("widgets", InitWidgets);
@@ -132,6 +134,8 @@ public partial class MainWindow
                 lives.Add(("download", "\uE896",
                            L.F("{0} · {1}/с", Shorten(d.Name, 22), DownloadWatcher.FormatBytes(d.BytesPerSecond)) + (d.Count > 1 ? L.F(" · ещё {0}", d.Count - 1) : ""),
                            (_tickCount % 8) / 8.0, (Brush)FindResource("AccentBlue")));
+            if (_activeDropProgress is { } dp && LanDropPillText() is { } dpText)
+                lives.Add(("landrop", dp.Incoming ? "\uE896" : "\uE898", dpText, Math.Max(0.02, dp.Fraction), (Brush)FindResource("AccentBlue")));
             if (_settings.SteamDownloads && _steam.Current is { } sj)
                 lives.Add(("steam", sj.Phase == SteamDownloadService.JobPhase.Installing ? "\uE895" : "\uE896",
                            SteamDownloadService.FormatPillText(sj),
@@ -153,6 +157,11 @@ public partial class MainWindow
             }
             if (_sleep.Active) lives.Add(("sleep", "", SleepPillText(), SleepProgress(), _sleepBrush));
             if (_caffeine.Active) lives.Add(("caffeine", "\uEC32", CaffeinePillText(), _caffeine.Progress(), CaffeineRingBrush));
+            if (PluginApiNeeded && _pluginApi.IsRunning)
+            {
+                foreach (var pp in _pluginApi.GetActivePills(DateTime.UtcNow))
+                    lives.Add(("plugin:" + pp.Id, pp.Icon, pp.Text, pp.Progress, ResolvePluginBrush(pp.ColorHex)));
+            }
         }
         if (_atelier && _atelierPart == "clock") lives.Clear();   // the Atelier shows the clock itself, not what covers it
         var pick = lives.FirstOrDefault(l => l.Id == _liveChoice);
@@ -249,11 +258,12 @@ public partial class MainWindow
         // right side: privacy dots + unread badge
         MicDot.Visibility = _privacy.Mic.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateCameraSideDot();
-        UnreadBadge.Visibility = _unread > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_unread != _lastUnread)
+        int totalUnread = _unread + (_settings.ConnectEnabled ? _connectStore.UnreadTotal : 0);
+        UnreadBadge.Visibility = totalUnread > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (totalUnread != _lastUnread)
         {
-            _lastUnread = _unread;
-            UnreadText.Text = _unread > 99 ? "99+" : _unread.ToString();
+            _lastUnread = totalUnread;
+            UnreadText.Text = totalUnread > 99 ? "99+" : totalUnread.ToString();
         }
         if (text != null && text.Length > 18 && !(kara && _settings.ShowDataWithKaraoke))   // keep the pill compact
         {

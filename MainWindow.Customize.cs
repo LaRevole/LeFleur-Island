@@ -190,9 +190,9 @@ public partial class MainWindow
     // ================================================================ tabs: order and which ones are shown
 
     private static readonly string[] DefaultTabOrder =
-        ["TabHome", "TabMusic", "TabWeather", "TabChat", "TabTimer", "TabClip", "TabNotes", "TabCalendar", "TabSystem", "TabVoice", "TabWidgets", "TabActivity"];
+        ["TabHome", "TabMusic", "TabWeather", "TabChat", "TabConnect", "TabTimer", "TabClip", "TabNotes", "TabCalendar", "TabSystem", "TabVoice", "TabWidgets", "TabActivity"];
 
-    private RadioButton[] AllPageTabs => [TabHome, TabMusic, TabWeather, TabChat, TabTimer, TabClip, TabNotes, TabCalendar, TabSystem, TabVoice, TabWidgets, TabActivity];
+    private RadioButton[] AllPageTabs => [TabHome, TabMusic, TabWeather, TabChat, TabConnect, TabTimer, TabClip, TabNotes, TabCalendar, TabSystem, TabVoice, TabWidgets, TabActivity];
 
     private RadioButton[]? _pageTabs;
 
@@ -200,6 +200,7 @@ public partial class MainWindow
     private RadioButton[] PageTabs => _pageTabs ??= OrderedTabs()
         .Where(t => (_settings.WidgetsEnabled || t != TabWidgets)
                  && (_settings.ActivityPulseEnabled || t != TabActivity)
+                 && (_settings.ConnectEnabled || t != TabConnect)
                  && (!_settings.MergeTimerCalendar || t != TabCalendar)
                  && (!_settings.HiddenTabs.Contains(t.Name) || t == TabHome))
         .ToArray();
@@ -437,6 +438,7 @@ public partial class MainWindow
             var tabs = OrderedTabs()
                 .Where(t => (_settings.WidgetsEnabled || t != TabWidgets)
                          && (_settings.ActivityPulseEnabled || t != TabActivity)
+                         && (_settings.ConnectEnabled || t != TabConnect)
                          && (!_settings.MergeTimerCalendar || t != TabCalendar))
                 .Select(t => new StripItem(t.Name, (string)t.Content, !_settings.HiddenTabs.Contains(t.Name) || t == TabHome, t == TabHome));
             tabsHost.Children.Add(ReorderStrip(tabs, state =>
@@ -444,10 +446,12 @@ public partial class MainWindow
                 var order = state.Select(s => s.Id).ToList();
                 if (!_settings.WidgetsEnabled && !order.Contains(nameof(TabWidgets))) order.Add(nameof(TabWidgets));
                 if (!_settings.ActivityPulseEnabled && !order.Contains(nameof(TabActivity))) order.Add(nameof(TabActivity));
+                if (!_settings.ConnectEnabled && !order.Contains(nameof(TabConnect))) order.Add(nameof(TabConnect));
                 if (_settings.MergeTimerCalendar && !order.Contains(nameof(TabCalendar))) order.Add(nameof(TabCalendar));
                 var hidden = state.Where(s => !s.On).Select(s => s.Id).ToList();
                 if (!_settings.WidgetsEnabled && _settings.HiddenTabs.Contains(nameof(TabWidgets))) hidden.Add(nameof(TabWidgets));
                 if (!_settings.ActivityPulseEnabled && _settings.HiddenTabs.Contains(nameof(TabActivity))) hidden.Add(nameof(TabActivity));
+                if (!_settings.ConnectEnabled && _settings.HiddenTabs.Contains(nameof(TabConnect))) hidden.Add(nameof(TabConnect));
                 if (_settings.MergeTimerCalendar && _settings.HiddenTabs.Contains(nameof(TabCalendar))) hidden.Add(nameof(TabCalendar));
                 _settings.TabOrder = order;
                 _settings.HiddenTabs = hidden;
