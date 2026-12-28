@@ -3685,6 +3685,21 @@ public partial class MainWindow : Window
             Release();
             Unsquish(0);
             _yield.Reset();
+            _reach.Target = 0; _reach.Snap(0);
+            _lean.Target = 0; _lean.Snap(0);
+            _leadX.Target = 0; _leadX.Snap(0);
+            _leadY.Target = 0; _leadY.Snap(0);
+            _bodyX.Target = 0; _bodyX.Snap(0);
+            _bodyY.Target = 0; _bodyY.Snap(0);
+            _magX.Target = 0; _magX.Snap(0);
+            _magY.Target = 0; _magY.Snap(0);
+            _hover.Target = 0; _hover.Snap(0);
+            _pullPointSet = false;
+            _ripple = 0;
+            Character.LookX = 0;
+            Character.LookY = 0;
+            ShiftIsland();
+            UpdateShape(false);
             if (_mode != Mode.Compact) SetMode(Mode.Compact);
             ClickThrough(true);
             _idleTargetOpacity = null;
@@ -5146,6 +5161,7 @@ public partial class MainWindow : Window
         CheckClickOutside(cursor);
         UpdateYield(cursor);
         SyncHoverAt30Fps(cursor);
+        if (_invulnerable) return;
         if (_mode == Mode.Compact && !_rendering && _gazeTicks % 3 != 0 && !CursorOnIsland(inflate: 48))
         {
             if (_invulnerable || _gameFront || (_settings.Character == "none" && !_settings.Reactive)) return;
@@ -5423,6 +5439,8 @@ public partial class MainWindow : Window
         var pauseItem = new Forms.ToolStripMenuItem(L.T("Пауза виджетов")) { CheckOnClick = false };
         pauseItem.Click += (_, _) => ToggleWidgetsPaused();
         _trayWidgetsPauseItem = pauseItem;
+        var scheduleSetsMenu = new Forms.ToolStripMenuItem(L.T("Сет расписания"));
+        _tray.ContextMenuStrip.Items.Add(scheduleSetsMenu);
         _tray.ContextMenuStrip.Opening += (_, _) =>
         {
             invulItem.Checked = _invulnerable;
@@ -5430,6 +5448,26 @@ public partial class MainWindow : Window
             _trayWidgetsEditItem.Visible = _settings.WidgetsEnabled;
             _trayWidgetsAddItem.Visible = _settings.WidgetsEnabled;
             pauseItem.Visible = _settings.WidgetsEnabled;
+            scheduleSetsMenu.Visible = _settings.ScheduleEnabled;
+            if (_settings.ScheduleEnabled)
+            {
+                EnsureScheduleSets();
+                scheduleSetsMenu.DropDownItems.Clear();
+                foreach (var set in _settings.ScheduleSets)
+                {
+                    var id = set.Id;
+                    var item = new Forms.ToolStripMenuItem(set.Name) { Checked = id == _settings.ActiveScheduleSetId };
+                    item.Click += (_, _) => SwitchScheduleSet(id, showToast: true);
+                    scheduleSetsMenu.DropDownItems.Add(item);
+                }
+                scheduleSetsMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+                var pauseSched = new Forms.ToolStripMenuItem(IsSchedulePausedToday() ? L.T("Вернуть отсчёт") : L.T("Пауза на сегодня"));
+                pauseSched.Click += (_, _) => ToggleSchedulePause();
+                scheduleSetsMenu.DropDownItems.Add(pauseSched);
+                var openSched = new Forms.ToolStripMenuItem(L.T("Настроить расписание…"));
+                openSched.Click += (_, _) => OpenTab(TabCalendar);
+                scheduleSetsMenu.DropDownItems.Add(openSched);
+            }
         };
         _tray.ContextMenuStrip.Items.Add(pauseItem);
         ApplyWidgetsSystemUi();

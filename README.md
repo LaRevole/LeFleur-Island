@@ -30,7 +30,7 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ## Contents
 
-- [Fork additions & v2.5.4-XQ update](#fork-additions-254)
+- [Fork additions & v2.5.5 update](#fork-additions-255)
 - [How updates work](#updates)
 - [What's new in 1.8](#whats-new-in-18)
 - [Features](#features)
@@ -45,12 +45,18 @@ notes, a calendar, notifications and a little character that lives in the pill �
 
 ---
 
-<a id="fork-additions-254"></a>
-## Fork additions & v2.5.4-XQ update
+<a id="fork-additions-255"></a>
+## Fork additions & v2.5.5 update
 
 Forked from [Fuwni/dynamic-island-windows](https://github.com/Fuwni/dynamic-island-windows) (synced with upstream `v2.5.0` — exact springs, idle zero-redraw loop, Snell's-law `LiquidLensEffect`, tear-off activity bubbles, player chooser menu, outline click-through, Direct3D 11 snowfall, Windows animation/transparency/battery awareness, and `Ctrl+Alt+Shift+D` debug panel) and maintained at [LaRevole/LeFleur-Island](https://github.com/LaRevole/LeFleur-Island) under **`GPL-3.0-or-later`** (upstream MIT notice preserved in [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT)) with a focus on practical daily use, native players, privacy/productivity helpers and lower memory footprint:
 
-- 🏝️ **LeFleur Island v2.5.4-XQ, v2.5.3, v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+- 🏝️ **LeFleur Island v2.5.5, v2.5.4-XQ, v2.5.3, v2.5.2, v2.5.1, v2.5.0, v2.4.1, v2.4.0 & v2.3.x highlights:**
+  - **What's New in `v2.5.5`:**
+    - Merged `v2.5.4-XQ` into `main` as the stable `v2.5.5` release.
+    - **Voice dictation auto-paste (`TinyAsrAutoPaste`):** automatically types recognized dictation into the active input field (with UI Automation + Win32 caret check, password/UIPI guards, and clipboard fallback).
+    - **Schedule Sets:** create, rename, duplicate, delete, and switch between multiple schedule presets (Study, Work, etc.) from the Calendar tab, `SchedulePill`, or the tray menu.
+    - **Music pill data without karaoke:** weather and battery stay visible during tracks without lyrics / instrumental breaks when `ShowDataWithKaraoke` is enabled.
+    - **Invulnerability animation freeze:** disables liquid pull, magnet lean, hover state, music wave bulge, and character eye tracking while invulnerable.
   - **What's New in `v2.5.4-XQ`:**
     - **Game Integrations (`SteamDownloadService`, `MatchFoundService`, `GameStateService`):** local Steam download tracker with hybrid NIC + `content_log.txt` speed (1 s polling while active), `HSHELL_FLASH` match-found alerts, and opt-in CS2/Dota 2 live stats via local Valve GSI (`127.0.0.1:29341`, constant-time token check, UTF-8 no BOM). Each integration is independently toggleable in Settings.
     - **Universal Device Battery Monitor & Side Badge (`DeviceBatteryService`, `Views/SideToast.cs`):** unified original **System** battery tile for Bluetooth Classic/BLE PnP, Logitech G HUB & HID++ 2.0, Sony DualSense/DS4, WinRT wireless gamepads, and AJAZZ AJ139 V2 (2.4G/USB), with jump filtering, instant hotplug (`DeviceWatcher` + `WM_DEVICECHANGE`), 36×36 connect/disconnect side badge, and smooth toast anchoring when collapsing.

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -40,6 +41,7 @@ public partial class MainWindow
     private DispatcherTimer? _pttReleasePoll;
     private DateTime _pttStartedAt;
     private uint _pttActiveVk;
+    private IntPtr _pttTargetWindow;
     private bool _pttListening;
     private bool _pttBusy;
     private bool _tinyAsrUiInitialized;
@@ -141,6 +143,7 @@ public partial class MainWindow
         string wakeWord = _settings.TinyAsrWakeWord;
         bool useDenoiser = _settings.TinyAsrDenoiseEnabled;
         string denoiserPath = _settings.TinyAsrDenoiserModelPath;
+        IntPtr targetWindow = Native.GetForegroundWindow();
 
         _ = Task.Run(async () =>
         {
@@ -160,7 +163,7 @@ public partial class MainWindow
                     {
                         _wakeFollowUpUntil = DateTime.MinValue;
                         EndAudioDuck();
-                        ExecuteVoiceCommand(text);
+                        ExecuteVoiceCommand(text, targetWindow);
                         return;
                     }
 
@@ -170,7 +173,7 @@ public partial class MainWindow
                     if (remainder.Length > 0)
                     {
                         Log.Write($"wake: '{text}' -> '{remainder}'");
-                        ExecuteVoiceCommand(remainder);
+                        ExecuteVoiceCommand(remainder, targetWindow);
                     }
                     else
                     {
@@ -242,6 +245,7 @@ public partial class MainWindow
 
     private void StartPttCapture()
     {
+        _pttTargetWindow = Native.GetForegroundWindow();
         _wakeService.IsMuted = true;
         BeginAudioDuck();
         try
@@ -335,6 +339,7 @@ public partial class MainWindow
         string lang = _settings.TinyAsrLanguage;
         bool useDenoiser = _settings.TinyAsrDenoiseEnabled;
         string denoiserPath = _settings.TinyAsrDenoiserModelPath;
+        IntPtr targetWindow = _pttTargetWindow;
 
         _ = Task.Run(async () =>
         {
@@ -350,14 +355,14 @@ public partial class MainWindow
                 _pttBusy = false;
                 HideKeyPill();
                 if (!string.IsNullOrWhiteSpace(text))
-                    ExecuteVoiceCommand(text);
+                    ExecuteVoiceCommand(text, targetWindow);
                 else if (!string.IsNullOrWhiteSpace(err))
                     ShowToast("\uE720", L.T("TinyASR"), err, ms: 3000);
             });
         });
     }
 
-    private void ExecuteVoiceCommand(string transcript)
+    private void ExecuteVoiceCommand(string transcript, IntPtr targetWindow = default)
     {
         var custom = VoiceCommandParser.MatchCustomCommand(transcript, _settings.CustomVoiceCommands);
         if (custom != null)
@@ -511,16 +516,93 @@ public partial class MainWindow
                 _ = LaunchAnyAppOrSiteAsync(cmd.Argument, cmd.RawText);
                 break;
             case VoiceCommandParser.CommandKind.Dictation when !string.IsNullOrWhiteSpace(cmd.RawText):
-                if (_settings.TinyAsrCopyFallback)
-                {
-                    try { Clipboard.SetText(cmd.RawText); } catch { }
-                    ShowToast("\uE8C8", L.T("Скопировано"), Shorten(cmd.RawText, 64), ms: 3800);
-                }
-                else
-                {
-                    ShowToast("\uE720", L.T("Распознано"), Shorten(cmd.RawText, 64), ms: 3800);
-                }
+                _ = HandleDictationAsync(cmd.RawText, targetWindow);
                 break;
+        }
+    }
+
+    private async Task HandleDictationAsync(string text, IntPtr targetWindow)
+    {
+        if (_settings.TinyAsrAutoPaste && await TryAutoPasteDictationAsync(text, targetWindow))
+        {
+            ShowToast("\uE77F", L.T("Вставлено"), Shorten(text, 64), ms: 3000);
+            return;
+        }
+
+        if (_settings.TinyAsrCopyFallback)
+        {
+            try { Clipboard.SetText(text); } catch { }
+            ShowToast("\uE8C8", L.T("Скопировано"), Shorten(text, 64), ms: 3800);
+        }
+        else
+        {
+            ShowToast("\uE720", L.T("Распознано"), Shorten(text, 64), ms: 3800);
+        }
+    }
+
+    private static async Task<bool?> IsEditableFocusViaUiaAsync()
+    {
+        var task = Task.Run<bool?>(() =>
+        {
+            try
+            {
+                var el = AutomationElement.FocusedElement;
+                if (el == null) return null;
+                var cur = el.Current;
+                if (!cur.IsEnabled) return false;
+                if (cur.IsPassword) return false;
+                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out var vpObj) && vpObj is ValuePattern vp)
+                    return !vp.Current.IsReadOnly;
+                var ct = cur.ControlType;
+                if (ct == ControlType.Edit || ct == ControlType.Document || ct == ControlType.ComboBox)
+                    return true;
+                if (el.TryGetCurrentPattern(TextPattern.Pattern, out _))
+                    return cur.IsKeyboardFocusable;
+                return false;
+            }
+            catch
+            {
+                return null;
+            }
+        });
+        return await Task.WhenAny(task, Task.Delay(220)) == task ? await task : null;
+    }
+
+    private async Task<bool> TryAutoPasteDictationAsync(string text, IntPtr targetWindow)
+    {
+        try
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero || fg == _hwnd || OwnsWindow(fg)) return false;
+            if (targetWindow != IntPtr.Zero && fg != targetWindow) return false;
+            if (Native.IsForegroundWindowBlockedByUipi())
+            {
+                Log.Write("tinyasr autopaste: skipped (UIPI)");
+                return false;
+            }
+
+            bool? uiaEditable = await IsEditableFocusViaUiaAsync();
+            bool editable = uiaEditable ?? Native.HasWin32CaretOrEdit(fg);
+            if (!editable) return false;
+
+            // Wait briefly for held PTT modifier/hotkey keys to be released so SendInput doesn't turn into shortcuts.
+            uint pttVk = _pttActiveVk;
+            for (int i = 0; i < 40; i++)
+            {
+                bool modHeld = Native.KeyDown(0x10) || Native.KeyDown(0x11) || Native.KeyDown(0x12)
+                               || Native.KeyDown(0x5B) || Native.KeyDown(0x5C)
+                               || (pttVk != 0 && Native.KeyDown((int)pttVk));
+                if (!modHeld) break;
+                await Task.Delay(15);
+            }
+
+            if (Native.GetForegroundWindow() != fg) return false;
+            return await Task.Run(() => Native.SendUnicodeText(text));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("tinyasr autopaste: " + ex.Message);
+            return false;
         }
     }
 
@@ -871,6 +953,7 @@ public partial class MainWindow
         }
 
         TinyAsrEnabledSwitch.IsChecked = _settings.TinyAsrEnabled;
+        TinyAsrAutoPasteSwitch.IsChecked = _settings.TinyAsrAutoPaste;
         TinyAsrCopyFallbackSwitch.IsChecked = _settings.TinyAsrCopyFallback;
         TinyAsrDenoiseSwitch.IsChecked = _settings.TinyAsrDenoiseEnabled;
         TinyAsrWakeSwitch.IsChecked = _settings.TinyAsrWakeWordEnabled;
@@ -1128,6 +1211,7 @@ public partial class MainWindow
     private void TinyAsrSettings_Click(object sender, RoutedEventArgs e)
     {
         _settings.TinyAsrEnabled = TinyAsrEnabledSwitch.IsChecked == true;
+        _settings.TinyAsrAutoPaste = TinyAsrAutoPasteSwitch.IsChecked == true;
         _settings.TinyAsrCopyFallback = TinyAsrCopyFallbackSwitch.IsChecked == true;
         _settings.TinyAsrDenoiseEnabled = TinyAsrDenoiseSwitch.IsChecked == true;
         _settings.TinyAsrWakeWordEnabled = TinyAsrWakeSwitch.IsChecked == true;

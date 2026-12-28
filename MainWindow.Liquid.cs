@@ -90,7 +90,7 @@ public partial class MainWindow
         if (_testReachAt is { } fake) cursor = fake;   // tests: a cursor of their own, the real one left alone
 #endif
         double bump = 0, vx = 0, vy = 0, mx = 0, my = 0;
-        if (_settings.Reactive && !Lite && !_gameFront && (_edge is Edge.Free or Edge.Top) && _mode == Mode.Compact && !_dragging && !_hidden && !_editMode && Island.IsVisible)
+        if (_settings.Reactive && !Lite && !_gameFront && !_invulnerable && (_edge is Edge.Free or Edge.Top) && _mode == Mode.Compact && !_dragging && !_hidden && !_editMode && Island.IsVisible)
         {
             Point tl;
             try { tl = Island.PointToScreen(new Point(0, 0)); }
@@ -331,7 +331,7 @@ public partial class MainWindow
             if (!_dragging && _px.IsSettled && _py.IsSettled) _posActive = false;
         }
 
-        bool playing = _lastMedia?.IsPlaying == true && !_hidden && !_fullscreenHidden && !_gameFront && _settings.MusicWaves;
+        bool playing = _lastMedia?.IsPlaying == true && !_hidden && !_fullscreenHidden && !_gameFront && !_invulnerable && _settings.MusicWaves;
         double peak = playing ? _audio.Peak : 0;
         double follow = peak > _audioLevel ? 0.45 : 0.08;   // per 1/60 s: the same at any refresh rate
         _audioLevel += (peak - _audioLevel) * (1 - Math.Pow(1 - follow, dt * 60));
@@ -347,7 +347,7 @@ public partial class MainWindow
         _leadX.Step(dt); _leadY.Step(dt); _bodyX.Step(dt); _bodyY.Step(dt);
         ShiftIsland();
         bool shapeMoving = Liquid && (_ripple > 0 || playing || _audioLevel > 0);
-        bool reactive = _settings.Reactive && !Lite && _mode == Mode.Compact &&
+        bool reactive = _settings.Reactive && !Lite && !_invulnerable && _mode == Mode.Compact &&
                         (playing || _audioLevel > 0 || !_reach.IsSettled || _reach.Value > 0.01 || !_lean.IsSettled || PullMoving || PullVisible);
         UpdateShape(shapeMoving, fromFrame: true);
 
@@ -403,7 +403,7 @@ public partial class MainWindow
 
         // reactive bulge of the free edge: towards the cursor, or a gentle wandering swell with the music
         double bump = 0, bumpX = fw / 2;
-        if (_settings.Reactive && !Lite && _mode == Mode.Compact)
+        if (_settings.Reactive && !Lite && !_invulnerable && _mode == Mode.Compact)
         {
             if (PullVisible && (_edge is Edge.Free or Edge.Top)) bump = -1; // handled by FlowGeometry below
             else if (_audioLevel > 0.02) { bump = _audioLevel * 5.5; bumpX = fw / 2 + Math.Sin(_dripPhase * 0.6) * fw * 0.22; }

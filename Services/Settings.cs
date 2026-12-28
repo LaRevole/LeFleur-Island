@@ -100,6 +100,14 @@ public sealed class ScheduleItem
     public List<int> Days { get; set; } = [];
 }
 
+/// <summary>A named preset/set of schedule items (e.g. "Учёба", "Работа") for quick switching.</summary>
+public sealed class ScheduleSet
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "";
+    public List<ScheduleItem> Items { get; set; } = [];
+}
+
 public sealed class CustomVoiceCommand
 {
     public string Phrase { get; set; } = "";
@@ -204,8 +212,12 @@ public sealed class Settings
     public string PinWindowHotkey { get; set; } = "Ctrl+Alt+F";
     /// <summary>Local date ("yyyy-MM-dd") on which the schedule countdown is paused; auto-resumes next day.</summary>
     public string SchedulePausedDate { get; set; } = "";
-    /// <summary>User-entered class/lesson schedule items.</summary>
+    /// <summary>User-entered class/lesson schedule items (synced with the active schedule set).</summary>
     public List<ScheduleItem> ScheduleItems { get; set; } = [];
+    /// <summary>Named schedule sets (e.g. study, work) for quick switching.</summary>
+    public List<ScheduleSet> ScheduleSets { get; set; } = [];
+    /// <summary>Id of the currently active schedule set.</summary>
+    public string ActiveScheduleSetId { get; set; } = "";
     /// <summary>Show a clickable public-IP country flag badge in the Control Center header.</summary>
     public bool ShowCountryIndicator { get; set; } = true;
 
@@ -421,6 +433,8 @@ public sealed class Settings
     public string TinyAsrHotkey { get; set; } = "Ctrl+Alt+V";
     /// <summary>When recognized speech is not a command, copy it to the clipboard.</summary>
     public bool TinyAsrCopyFallback { get; set; } = true;
+    /// <summary>When an input field is active, automatically type recognized dictation text into it.</summary>
+    public bool TinyAsrAutoPaste { get; set; } = true;
     /// <summary>Enable optional local DPDFNet ONNX speech denoising before TinyASR recognition.</summary>
     public bool TinyAsrDenoiseEnabled { get; set; }
     /// <summary>Path to the DPDFNet streaming ONNX model (e.g. baseline.onnx or dpdfnet2.onnx).</summary>
@@ -1012,7 +1026,7 @@ public sealed class Settings
         nameof(ShowCameraSideDot), nameof(ShowMicMuteDot), nameof(ShowSoundMuteDot), nameof(ShowCountryIndicator),
         nameof(SmartIsland), nameof(GameStats), nameof(GameStatsOnlyListed),
         nameof(SteamDownloads), nameof(MatchFoundAlerts), nameof(GameStateStats), nameof(DeviceBatteries),
-        nameof(TinyAsrEnabled), nameof(TinyAsrLanguage), nameof(TinyAsrHotkey), nameof(TinyAsrCopyFallback),
+        nameof(TinyAsrEnabled), nameof(TinyAsrLanguage), nameof(TinyAsrHotkey), nameof(TinyAsrCopyFallback), nameof(TinyAsrAutoPaste),
         nameof(TinyAsrDenoiseEnabled), nameof(TinyAsrWakeWordEnabled), nameof(TinyAsrWakeWord), nameof(TinyAsrDuckAudio), nameof(VoiceRecCleanMode), nameof(AutoGameMode),
         nameof(Karaoke), nameof(KaraokePriority), nameof(ShowDataWithKaraoke),
         nameof(MirrorNotifications), nameof(MirrorAllApps),

@@ -18,6 +18,7 @@ public partial class MainWindow
 
     private readonly HashSet<int> _selectedScheduleDays = [1, 2, 3, 4, 5, 6, 7];
     private string? _editingScheduleId;
+    private string? _editingScheduleSetId; // null = creating new set when editor is open
     private bool _scheduleUiLoading;
 
     private static SolidColorBrush MakeFrozenBrush(byte r, byte g, byte b)
@@ -36,11 +37,257 @@ public partial class MainWindow
 
     private void InitSchedule()
     {
+        EnsureScheduleSets();
         if (string.IsNullOrWhiteSpace(ScheduleStartBox.Text)) ScheduleStartBox.Text = "08:30";
         if (string.IsNullOrWhiteSpace(ScheduleEndBox.Text)) ScheduleEndBox.Text = "10:00";
         RebuildScheduleDayChips();
         RefreshScheduleHint();
         RefreshScheduleUi();
+    }
+
+    private ScheduleSet EnsureScheduleSets()
+    {
+        string activeId = _settings.ActiveScheduleSetId;
+        var active = ScheduleService.EnsureSets(_settings.ScheduleSets, _settings.ScheduleItems, ref activeId);
+        if (activeId != _settings.ActiveScheduleSetId)
+        {
+            _settings.ActiveScheduleSetId = activeId;
+        }
+        return active;
+    }
+
+    private void SyncScheduleActiveSet()
+    {
+        EnsureScheduleSets();
+        ScheduleService.SyncActiveSetItems(_settings.ScheduleSets, _settings.ActiveScheduleSetId, _settings.ScheduleItems);
+    }
+
+    private void RebuildScheduleSetChips()
+    {
+        if (ScheduleSetsRow == null) return;
+        ScheduleSetsRow.Children.Clear();
+        EnsureScheduleSets();
+
+        foreach (var set in _settings.ScheduleSets)
+        {
+            var id = set.Id;
+            bool active = id == _settings.ActiveScheduleSetId;
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(0, 0, 5, 3),
+                Cursor = Cursors.Hand,
+                BorderThickness = new Thickness(1),
+                ToolTip = active
+                    ? L.F("Активный сет: {0} ({1})", set.Name, set.Items.Count)
+                    : L.F("Переключиться на сет «{0}» ({1})", set.Name, set.Items.Count),
+            };
+            if (active)
+            {
+                chip.Background = ScheduleChipActiveBg;
+                chip.BorderBrush = ScheduleRingBrush;
+            }
+            else
+            {
+                chip.SetResourceReference(Border.BackgroundProperty, "ChipBg");
+                chip.BorderBrush = Brushes.Transparent;
+            }
+            var tb = new TextBlock
+            {
+                Text = set.Name,
+                FontSize = 11.5,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                MaxWidth = 130,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, active ? "Fg" : "Fg2");
+            chip.Child = tb;
+            chip.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (!active) SwitchScheduleSet(id, showToast: false);
+            };
+            ScheduleSetsRow.Children.Add(chip);
+        }
+
+        var addChip = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(0, 0, 0, 3),
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
+            ToolTip = L.T("Создать новый сет расписания (например: Учёба, Работа)"),
+        };
+        addChip.SetResourceReference(Border.BackgroundProperty, "ChipBg");
+        var addTb = new TextBlock { Text = "+ " + L.T("Сет"), FontSize = 11.5 };
+        addTb.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
+        addChip.Child = addTb;
+        addChip.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            OpenScheduleSetEditor(renameSetId: null, initialName: "");
+        };
+        ScheduleSetsRow.Children.Add(addChip);
+
+        if (ScheduleSetDeleteBtn != null)
+            ScheduleSetDeleteBtn.IsEnabled = _settings.ScheduleSets.Count > 1;
+    }
+
+    private void SwitchScheduleSet(string setId, bool showToast)
+    {
+        EnsureScheduleSets();
+        string activeId = _settings.ActiveScheduleSetId;
+        var switched = ScheduleService.SwitchSet(_settings.ScheduleSets, _settings.ScheduleItems, setId, ref activeId);
+        if (switched == null) return;
+        _settings.ActiveScheduleSetId = activeId;
+        CancelEditScheduleItem();
+        _settings.Save();
+        RefreshScheduleUi();
+        UpdateLive();
+        if (showToast)
+            ShowToast("\uE787", L.T("Сет расписания"), switched.Name, ms: 2200);
+    }
+
+    private void OpenScheduleSetEditor(string? renameSetId, string initialName)
+    {
+        if (ScheduleSetEditorPanel == null || ScheduleSetNameBox == null) return;
+        _editingScheduleSetId = renameSetId;
+        ScheduleSetNameBox.Text = initialName;
+        ScheduleSetSaveBtn.Content = renameSetId == null ? L.T("Создать") : L.T("Сохранить");
+        ScheduleSetEditorPanel.Visibility = Visibility.Visible;
+        ScheduleSetNameBox.Focus();
+        ScheduleSetNameBox.SelectAll();
+    }
+
+    private void CloseScheduleSetEditor()
+    {
+        _editingScheduleSetId = null;
+        if (ScheduleSetEditorPanel != null) ScheduleSetEditorPanel.Visibility = Visibility.Collapsed;
+        if (ScheduleSetNameBox != null) ScheduleSetNameBox.Text = "";
+    }
+
+    private void ScheduleSetRename_Click(object sender, RoutedEventArgs e)
+    {
+        var active = EnsureScheduleSets();
+        OpenScheduleSetEditor(active.Id, active.Name);
+    }
+
+    private void ScheduleSetDuplicate_Click(object sender, RoutedEventArgs e)
+    {
+        var active = EnsureScheduleSets();
+        SyncScheduleActiveSet();
+        var copy = ScheduleService.DuplicateSet(_settings.ScheduleSets, active.Id);
+        if (copy == null) return;
+        string activeId = _settings.ActiveScheduleSetId;
+        ScheduleService.SwitchSet(_settings.ScheduleSets, _settings.ScheduleItems, copy.Id, ref activeId);
+        _settings.ActiveScheduleSetId = activeId;
+        CancelEditScheduleItem();
+        _settings.Save();
+        RefreshScheduleUi();
+        UpdateLive();
+        OpenScheduleSetEditor(copy.Id, copy.Name);
+    }
+
+    private void ScheduleSetDelete_Click(object sender, RoutedEventArgs e)
+    {
+        var active = EnsureScheduleSets();
+        string activeId = _settings.ActiveScheduleSetId;
+        if (!ScheduleService.DeleteSet(_settings.ScheduleSets, _settings.ScheduleItems, active.Id, ref activeId))
+            return;
+        _settings.ActiveScheduleSetId = activeId;
+        CloseScheduleSetEditor();
+        CancelEditScheduleItem();
+        _settings.Save();
+        RefreshScheduleUi();
+        UpdateLive();
+    }
+
+    private void ScheduleSetSave_Click(object sender, RoutedEventArgs e)
+    {
+        var name = (ScheduleSetNameBox?.Text ?? "").Trim();
+        if (name.Length == 0)
+        {
+            ScheduleSetNameBox?.Focus();
+            return;
+        }
+        EnsureScheduleSets();
+        if (_editingScheduleSetId != null)
+        {
+            ScheduleService.RenameSet(_settings.ScheduleSets, _editingScheduleSetId, name);
+        }
+        else
+        {
+            SyncScheduleActiveSet();
+            var created = ScheduleService.AddSet(_settings.ScheduleSets, name);
+            string activeId = _settings.ActiveScheduleSetId;
+            ScheduleService.SwitchSet(_settings.ScheduleSets, _settings.ScheduleItems, created.Id, ref activeId);
+            _settings.ActiveScheduleSetId = activeId;
+            CancelEditScheduleItem();
+        }
+        CloseScheduleSetEditor();
+        _settings.Save();
+        RefreshScheduleUi();
+        UpdateLive();
+    }
+
+    private void ScheduleSetCancel_Click(object sender, RoutedEventArgs e) => CloseScheduleSetEditor();
+
+    private void ScheduleSetNameBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            ScheduleSetSave_Click(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CloseScheduleSetEditor();
+            e.Handled = true;
+        }
+    }
+
+    private void SchedulePill_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_atelier || _invulnerable || _editMode) return;
+        e.Handled = true;
+        OpenSchedulePillMenu();
+    }
+
+    private void SchedulePill_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_atelier || _invulnerable || _editMode) return;
+        e.Handled = true;
+        OpenSchedulePillMenu();
+    }
+
+    private void OpenSchedulePillMenu()
+    {
+        EnsureScheduleSets();
+        var menu = new ContextMenu();
+        foreach (var set in _settings.ScheduleSets)
+        {
+            var id = set.Id;
+            var item = new MenuItem
+            {
+                Header = set.Name,
+                IsCheckable = false,
+                IsChecked = id == _settings.ActiveScheduleSetId,
+            };
+            item.Click += (_, _) => SwitchScheduleSet(id, showToast: true);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var pauseItem = new MenuItem { Header = IsSchedulePausedToday() ? L.T("Вернуть отсчёт") : L.T("Пауза на сегодня") };
+        pauseItem.Click += (_, _) => ToggleSchedulePause();
+        menu.Items.Add(pauseItem);
+        var openItem = new MenuItem { Header = L.T("Настроить расписание…") };
+        openItem.Click += (_, _) => OpenTab(TabCalendar);
+        menu.Items.Add(openItem);
+        menu.PlacementTarget = SchedulePill;
+        menu.IsOpen = true;
     }
 
     private void RebuildScheduleDayChips()
@@ -146,9 +393,11 @@ public partial class MainWindow
         _scheduleUiLoading = true;
         try
         {
+            EnsureScheduleSets();
             ScheduleTile.Visibility = _settings.ScheduleEnabled ? Visibility.Visible : Visibility.Collapsed;
             SchedulePillSwitch.IsChecked = _settings.ShowScheduleInPill;
             if (!_settings.ScheduleEnabled) return;
+            RebuildScheduleSetChips();
 
             var now = DateTime.Now;
             bool pausedToday = IsSchedulePausedToday();
@@ -307,6 +556,7 @@ public partial class MainWindow
         {
             if (_editingScheduleId == item.Id) CancelEditScheduleItem();
             _settings.ScheduleItems.RemoveAll(x => x.Id == item.Id);
+            SyncScheduleActiveSet();
             _settings.Save();
             RefreshScheduleUi();
             UpdateLive();
@@ -455,6 +705,7 @@ public partial class MainWindow
             });
         }
 
+        SyncScheduleActiveSet();
         _settings.Save();
         ScheduleTitleBox.Text = "";
         ScheduleRoomBox.Text = "";
@@ -510,6 +761,8 @@ public partial class MainWindow
 
     private (string Text, double Progress, string Tooltip)? SchedulePillEntry(bool compact = false)
     {
+        if (_settings.ScheduleSets.Count == 0 || string.IsNullOrEmpty(_settings.ActiveScheduleSetId))
+            EnsureScheduleSets();
         if (!_settings.ScheduleEnabled || !_settings.ShowScheduleInPill || _settings.ScheduleItems.Count == 0 || IsSchedulePausedToday())
             return null;
         var status = ScheduleService.GetStatus(_settings.ScheduleItems, DateTime.Now);

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -350,9 +350,9 @@ public partial class MainWindow
 #if DEBUG
         over = _testHover ?? over;
 #endif
-        _hover.Target = _mode == Mode.Compact && !_dragging && !_hidden && !_editMode && over && !Services.Motion.Reduced ? 1 : 0;
+        _hover.Target = _mode == Mode.Compact && !_dragging && !_hidden && !_editMode && !_invulnerable && over && !Services.Motion.Reduced ? 1 : 0;
         _hover.Step(dt);
-        if (_mode != Mode.Compact || _dragging || _hidden) _magX.Target = _magY.Target = 0;
+        if (_mode != Mode.Compact || _dragging || _hidden || _invulnerable) _magX.Target = _magY.Target = 0;
         _magX.Step(dt); _magY.Step(dt);
         _shake.Step(dt);
         if (_split.Target > 0 && !SplitPossible) SplitTo(false);

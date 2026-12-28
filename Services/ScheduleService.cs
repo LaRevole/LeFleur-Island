@@ -243,4 +243,141 @@ public static class ScheduleService
         var s = text.Trim();
         return s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "…";
     }
+
+    // ------------------------------------------------------------------ schedule sets
+
+    public static ScheduleItem CloneItem(ScheduleItem src, bool newId = false) => new()
+    {
+        Id = newId ? Guid.NewGuid().ToString("N")[..8] : src.Id,
+        Title = src.Title,
+        StartTime = src.StartTime,
+        EndTime = src.EndTime,
+        Room = src.Room,
+        DayOfWeek = src.DayOfWeek,
+        Days = src.Days != null ? [.. src.Days] : [],
+    };
+
+    /// <summary>
+    /// Ensures at least one schedule set exists, migrating legacy <paramref name="items"/> into the first set.
+    /// Keeps <paramref name="items"/> synchronized with the active set.
+    /// </summary>
+    public static ScheduleSet EnsureSets(List<ScheduleSet> sets, List<ScheduleItem> items, ref string activeId)
+    {
+        if (sets.Count == 0)
+        {
+            var initial = new ScheduleSet
+            {
+                Id = Guid.NewGuid().ToString("N")[..8],
+                Name = L.T("Основное"),
+                Items = items.Select(i => CloneItem(i)).ToList(),
+            };
+            sets.Add(initial);
+            activeId = initial.Id;
+            return initial;
+        }
+
+        string currentActiveId = activeId;
+        var active = sets.FirstOrDefault(s => s.Id == currentActiveId);
+        if (active == null)
+        {
+            active = sets[0];
+            activeId = active.Id;
+            // If legacy items existed while ActiveScheduleSetId was empty and the first set is empty, migrate them.
+            if (active.Items.Count == 0 && items.Count > 0)
+            {
+                active.Items = items.Select(i => CloneItem(i)).ToList();
+            }
+            else
+            {
+                ReplaceItems(items, active.Items);
+            }
+        }
+        else if (active.Items.Count == 0 && items.Count > 0)
+        {
+            active.Items = items.Select(i => CloneItem(i)).ToList();
+        }
+        else
+        {
+            ReplaceItems(items, active.Items);
+        }
+        return active;
+    }
+
+    public static void SyncActiveSetItems(List<ScheduleSet> sets, string activeId, List<ScheduleItem> items)
+    {
+        string currentActiveId = activeId;
+        var active = sets.FirstOrDefault(s => s.Id == currentActiveId);
+        if (active == null) return;
+        active.Items = items.Select(i => CloneItem(i)).ToList();
+    }
+
+    public static ScheduleSet? SwitchSet(List<ScheduleSet> sets, List<ScheduleItem> items, string targetSetId, ref string activeId)
+    {
+        var target = sets.FirstOrDefault(s => s.Id == targetSetId);
+        if (target == null) return null;
+        if (activeId != target.Id)
+            SyncActiveSetItems(sets, activeId, items);
+        activeId = target.Id;
+        ReplaceItems(items, target.Items);
+        return target;
+    }
+
+    public static ScheduleSet AddSet(List<ScheduleSet> sets, string name)
+    {
+        var trimmed = (name ?? "").Trim();
+        if (trimmed.Length == 0) trimmed = L.T("Новый сет");
+        var set = new ScheduleSet
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            Name = trimmed,
+            Items = [],
+        };
+        sets.Add(set);
+        return set;
+    }
+
+    public static bool RenameSet(List<ScheduleSet> sets, string setId, string newName)
+    {
+        var trimmed = (newName ?? "").Trim();
+        if (trimmed.Length == 0) return false;
+        var set = sets.FirstOrDefault(s => s.Id == setId);
+        if (set == null) return false;
+        set.Name = trimmed;
+        return true;
+    }
+
+    public static ScheduleSet? DuplicateSet(List<ScheduleSet> sets, string setId)
+    {
+        var src = sets.FirstOrDefault(s => s.Id == setId);
+        if (src == null) return null;
+        var copy = new ScheduleSet
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            Name = L.F("{0} (копия)", string.IsNullOrWhiteSpace(src.Name) ? L.T("Сет") : src.Name.Trim()),
+            Items = src.Items.Select(i => CloneItem(i, newId: true)).ToList(),
+        };
+        sets.Add(copy);
+        return copy;
+    }
+
+    public static bool DeleteSet(List<ScheduleSet> sets, List<ScheduleItem> items, string setId, ref string activeId)
+    {
+        if (sets.Count <= 1) return false;
+        int idx = sets.FindIndex(s => s.Id == setId);
+        if (idx < 0) return false;
+        sets.RemoveAt(idx);
+        if (activeId == setId)
+        {
+            var next = sets[Math.Clamp(idx, 0, sets.Count - 1)];
+            activeId = next.Id;
+            ReplaceItems(items, next.Items);
+        }
+        return true;
+    }
+
+    private static void ReplaceItems(List<ScheduleItem> dest, List<ScheduleItem> source)
+    {
+        dest.Clear();
+        dest.AddRange(source.Select(i => CloneItem(i)));
+    }
 }

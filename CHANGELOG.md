@@ -2,6 +2,22 @@
 
 All notable changes to LeFleur Island (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## 2.5.5 — 2026-12-28
+
+### New Features & Fixes
+- **Promoted `v2.5.4-XQ` into `main`:** all game integrations, universal device battery monitoring, desktop icon layout save/restore, offline TinyASR voice control + wake word + DPDFNet denoiser, unified Auto Game Mode, pinned window recovery, and App Pulse upgrades are now part of `main` under `v2.5.5`.
+- **Voice dictation auto-paste (`MainWindow.TinyAsr.cs`, `Services/Native.cs`):** recognized dictation is automatically typed into the active input field (`TinyAsrAutoPaste`, enabled by default) via bounded UI Automation + Win32 caret detection and `SendInput` Unicode (skips password/read-only/UIPI-blocked fields, waits for PTT modifier release, preserves the clipboard, and falls back to `TinyAsrCopyFallback`).
+- **Schedule Sets (`ScheduleService`, `MainWindow.Schedule.cs`):** create, rename, duplicate, delete, and switch between multiple named schedule sets (e.g. Study, Work) in 1–2 clicks from the Calendar tab, the folded `SchedulePill` menu, or the system tray submenu. Legacy `ScheduleItems` automatically migrate into the first set.
+- **Music Pill Data Without Karaoke (`MainWindow.Customize.cs`):** with `ShowDataWithKaraoke` enabled, weather and battery stay visible during music playback even when a track has no lyrics or is in an instrumental break (`♪`), while `KaraokeTime` only appears when karaoke replaces the center clock.
+- **Invulnerability Mode Freezes Animations (`MainWindow.Liquid.cs`, `MainWindow.Moments.cs`, `MainWindow.xaml.cs`):** moving the cursor near or over the island while invulnerable no longer triggers liquid edge pull, magnet lean, hover state, music wave bulge, or character eye tracking; all motion springs snap to rest on activation.
+
+### По-русски
+- **Слияние `v2.5.4-XQ` в `main`:** игровые интеграции, мониторинг заряда устройств, сохранение/восстановление значков рабочего стола, оффлайн-голос TinyASR + wake-word + шумодав DPDFNet, единый игровой режим, восстановление закреплённых окон и улучшения App Pulse теперь входят в основную ветку `main` под версией `v2.5.5`.
+- **Автовставка текста после диктовки (`MainWindow.TinyAsr.cs`, `Services/Native.cs`):** распознанный текст автоматически вписывается в активное поле ввода (`TinyAsrAutoPaste`, включена по умолчанию) с проверкой редактируемого фокуса через UI Automation / Win32 (без вставки в пароли, read-only и UIPI-окна), ожиданием отпускания клавиш PTT и фоллбэком на копирование в буфер.
+- **Сеты расписаний (`ScheduleService`, `MainWindow.Schedule.cs`):** несколько настраиваемых наборов расписаний (например, «Учёба», «Работа») с переключением в 1–2 клика во вкладке «Календарь», по клику/ПКМ на `SchedulePill` и из подменю в трее; старый список `ScheduleItems` автоматически мигрирует в первый сет.
+- **Погода и батарея во время музыки без караоке (`MainWindow.Customize.cs`):** при включённом `ShowDataWithKaraoke` погода и заряд больше не скрываются в треках без текста и на проигрышах (`♪`), а `KaraokeTime` показывается только когда караоке заменяет центральные часы.
+- **Полное игнорирование курсора и анимаций в режиме неуязвимости (`MainWindow.Liquid.cs`, `MainWindow.Moments.cs`, `MainWindow.xaml.cs`):** при включённой неуязвимости остров не искажается в сторону курсора, не реагирует на наведение, сбрасывает все пружины/волны и взгляд персонажа в покой.
+
 ## 2.5.4-XQ — 2026-12-28
 
 ### New Features & Improvements

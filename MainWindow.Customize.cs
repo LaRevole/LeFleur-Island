@@ -616,18 +616,20 @@ public partial class MainWindow
     private void UpdatePillRight()
     {
         bool playing = MusicOn;
-        bool allowWithKaraoke = _settings.ShowDataWithKaraoke && Karaoke.Visibility == Visibility.Visible;
-        bool hideRight = playing && !allowWithKaraoke;
-        if (allowWithKaraoke && string.IsNullOrEmpty(KaraokeTime.Text))
+        bool karaVisible = Karaoke.Visibility == Visibility.Visible;
+        bool showRightWithMusic = _settings.ShowDataWithKaraoke && playing;
+        bool allowKaraokeTime = _settings.ShowDataWithKaraoke && karaVisible;
+        bool hideRight = playing && !showRightWithMusic;
+        if (allowKaraokeTime && string.IsNullOrEmpty(KaraokeTime.Text))
             KaraokeTime.Text = _demoClock ?? DateTime.Now.ToString(ClockFormat, System.Globalization.CultureInfo.InvariantCulture);
-        KaraokeTime.Visibility = allowWithKaraoke ? Visibility.Visible : Visibility.Collapsed;
+        KaraokeTime.Visibility = allowKaraokeTime ? Visibility.Visible : Visibility.Collapsed;
         string right = _settings.PillRight;
-        if (allowWithKaraoke && right == "none")
+        if (showRightWithMusic && right == "none")
             right = _lastWeather != null ? "weather" : BatteryPercent() >= 0 ? "battery" : "none";
 
         int battery = right == "battery" ? (_demoMedia != null ? 87 : BatteryPercent()) : -1;
         CompactWeather.Visibility = !hideRight && right == "weather" ? Visibility.Visible : Visibility.Collapsed;
-        bool hasLeftOfEq = allowWithKaraoke || CompactWeather.Visibility == Visibility.Visible || (!hideRight && battery >= 0);
+        bool hasLeftOfEq = allowKaraokeTime || CompactWeather.Visibility == Visibility.Visible || (!hideRight && battery >= 0);
         EqBars.Margin = hasLeftOfEq
             ? new Thickness(6, 0, 0, 0)
             : new Thickness(0);

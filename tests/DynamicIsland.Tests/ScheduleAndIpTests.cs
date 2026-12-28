@@ -300,4 +300,87 @@ public sealed class ScheduleAndIpTests
             try { System.IO.Directory.Delete(tmpDir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void ScheduleSets_MigrateSwitchRenameDuplicateAndDelete()
+    {
+        var items = new List<ScheduleItem>
+        {
+            new() { Id = "s1", Title = "1 пара", StartTime = "08:30", EndTime = "10:00", Days = [1, 2, 3] },
+        };
+        var sets = new List<ScheduleSet>();
+        string activeId = "";
+
+        // Legacy items migrate into the initial default set.
+        var first = ScheduleService.EnsureSets(sets, items, ref activeId);
+        Assert.Single(sets);
+        Assert.Equal(first.Id, activeId);
+        Assert.Single(first.Items);
+        Assert.Equal("1 пара", first.Items[0].Title);
+
+        // Add and switch to a second set ("Работа").
+        var work = ScheduleService.AddSet(sets, "Работа");
+        var switched = ScheduleService.SwitchSet(sets, items, work.Id, ref activeId);
+        Assert.NotNull(switched);
+        Assert.Equal(work.Id, activeId);
+        Assert.Empty(items);
+
+        // Add an item to "Работа" and sync.
+        items.Add(new ScheduleItem { Id = "w1", Title = "Стендап", StartTime = "10:00", EndTime = "10:15" });
+        ScheduleService.SyncActiveSetItems(sets, activeId, items);
+
+        // Rename and duplicate.
+        Assert.True(ScheduleService.RenameSet(sets, work.Id, "Офис"));
+        Assert.Equal("Офис", sets.First(s => s.Id == work.Id).Name);
+        var copy = ScheduleService.DuplicateSet(sets, work.Id);
+        Assert.NotNull(copy);
+        Assert.Single(copy!.Items);
+        Assert.NotEqual("w1", copy.Items[0].Id);
+
+        // Switch back to the study set -> original item preserved.
+        ScheduleService.SwitchSet(sets, items, first.Id, ref activeId);
+        Assert.Single(items);
+        Assert.Equal("1 пара", items[0].Title);
+
+        // Delete copy and work; cannot delete the last remaining set.
+        Assert.True(ScheduleService.DeleteSet(sets, items, copy.Id, ref activeId));
+        Assert.True(ScheduleService.DeleteSet(sets, items, work.Id, ref activeId));
+        Assert.False(ScheduleService.DeleteSet(sets, items, first.Id, ref activeId));
+        Assert.Single(sets);
+    }
+
+    [Fact]
+    public void Settings_TinyAsrAutoPasteAndScheduleSetsRoundTrip()
+    {
+        var s = new Settings();
+        Assert.True(s.TinyAsrAutoPaste);
+        Assert.Contains(nameof(Settings.TinyAsrAutoPaste), Settings.ShareableConfigKeys);
+        Assert.DoesNotContain(nameof(Settings.ScheduleSets), Settings.ShareableConfigKeys);
+        Assert.DoesNotContain(nameof(Settings.ActiveScheduleSetId), Settings.ShareableConfigKeys);
+
+        s.TinyAsrAutoPaste = false;
+        s.ActiveScheduleSetId = "work";
+        s.ScheduleSets =
+        [
+            new ScheduleSet
+            {
+                Id = "study",
+                Name = "Учёба",
+                Items = [new ScheduleItem { Id = "1", Title = "Матан", StartTime = "09:00", EndTime = "10:30" }],
+            },
+            new ScheduleSet
+            {
+                Id = "work",
+                Name = "Работа",
+                Items = [new ScheduleItem { Id = "2", Title = "Дейли", StartTime = "11:00", EndTime = "11:15" }],
+            },
+        ];
+
+        var loaded = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(s))!;
+        Assert.False(loaded.TinyAsrAutoPaste);
+        Assert.Equal("work", loaded.ActiveScheduleSetId);
+        Assert.Equal(2, loaded.ScheduleSets.Count);
+        Assert.Equal("Работа", loaded.ScheduleSets[1].Name);
+        Assert.Equal("Дейли", loaded.ScheduleSets[1].Items[0].Title);
+    }
 }

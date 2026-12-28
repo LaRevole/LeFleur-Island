@@ -89,6 +89,102 @@ internal static class Native
         return SendInput((uint)arr.Length, arr, InputStructSize) == arr.Length;
     }
 
+    /// <summary>
+    /// Fast Win32 check for an active text caret or classic editable control in the foreground thread.
+    /// Modern Chromium/Electron/Qt apps often leave hwndCaret null, so callers may combine this with UIA.
+    /// </summary>
+    public static bool HasWin32CaretOrEdit(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        uint tid = GetWindowThreadProcessId(hwnd, out _);
+        if (tid == 0) return false;
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (!GetGUIThreadInfo(tid, ref info)) return false;
+        if (info.hwndCaret != IntPtr.Zero || (info.flags & 0x00000001) != 0) return true;
+        if (info.hwndFocus != IntPtr.Zero)
+        {
+            string cls = ClassName(info.hwndFocus);
+            if (cls.Contains("Edit", StringComparison.OrdinalIgnoreCase)
+                || cls.Contains("RichEdit", StringComparison.OrdinalIgnoreCase)
+                || cls.Contains("Scintilla", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Releases any held modifier keys and types <paramref name="text"/> into the active window via SendInput Unicode events.
+    /// </summary>
+    public static bool SendUnicodeText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        const uint INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004;
+        const ushort VK_RETURN = 0x0D;
+        const ushort VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+
+        static INPUT Key(ushort vk, uint flags = 0)
+        {
+            if (vk is VK_RMENU or VK_RCONTROL or VK_LWIN or VK_RWIN) flags |= KEYEVENTF_EXTENDEDKEY;
+            return new()
+            {
+                type = INPUT_KEYBOARD,
+                u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0), dwFlags = flags } },
+            };
+        }
+
+        static INPUT Unicode(char ch, bool up) => new()
+        {
+            type = INPUT_KEYBOARD,
+            u = new INPUTUNION { ki = new KEYBDINPUT { wVk = 0, wScan = ch, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0) } },
+        };
+
+        var releases = new List<INPUT>();
+        foreach (var mod in new[] { VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN })
+            if (KeyDown(mod)) releases.Add(Key(mod, KEYEVENTF_KEYUP));
+        if (releases.Count > 0)
+        {
+            var relArr = releases.ToArray();
+            SendInput((uint)relArr.Length, relArr, InputStructSize);
+        }
+
+        var batch = new List<INPUT>(80);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\r')
+            {
+                if (i + 1 < text.Length && text[i + 1] == '\n') i++;
+                batch.Add(Key(VK_RETURN));
+                batch.Add(Key(VK_RETURN, KEYEVENTF_KEYUP));
+            }
+            else if (c == '\n')
+            {
+                batch.Add(Key(VK_RETURN));
+                batch.Add(Key(VK_RETURN, KEYEVENTF_KEYUP));
+            }
+            else
+            {
+                batch.Add(Unicode(c, up: false));
+                batch.Add(Unicode(c, up: true));
+            }
+
+            if (batch.Count >= 80)
+            {
+                var chunk = batch.ToArray();
+                if (SendInput((uint)chunk.Length, chunk, InputStructSize) != chunk.Length) return false;
+                batch.Clear();
+                Thread.Sleep(2);
+            }
+        }
+
+        if (batch.Count > 0)
+        {
+            var chunk = batch.ToArray();
+            return SendInput((uint)chunk.Length, chunk, InputStructSize) == chunk.Length;
+        }
+        return true;
+    }
+
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);

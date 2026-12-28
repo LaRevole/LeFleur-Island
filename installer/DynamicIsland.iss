@@ -8,11 +8,11 @@
 ; hooks and autostart, and offers to delete settings, notes and chat logins.
 
 #ifndef AppVer
-  #define AppVer "2.5.4-XQ"
+  #define AppVer "2.5.5"
 #endif
 ; a beta ("2.3.0-beta.1"): /DAppNum=2.3.0 gives Windows the numbers it wants for the file version
 #ifndef AppNum
-  #define AppNum "2.5.4"
+  #define AppNum "2.5.5"
 #endif
 
 [Setup]
