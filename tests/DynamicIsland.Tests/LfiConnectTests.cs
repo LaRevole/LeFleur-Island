@@ -7,13 +7,13 @@ namespace DynamicIsland.Tests;
 public sealed class LfiConnectTests
 {
     [Theory]
-    [InlineData("26.142.10.5", "Radmin")]
-    [InlineData("100.80.12.34", "Tailscale")]
+    [InlineData("26.142.10.5", "VLAN")]
+    [InlineData("100.80.12.34", "VLAN")]
     [InlineData("192.168.1.42", "LAN")]
     [InlineData("10.0.0.7", "LAN")]
     [InlineData("127.0.0.1", "Local")]
     [InlineData("not-an-ip", "IP")]
-    public void ClassifyNetwork_IdentifiesLanRadminAndTailscale(string ip, string expected)
+    public void ClassifyNetwork_IdentifiesLanAndVlan(string ip, string expected)
     {
         Assert.Equal(expected, DropProtocol.ClassifyNetwork(ip));
     }
@@ -53,7 +53,7 @@ public sealed class LfiConnectTests
             store.UpsertContact(new ConnectContact
             {
                 Id = "p1",
-                Name = "RADMIN-PC",
+                Name = "VLAN-PC",
                 Host = "26.10.20.30",
                 Port = 29346,
                 Fingerprint = "abcd1234",
@@ -72,7 +72,7 @@ public sealed class LfiConnectTests
             // Reload from disk verifies atomic UTF-8 persistence
             var reloaded = new ConnectStore(peersPath, chatPath);
             Assert.Single(reloaded.GetContacts());
-            Assert.Equal("RADMIN-PC", reloaded.GetContacts()[0].Name);
+            Assert.Equal("VLAN-PC", reloaded.GetContacts()[0].Name);
             Assert.Equal("26.10.20.30", reloaded.GetContacts()[0].Host);
             Assert.Equal(ConnectStore.MaxMessagesPerPeer, reloaded.GetMessages("p1").Count);
         }
@@ -163,8 +163,8 @@ public sealed class LfiConnectTests
     [InlineData("192.168.1.42", true)]
     [InlineData("10.0.0.7", true)]
     [InlineData("172.16.5.10", true)]
-    [InlineData("26.142.10.5", false)]   // Radmin VPN excluded!
-    [InlineData("100.80.12.34", false)]  // Tailscale excluded!
+    [InlineData("26.142.10.5", false)]   // VLAN excluded
+    [InlineData("100.80.12.34", false)]  // VLAN excluded
     [InlineData("8.8.8.8", false)]       // Internet excluded!
     [InlineData("relay", false)]         // Relay excluded!
     public void IsStrictLan_AllowsOnlyPrivateLanAndBlocksVlanAndRelay(string ip, bool expected)

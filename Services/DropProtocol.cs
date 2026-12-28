@@ -145,22 +145,21 @@ public static class DropProtocol
     public static string ResolveDeviceName(string? customName) =>
         string.IsNullOrWhiteSpace(customName) ? Environment.MachineName : customName.Trim();
 
-    /// <summary>Classifies an IPv4 address into a human-friendly network badge (LAN, Radmin VPN, Tailscale, VLAN).</summary>
+    /// <summary>Classifies an IPv4 address into a human-friendly network badge (LAN, VLAN, Local, IP).</summary>
     public static string ClassifyNetwork(string? ip)
     {
         if (string.IsNullOrWhiteSpace(ip) || !System.Net.IPAddress.TryParse(ip.Trim(), out var addr))
             return "IP";
         var b = addr.GetAddressBytes();
         if (b.Length != 4) return "IP";
-        if (b[0] == 26) return "Radmin";
-        if (b[0] == 100 && b[1] is >= 64 and <= 127) return "Tailscale";
+        if (b[0] == 26 || (b[0] == 100 && b[1] is >= 64 and <= 127)) return "VLAN";
         if (b[0] == 192 && b[1] == 168) return "LAN";
         if (b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31)) return "LAN";
         if (b[0] == 127) return "Local";
         return "VLAN";
     }
 
-    /// <summary>True strictly for private LAN IPv4 addresses (192.168.x.x, 10.x.x.x, 172.16-31.x.x); false for Radmin VPN, Tailscale, VLAN, and relay.</summary>
+    /// <summary>True strictly for private LAN IPv4 addresses (192.168.x.x, 10.x.x.x, 172.16-31.x.x); false for VLAN and relay.</summary>
     public static bool IsStrictLan(string? ip, bool allowLoopback = false)
     {
         if (string.IsNullOrWhiteSpace(ip) || !System.Net.IPAddress.TryParse(ip.Trim(), out var addr))

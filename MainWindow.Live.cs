@@ -16,6 +16,7 @@ public partial class MainWindow
     private readonly DownloadWatcher _downloads = new();
     private readonly CalendarService _calendar = new();
     private readonly SystemStats _stats = new();
+    private readonly ResourceAlertService _resourceAlerts = new();
     private readonly NotificationMirror _notifications = new();
 
     private PrivacyMonitor.Usage _privacy = new([], []);
@@ -529,15 +530,25 @@ public partial class MainWindow
         }
 
         bool systemVisible = _mode == Mode.Expanded && TabSystem.IsChecked == true;
+        bool alertCheck = _settings.ResourceAlertsEnabled && !Settings.Safe && _slowCount % 10 == 4;
         // the pill's own line shows the load or the temperatures: read them for it too (the sensors every few seconds)
         bool pillTemps = PillWants("cputemp", "gputemp") && _slowCount % 4 == 0;
-        if (_settings.HardwareMonitor && (_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
+        if ((_settings.HardwareMonitor && (_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) || alertCheck) && !_statsBusy)
         {
             _statsBusy = true;
-            await Task.Run(_stats.Sample);
-            if (systemVisible || pillTemps) _sensors = await Task.Run(HardwareSensors.Read);
+            var snap = await Task.Run(_stats.Sample);
+            if (systemVisible || pillTemps || alertCheck) _sensors = await Task.Run(HardwareSensors.Read);
             _statsBusy = false;
             if (systemVisible) await RefreshSystemAsync(full: false);
+            if (alertCheck && !_invulnerable)
+            {
+                var alerts = _resourceAlerts.Evaluate(_sensors?.CpuTemp, _sensors?.GpuTemp, snap.Ram, DateTime.UtcNow);
+                foreach (var a in alerts)
+                {
+                    var accent = ResolvePluginBrush(a.ColorHex).Color;
+                    ShowKeyPill(a.Glyph, a.Title, a.Sub, accent, level: a.Level, kind: "alert");
+                }
+            }
         }
     }
 

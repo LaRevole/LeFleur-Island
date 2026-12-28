@@ -4599,7 +4599,7 @@ public partial class MainWindow : Window
             if (_settings.MergeTimerCalendar && TimerModeCalendar.IsChecked == true) RenderCalendar();
             else RenderTimer();
         }
-        else if (TabSystem.IsChecked == true) _ = RefreshSystemAsync(full: true);
+        else if (TabSystem.IsChecked == true) { _ = RefreshSystemAsync(full: true); _ = RefreshMonitorBrightnessAsync(); }
         else if (TabVoice.IsChecked == true) RenderVoicePage();
         else if (TabWidgets.IsChecked == true) RenderWidgetsPage();
         else if (TabActivity.IsChecked == true) RenderActivityPage();

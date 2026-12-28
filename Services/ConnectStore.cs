@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace DynamicIsland.Services;
 
 /// <summary>
-/// Atomic local persistence for LFI Connect contacts (including manually added Radmin VPN / VLAN IPs),
+/// Atomic local persistence for LFI Connect contacts (including manually added VLAN / LAN IPs),
 /// per-peer chat history, and unread message counts. Everything stays local (never exported in configs).
 /// </summary>
 public sealed class ConnectStore

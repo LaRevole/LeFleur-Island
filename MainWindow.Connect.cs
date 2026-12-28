@@ -10,7 +10,7 @@ using DynamicIsland.Services;
 namespace DynamicIsland;
 
 /// <summary>
-/// Dedicated LFI Connect tab: LAN + Radmin VPN / VLAN peer list, Add-by-IP,
+/// Dedicated LFI Connect tab: LAN + VLAN peer list, Add-by-IP,
 /// rich presence (game/track/invisible), peer-to-peer chat, game invites,
 /// listen-along track cards, pokes, shared Pomodoro timer, and drag-and-drop file sending.
 /// </summary>
@@ -302,8 +302,8 @@ public partial class MainWindow
             ConnectPeersList.Children.Add(new TextBlock
             {
                 Text = _settings.LanDropEnabled
-                    ? L.T("Никого пока нет.\nДобавьте ПК друга по IP из Radmin VPN ниже.")
-                    : L.T("Нажмите «Включить», чтобы видеть ПК рядом и в Radmin VPN."),
+                    ? L.T("Никого пока нет.\nДобавьте ПК друга по IP из VLAN ниже.")
+                    : L.T("Нажмите «Включить», чтобы видеть ПК рядом и в VLAN."),
                 Style = (Style)FindResource("Muted"),
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,

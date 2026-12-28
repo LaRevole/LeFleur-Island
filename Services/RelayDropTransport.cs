@@ -9,7 +9,7 @@ namespace DynamicIsland.Services;
 
 /// <summary>
 /// Real E2EE WebSocket relay transport implementing <see cref="IDropTransport"/>.
-/// Connects PCs across the internet (without Radmin VPN or port forwarding) through any compatible
+/// Connects PCs across the internet (without VLAN or port forwarding) through any compatible
 /// WebSocket relay server. All payloads (presence, chat, file metadata, file chunks) are encrypted
 /// end-to-end with AES-256-GCM using a key derived from the shared room code, and the server only
 /// sees a hashed room identifier. Shared clipboard is intentionally never routed over relay.

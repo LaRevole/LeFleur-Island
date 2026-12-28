@@ -200,6 +200,8 @@ public sealed class Settings
     public Dictionary<string, int> AmbientLevels { get; set; } = [];
     /// <summary>Show a standalone floating camera indicator dot beside the island when the camera is in use.</summary>
     public bool ShowCameraSideDot { get; set; } = true;
+    /// <summary>Alert via outside-the-island KeyPill on high CPU/GPU temp (85°C+) or critical RAM (99%).</summary>
+    public bool ResourceAlertsEnabled { get; set; } = true;
     /// <summary>Enable the opt-in local HTTP/JSON Plugin API on 127.0.0.1.</summary>
     public bool PluginApiEnabled { get; set; }
     /// <summary>Loopback port for the local Plugin API (default: 29342).</summary>
@@ -230,7 +232,7 @@ public sealed class Settings
     public bool ConnectShareMusic { get; set; } = true;
     /// <summary>Hide online presence (game/track) from other LFI Connect peers.</summary>
     public bool ConnectInvisible { get; set; }
-    /// <summary>Opt-in LAN-only shared clipboard (both trusted PCs must enable it; disabled over VLAN/Radmin/Relay).</summary>
+    /// <summary>Opt-in LAN-only shared clipboard (both trusted PCs must enable it; disabled over VLAN/Relay).</summary>
     public bool ConnectShareClipboard { get; set; }
     /// <summary>Enable optional E2EE WebSocket relay transport for connecting PCs across different networks.</summary>
     public bool RelayEnabled { get; set; }
@@ -1078,7 +1080,7 @@ public sealed class Settings
         nameof(TypingSounds), nameof(TypingSoundPack), nameof(TypingSoundVolume),
         nameof(TypingSoundPitchJitter), nameof(TypingSoundMuteInGames), nameof(TypingSoundMuteInCalls),
         nameof(ScheduleEnabled), nameof(ShowScheduleInPill), nameof(ShowScheduleWithKaraoke),
-        nameof(PluginApiEnabled),
+        nameof(PluginApiEnabled), nameof(ResourceAlertsEnabled),
         nameof(PomodoroFocus), nameof(PomodoroWorkMin), nameof(PomodoroBreakMin), nameof(PomodoroLongMin),
         nameof(WaterGoal), nameof(TranslateTo), nameof(ChatProvider), nameof(GeminiVoice), nameof(GeminiVoiceVolume),
 

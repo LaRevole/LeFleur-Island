@@ -948,7 +948,7 @@
               <StackPanel x:Name="TimerCalendarHost" Margin="0,10,0,0" Visibility="Collapsed"/>
             </StackPanel>
 
-            <!-- ======== LFI CONNECT (LAN + Radmin VPN / VLAN) ======== -->
+            <!-- ======== LFI CONNECT (LAN + VLAN) ======== -->
             <StackPanel x:Name="ConnectPage" Width="640" Visibility="Collapsed">
               <DockPanel Margin="0,0,0,8">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -958,7 +958,7 @@
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock Style="{StaticResource Caption}" Text="LFI CONNECT"/>
-                  <TextBlock x:Name="ConnectHeaderStatus" Style="{StaticResource Muted}" FontSize="11" Text="LAN · Radmin VPN · VLAN"/>
+                  <TextBlock x:Name="ConnectHeaderStatus" Style="{StaticResource Muted}" FontSize="11" Text="LAN · VLAN"/>
                 </StackPanel>
               </DockPanel>
               <Grid>
@@ -986,7 +986,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <TextBox x:Name="ConnectAddIpBox" Style="{StaticResource SoftBox}" Height="26" ToolTip="IP из Radmin VPN / LAN (напр. 26.142.10.5)"/>
+                      <TextBox x:Name="ConnectAddIpBox" Style="{StaticResource SoftBox}" Height="26" ToolTip="IP из VLAN / LAN (напр. 192.168.1.20)"/>
                       <Button Grid.Column="1" Style="{StaticResource GhostPill}" Content="+" Width="28" Height="26" Padding="0" Margin="4,0,0,0"
                               ToolTip="Добавить ПК по IP" Click="ConnectAddIp_Click"/>
                     </Grid>
@@ -1423,6 +1423,18 @@
                       <RadioButton GroupName="CpuBoostDc" Style="{StaticResource Segment}" Content="Агресс." Tag="2" Checked="CpuBoostDc_Checked"/>
                     </WrapPanel>
                   </Grid>
+                </StackPanel>
+              </Border>
+              <Border Uid="monitorbrightness" Style="{StaticResource Tile}" Margin="0,10,0,0" Padding="12,8">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,4">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="22" Height="22" FontSize="10.5"
+                            Content="&#xE72C;" ToolTip="Обновить список мониторов" Click="RefreshMonitorBrightness_Click"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="ЯРКОСТЬ МОНИТОРОВ (DDC/CI)" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <StackPanel x:Name="MonitorBrightnessList">
+                    <TextBlock Style="{StaticResource Muted}" FontSize="11" Text="Нажмите «Обновить», чтобы считать мониторы…"/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -1898,7 +1910,7 @@
                     <Border Height="1" Margin="0,10,0,8" Background="{DynamicResource TrackBg}"/>
                     <TextBlock Style="{StaticResource Caption}" Text="RELAY-СЕРВЕР (ИНТЕРНЕТ · E2EE)" FontSize="10" Margin="0,0,0,6"/>
                     <CheckBox x:Name="RelayEnabledSwitch" Style="{StaticResource Switch}" Click="RelayEnabled_Click"
-                              Content="Подключаться через Relay-сервер (без Radmin VPN)"/>
+                              Content="Подключаться через Relay-сервер (без VLAN)"/>
                     <DockPanel Margin="0,2,0,4">
                       <TextBox x:Name="RelayUrlBox" Style="{StaticResource SoftBox}" Width="240" Height="26" DockPanel.Dock="Right"
                                LostFocus="RelayUrlBox_LostFocus" ToolTip="wss://relay.example.com/ws"/>

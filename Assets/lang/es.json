@@ -1272,7 +1272,7 @@
   "Поделиться в сети": "Compartir en red",
   "Поделиться, ZIP, конвертировать или сжать картинку": "Compartir, ZIP, convertir o comprimir una imagen",
   "Поделиться, сжать в ZIP, конвертировать картинку": "Compartir, comprimir en ZIP, convertir una imagen",
-  "Подключаться через Relay-сервер (без Radmin VPN)": "Conectar mediante servidor Relay (sin Radmin VPN)",
+  "Подключаться через Relay-сервер (без VLAN)": "Conectar mediante servidor Relay (sin VLAN)",
   "подключаю…": "conectando…",
   "Подключено. Запросы разрешений Claude Code появятся на острове — отвечайте прямо здесь. Если остров закрыт, Claude Code спросит в терминале, как обычно.": "Conectado. Las solicitudes de permiso de Claude Code aparecerán en la isla: responde aquí mismo. Si la isla está cerrada, Claude Code preguntará en la terminal como siempre.",
   "Подключено. Один раз подтвердите хуки в Codex командой /hooks — после этого запросы разрешений и «готово» появятся на острове.": "Conectado. Aprueba los hooks una vez en Codex con /hooks; después, las solicitudes de permiso y el «listo» aparecerán en la isla.",

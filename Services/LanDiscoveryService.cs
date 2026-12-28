@@ -157,7 +157,7 @@ public sealed class LanDiscoveryService : IDisposable
                 caps = ["file", "text"],
             }));
 
-            // Send across EVERY active IPv4 adapter (Wi-Fi, Ethernet, Radmin VPN 26.x, Tailscale, ZeroTier).
+            // Send across EVERY active IPv4 adapter (Wi-Fi, Ethernet, VLAN).
             var groupEp = new IPEndPoint(IPAddress.Parse(DropProtocol.MulticastGroup), discoveryPort);
             var bcastEp = new IPEndPoint(IPAddress.Broadcast, discoveryPort);
             try { await udp.SendAsync(payload, payload.Length, groupEp).ConfigureAwait(false); } catch { }

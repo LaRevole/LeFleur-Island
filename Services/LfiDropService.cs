@@ -709,7 +709,7 @@ public sealed class LfiDropService : IDropTransport, IDisposable
 
     private async Task HandleConnectClipboardAsync(SslStream ssl, string body, string remoteIp, CancellationToken ct)
     {
-        // Strict LAN-only guard: never accept shared clipboard over Radmin VPN, Tailscale, VLAN, or Internet.
+        // Strict LAN-only guard: never accept shared clipboard over VLAN or Internet.
         if (!DropProtocol.IsStrictLan(remoteIp, AllowLoopbackForClipboard))
         {
             await WriteJsonResponseAsync(ssl, 403, """{"error":"lan_only"}""", ct).ConfigureAwait(false);
@@ -813,7 +813,7 @@ public sealed class LfiDropService : IDropTransport, IDisposable
     }
 
     /// <summary>
-    /// Connects to a peer by IP/port (e.g. Radmin VPN 26.x.x.x) using trust-on-first-use TLS,
+    /// Connects to a peer by IP/port (LAN or VLAN) using trust-on-first-use TLS,
     /// returning the peer's verified fingerprint, device name, and live presence.
     /// </summary>
     public async Task<(DropPeer? Peer, ConnectPresence? Presence, string? Error)> ProbeHelloAsync(
