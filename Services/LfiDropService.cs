@@ -76,6 +76,10 @@ public sealed class LfiDropService : IDropTransport, IDisposable
     public event Action<string, string, int>? TimerSyncReceived;
     /// <summary>Raised when another peer says hello or pings with updated presence.</summary>
     public event Action<DropPeer, ConnectPresence>? PeerPresenceUpdated;
+    /// <summary>Raised on LAN-only shared clipboard update: (fromName, kind, text, imageBytes, hash).</summary>
+    public event Action<string, string, string, byte[]?, string>? ClipboardReceived;
+    /// <summary>Allows unit tests to permit loopback as LAN for clipboard sync verification.</summary>
+    internal bool AllowLoopbackForClipboard { get; set; }
 
     public IReadOnlyList<TrustedPeer> GetTrustedPeers()
     {
@@ -398,6 +402,20 @@ public sealed class LfiDropService : IDropTransport, IDisposable
                     return;
                 }
 
+                if (method == "POST" && path == "/lfi-connect/v1/clipboard")
+                {
+                    const long maxClipBody = 12L * 1024 * 1024;
+                    var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                    if (contentLength <= 0 || contentLength > maxClipBody)
+                    {
+                        await WriteJsonResponseAsync(ssl, 400, """{"error":"invalid_size"}""", ct).ConfigureAwait(false);
+                        return;
+                    }
+                    var body = await ReadBodyStringAsync(ssl, bodyStartBytes, contentLength, ct).ConfigureAwait(false);
+                    await HandleConnectClipboardAsync(ssl, body, remoteIp, ct).ConfigureAwait(false);
+                    return;
+                }
+
                 if (method == "PUT" && path.StartsWith("/lfi-drop/v1/file/", StringComparison.Ordinal))
                 {
                     var parts = path["/lfi-drop/v1/file/".Length..].Split('/');
@@ -676,6 +694,122 @@ public sealed class LfiDropService : IDropTransport, IDisposable
             label,
             req.Seconds);
         await WriteJsonResponseAsync(ssl, 200, """{"ok":true}""", ct).ConfigureAwait(false);
+    }
+
+    private sealed class ConnectClipboardPayload
+    {
+        public string fromId { get; set; } = "";
+        public string fromName { get; set; } = "";
+        public string fromFingerprint { get; set; } = "";
+        public string kind { get; set; } = "text";
+        public string text { get; set; } = "";
+        public string imageBase64 { get; set; } = "";
+        public string hash { get; set; } = "";
+    }
+
+    private async Task HandleConnectClipboardAsync(SslStream ssl, string body, string remoteIp, CancellationToken ct)
+    {
+        // Strict LAN-only guard: never accept shared clipboard over Radmin VPN, Tailscale, VLAN, or Internet.
+        if (!DropProtocol.IsStrictLan(remoteIp, AllowLoopbackForClipboard))
+        {
+            await WriteJsonResponseAsync(ssl, 403, """{"error":"lan_only"}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        // Both PCs must explicitly enable ClipboardSync.
+        var ownPresence = PresenceProvider?.Invoke();
+        if (ownPresence is not { ClipboardSync: true })
+        {
+            await WriteJsonResponseAsync(ssl, 403, """{"error":"clipboard_disabled"}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        ConnectClipboardPayload? p;
+        try { p = JsonSerializer.Deserialize<ConnectClipboardPayload>(body, JsonOpts); }
+        catch { await WriteJsonResponseAsync(ssl, 400, """{"error":"invalid_json"}""", ct).ConfigureAwait(false); return; }
+
+        if (p == null || string.IsNullOrWhiteSpace(p.fromId) || string.IsNullOrWhiteSpace(p.fromFingerprint))
+        {
+            await WriteJsonResponseAsync(ssl, 400, """{"error":"invalid_payload"}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!IsTrusted(p.fromId, p.fromFingerprint))
+        {
+            await WriteJsonResponseAsync(ssl, 403, """{"error":"untrusted"}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!CheckCooldown($"{p.fromId}:clip", TimeSpan.FromMilliseconds(400)))
+        {
+            await WriteJsonResponseAsync(ssl, 429, """{"error":"cooldown"}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        var kind = (p.kind ?? "text").Trim().ToLowerInvariant();
+        if (kind == "text")
+        {
+            if (string.IsNullOrEmpty(p.text) || p.text.Length > DropProtocol.MaxClipboardTextChars)
+            {
+                await WriteJsonResponseAsync(ssl, 400, """{"error":"invalid_text"}""", ct).ConfigureAwait(false);
+                return;
+            }
+            ClipboardReceived?.Invoke(string.IsNullOrWhiteSpace(p.fromName) ? p.fromId : p.fromName.Trim(), "text", p.text, null, p.hash ?? "");
+            await WriteJsonResponseAsync(ssl, 200, """{"ok":true}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (kind == "image")
+        {
+            if (string.IsNullOrEmpty(p.imageBase64))
+            {
+                await WriteJsonResponseAsync(ssl, 400, """{"error":"empty_image"}""", ct).ConfigureAwait(false);
+                return;
+            }
+            byte[] imgBytes;
+            try { imgBytes = Convert.FromBase64String(p.imageBase64); }
+            catch { await WriteJsonResponseAsync(ssl, 400, """{"error":"invalid_base64"}""", ct).ConfigureAwait(false); return; }
+            if (imgBytes.Length == 0 || imgBytes.Length > DropProtocol.MaxClipboardImageBytes)
+            {
+                await WriteJsonResponseAsync(ssl, 400, """{"error":"image_too_large"}""", ct).ConfigureAwait(false);
+                return;
+            }
+            ClipboardReceived?.Invoke(string.IsNullOrWhiteSpace(p.fromName) ? p.fromId : p.fromName.Trim(), "image", "", imgBytes, p.hash ?? "");
+            await WriteJsonResponseAsync(ssl, 200, """{"ok":true}""", ct).ConfigureAwait(false);
+            return;
+        }
+
+        await WriteJsonResponseAsync(ssl, 400, """{"error":"invalid_kind"}""", ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> SendClipboardAsync(
+        DropPeer peer, string kind, string text, byte[]? imageBytes, string hash, CancellationToken ct)
+    {
+        if (!DropProtocol.IsStrictLan(peer.Host, AllowLoopbackForClipboard))
+            return false;
+        try
+        {
+            using var client = new TcpClient();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(6));
+            await client.ConnectAsync(peer.Host, peer.Port, timeoutCts.Token).ConfigureAwait(false);
+            await using var ssl = await OpenClientTlsAsync(client, peer.CertFingerprint, timeoutCts.Token).ConfigureAwait(false);
+
+            var payload = JsonSerializer.Serialize(new ConnectClipboardPayload
+            {
+                fromId = _ownId,
+                fromName = _ownName,
+                fromFingerprint = _fingerprint,
+                kind = kind,
+                text = kind == "text" ? text : "",
+                imageBase64 = kind == "image" && imageBytes != null ? Convert.ToBase64String(imageBytes) : "",
+                hash = hash,
+            });
+            await WriteHttpRequestAsync(ssl, "POST", "/lfi-connect/v1/clipboard", payload, null, timeoutCts.Token).ConfigureAwait(false);
+            var (status, _) = await ReadHttpResponseAsync(ssl, timeoutCts.Token).ConfigureAwait(false);
+            return status == 200;
+        }
+        catch { return false; }
     }
 
     /// <summary>

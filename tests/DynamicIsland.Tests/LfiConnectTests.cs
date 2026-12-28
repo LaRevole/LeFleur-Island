@@ -152,7 +152,86 @@ public sealed class LfiConnectTests
         Assert.True(s.ConnectShareGame);
         Assert.True(s.ConnectShareMusic);
         Assert.False(s.ConnectInvisible);
+        Assert.False(s.ConnectShareClipboard);
+        Assert.False(s.RelayEnabled);
         Assert.DoesNotContain(nameof(Settings.LanDropDeviceId), Settings.ShareableConfigKeys);
         Assert.DoesNotContain(nameof(Settings.ConnectEnabled), Settings.ShareableConfigKeys);
+        Assert.DoesNotContain(nameof(Settings.RelayRoomCode), Settings.ShareableConfigKeys);
+    }
+
+    [Theory]
+    [InlineData("192.168.1.42", true)]
+    [InlineData("10.0.0.7", true)]
+    [InlineData("172.16.5.10", true)]
+    [InlineData("26.142.10.5", false)]   // Radmin VPN excluded!
+    [InlineData("100.80.12.34", false)]  // Tailscale excluded!
+    [InlineData("8.8.8.8", false)]       // Internet excluded!
+    [InlineData("relay", false)]         // Relay excluded!
+    public void IsStrictLan_AllowsOnlyPrivateLanAndBlocksVlanAndRelay(string ip, bool expected)
+    {
+        Assert.Equal(expected, DropProtocol.IsStrictLan(ip));
+    }
+
+    [Fact]
+    public async Task SharedClipboard_RequiresBothEnabledAndTrusted_AndTransfersTextAndImage()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "lfi-clip-e2e-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+
+        try
+        {
+            bool bClipEnabled = false;
+            using var a = new LfiDropService { AllowLoopbackForClipboard = true, PresenceProvider = () => new ConnectPresence { ClipboardSync = true } };
+            using var b = new LfiDropService { AllowLoopbackForClipboard = true, PresenceProvider = () => new ConnectPresence { ClipboardSync = bClipEnabled } };
+
+            Assert.True(a.Start("id-a", "PC-A", port: 0, loopbackOnly: true,
+                certPath: Path.Combine(tmp, "a.pfx"), trustedPath: Path.Combine(tmp, "a-t.json")));
+            Assert.True(b.Start("id-b", "PC-B", port: 0, loopbackOnly: true,
+                certPath: Path.Combine(tmp, "b.pfx"), trustedPath: Path.Combine(tmp, "b-t.json")));
+
+            var peerB = new DropPeer("id-b", "PC-B", "127.0.0.1", b.Port, b.Fingerprint, DateTime.UtcNow, ["file"]);
+            b.AddTrustedPeer("id-a", "PC-A", a.Fingerprint);
+
+            // Blocked when receiver has clipboard sync disabled
+            Assert.False(await a.SendClipboardAsync(peerB, "text", "secret", null, "h1", CancellationToken.None));
+
+            // Succeeds when BOTH enabled and trusted
+            bClipEnabled = true;
+            string? gotKind = null, gotText = null;
+            byte[]? gotImg = null;
+            b.ClipboardReceived += (_, kind, text, img, _) => { gotKind = kind; gotText = text; gotImg = img; };
+
+            Assert.True(await a.SendClipboardAsync(peerB, "text", "https://example.com", null, "h2", CancellationToken.None));
+            Assert.Equal("text", gotKind);
+            Assert.Equal("https://example.com", gotText);
+
+            await Task.Delay(450); // respect per-peer clipboard anti-spam cooldown
+            byte[] samplePng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+            Assert.True(await a.SendClipboardAsync(peerB, "image", "", samplePng, "h3", CancellationToken.None));
+            Assert.Equal("image", gotKind);
+            Assert.Equal(samplePng, gotImg);
+        }
+        finally
+        {
+            try { Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RelayCrypto_EncryptsDecryptsAndRejectsWrongRoomCode()
+    {
+        var code = RelayDropTransport.GenerateRoomCode();
+        Assert.Equal(9, code.Length);
+        Assert.Equal('-', code[4]);
+
+        var key1 = RelayDropTransport.DeriveKey(code);
+        var key2 = RelayDropTransport.DeriveKey("WRONG-CODE");
+        var hash = RelayDropTransport.DeriveRoomHash(code);
+        Assert.DoesNotContain(code, hash, StringComparison.OrdinalIgnoreCase);
+
+        var plain = System.Text.Encoding.UTF8.GetBytes("Секретное сообщение Relay E2EE");
+        var enc = RelayDropTransport.EncryptBytes(key1, plain);
+        Assert.Equal(plain, RelayDropTransport.DecryptBytes(key1, enc));
+        Assert.Null(RelayDropTransport.DecryptBytes(key2, enc));
     }
 }

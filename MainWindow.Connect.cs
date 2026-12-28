@@ -92,7 +92,7 @@ public partial class MainWindow
     private ConnectPresence BuildOwnPresence()
     {
         if (!_settings.ConnectEnabled || _settings.ConnectInvisible)
-            return new ConnectPresence { Invisible = true, Version = "2.5.5" };
+            return new ConnectPresence { Invisible = true, ClipboardSync = false, Version = "2.5.5" };
 
         string game = "", track = "", artist = "";
         Dispatcher.Invoke(() =>
@@ -113,11 +113,42 @@ public partial class MainWindow
         return new ConnectPresence
         {
             Invisible = false,
+            ClipboardSync = _settings.ConnectShareClipboard,
             Game = game,
             Track = track,
             Artist = artist,
             Version = "2.5.5",
         };
+    }
+
+    private void BroadcastLanClipboard(string kind, string text, byte[]? imageBytes)
+    {
+        if (!_settings.ConnectEnabled || !_settings.ConnectShareClipboard || !_lfiDrop.IsRunning)
+            return;
+
+        var rawBytes = kind == "text"
+            ? System.Text.Encoding.UTF8.GetBytes(text)
+            : (imageBytes ?? []);
+        if (rawBytes.Length == 0) return;
+        if (kind == "text" && text.Length > DropProtocol.MaxClipboardTextChars) return;
+        if (kind == "image" && rawBytes.Length > DropProtocol.MaxClipboardImageBytes) return;
+
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rawBytes)).ToLowerInvariant();
+        if (hash == _lastRemoteClipHash && (DateTime.UtcNow - _lastRemoteClipAt).TotalSeconds < 5)
+            return;
+
+        var targets = MergeConnectPeers()
+            .Where(p => DropProtocol.IsStrictLan(p.Host)
+                        && _lfiDrop.IsTrusted(p.Id, p.CertFingerprint)
+                        && _connectStore.FindContact(p.Id)?.Presence?.ClipboardSync == true)
+            .ToList();
+
+        if (targets.Count == 0) return;
+        _ = Task.Run(async () =>
+        {
+            foreach (var p in targets)
+                await _lfiDrop.SendClipboardAsync(p, kind, text, imageBytes, hash, CancellationToken.None);
+        });
     }
 
     private void OnIncomingConnectMessage(string fromId, string fromName, string kind, string text, string extra)
@@ -214,6 +245,11 @@ public partial class MainWindow
         var map = new Dictionary<string, DropPeer>(StringComparer.Ordinal);
         foreach (var p in _lanDiscovery.GetPeers())
             map[p.Id] = p;
+        foreach (var p in _relay.GetPeers())
+        {
+            if (!map.ContainsKey(p.Id))
+                map[p.Id] = p;
+        }
         foreach (var c in _connectStore.GetContacts())
         {
             if (!map.ContainsKey(c.Id))
@@ -228,6 +264,7 @@ public partial class MainWindow
     private bool IsPeerOnline(string peerId)
     {
         if (_lanDiscovery.GetPeers().Any(p => p.Id == peerId)) return true;
+        if (_relay.IsRelayPeer(peerId)) return true;
         return _connectOnline.TryGetValue(peerId, out var on) && on;
     }
 
@@ -240,6 +277,8 @@ public partial class MainWindow
             ConnectInvisibleCheck.IsChecked = _settings.ConnectInvisible;
             ConnectShareGameCheck.IsChecked = _settings.ConnectShareGame;
             ConnectShareMusicCheck.IsChecked = _settings.ConnectShareMusic;
+            if (ConnectShareClipboardCheck != null)
+                ConnectShareClipboardCheck.IsChecked = _settings.ConnectShareClipboard;
             ConnectHeaderStatus.Text = _settings.LanDropEnabled && _lfiDrop.IsRunning
                 ? L.F("Вы: {0} · порт {1}", DropProtocol.ResolveDeviceName(_settings.LanDropDeviceName), _lfiDrop.Port)
                 : L.T("Сеть выключена — включите видимость");
@@ -283,7 +322,7 @@ public partial class MainWindow
             bool online = IsPeerOnline(p.Id);
             int unread = _connectStore.UnreadOf(p.Id);
             var contact = _connectStore.FindContact(p.Id);
-            var netBadge = DropProtocol.ClassifyNetwork(p.Host);
+            var netBadge = p.Host == "relay" ? "Relay" : DropProtocol.ClassifyNetwork(p.Host);
 
             var card = new Border
             {
@@ -464,6 +503,8 @@ public partial class MainWindow
         _settings.ConnectInvisible = ConnectInvisibleCheck.IsChecked == true;
         _settings.ConnectShareGame = ConnectShareGameCheck.IsChecked == true;
         _settings.ConnectShareMusic = ConnectShareMusicCheck.IsChecked == true;
+        if (ConnectShareClipboardCheck != null)
+            _settings.ConnectShareClipboard = ConnectShareClipboardCheck.IsChecked == true;
         _settings.Save();
     }
 
@@ -549,12 +590,15 @@ public partial class MainWindow
 
     private async Task SendConnectKindAsync(DropPeer peer, string kind, string text, string extra)
     {
-        if (!_lfiDrop.IsRunning)
+        bool viaRelay = _relay.IsRelayPeer(peer.Id);
+        if (!viaRelay && !_lfiDrop.IsRunning)
         {
             ShowToast("\uE783", L.T("Сеть выключена"), L.T("Нажмите «Включить» во вкладке Connect"), ms: 3000);
             return;
         }
-        bool ok = await _lfiDrop.SendConnectMessageAsync(peer, kind, text, extra, CancellationToken.None);
+        bool ok = viaRelay
+            ? await _relay.SendConnectMessageAsync(peer, kind, text, extra, CancellationToken.None)
+            : await _lfiDrop.SendConnectMessageAsync(peer, kind, text, extra, CancellationToken.None);
         if (!ok)
         {
             ShowToast("\uE783", L.T("Не доставлено"), peer.Name, ms: 2800);
@@ -633,7 +677,9 @@ public partial class MainWindow
     {
         var peer = SelectedConnectPeer();
         if (peer == null || !_lfiDrop.IsRunning) return;
-        bool ok = await _lfiDrop.SendTimerSyncAsync(peer, "Pomodoro", 25 * 60, CancellationToken.None);
+        bool ok = _relay.IsRelayPeer(peer.Id)
+            ? await _relay.SendTimerSyncAsync(peer, "Pomodoro", 25 * 60, CancellationToken.None)
+            : await _lfiDrop.SendTimerSyncAsync(peer, "Pomodoro", 25 * 60, CancellationToken.None);
         if (ok)
         {
             _timer.SetKind(TimerKind.Timer);

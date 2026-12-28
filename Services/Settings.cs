@@ -230,6 +230,14 @@ public sealed class Settings
     public bool ConnectShareMusic { get; set; } = true;
     /// <summary>Hide online presence (game/track) from other LFI Connect peers.</summary>
     public bool ConnectInvisible { get; set; }
+    /// <summary>Opt-in LAN-only shared clipboard (both trusted PCs must enable it; disabled over VLAN/Radmin/Relay).</summary>
+    public bool ConnectShareClipboard { get; set; }
+    /// <summary>Enable optional E2EE WebSocket relay transport for connecting PCs across different networks.</summary>
+    public bool RelayEnabled { get; set; }
+    /// <summary>Relay server WebSocket URL (e.g. wss://relay.example.com/ws).</summary>
+    public string RelayServerUrl { get; set; } = "";
+    /// <summary>Shared secret room code used to discover peers and derive the E2EE AES-256-GCM key.</summary>
+    public string RelayRoomCode { get; set; } = "";
     /// <summary>Enable the built-in class/lesson Schedule feature.</summary>
     public bool ScheduleEnabled { get; set; } = true;
     /// <summary>Show the active or upcoming class/lesson inside the folded pill.</summary>

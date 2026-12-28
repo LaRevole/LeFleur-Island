@@ -445,6 +445,11 @@ public partial class MainWindow
             catch { await Task.Delay(60); } // clipboard busy
         }
         if (item == null) return;
+        if (_settings.ConnectEnabled && _settings.ConnectShareClipboard)
+        {
+            if (item.Text != null) BroadcastLanClipboard("text", item.Text, null);
+            else if (item.Png != null) BroadcastLanClipboard("image", "", item.Png);
+        }
         LoadPinnedClips();
 
         if (item.Text != null)

@@ -160,6 +160,22 @@ public static class DropProtocol
         return "VLAN";
     }
 
+    /// <summary>True strictly for private LAN IPv4 addresses (192.168.x.x, 10.x.x.x, 172.16-31.x.x); false for Radmin VPN, Tailscale, VLAN, and relay.</summary>
+    public static bool IsStrictLan(string? ip, bool allowLoopback = false)
+    {
+        if (string.IsNullOrWhiteSpace(ip) || !System.Net.IPAddress.TryParse(ip.Trim(), out var addr))
+            return false;
+        var b = addr.GetAddressBytes();
+        if (b.Length != 4) return false;
+        if (allowLoopback && b[0] == 127) return true;
+        return (b[0] == 192 && b[1] == 168)
+               || b[0] == 10
+               || (b[0] == 172 && b[1] is >= 16 and <= 31);
+    }
+
+    public const int MaxClipboardTextChars = 65536;
+    public const int MaxClipboardImageBytes = 8 * 1024 * 1024;
+
     /// <summary>Parses "ip" or "ip:port" safely, returning defaultPort when omitted.</summary>
     public static (string Host, int Port)? ParseHostPort(string? raw, int defaultPort = DefaultPort)
     {
@@ -181,6 +197,7 @@ public static class DropProtocol
 public sealed class ConnectPresence
 {
     public bool Invisible { get; set; }
+    public bool ClipboardSync { get; set; }
     public string Game { get; set; } = "";
     public string Track { get; set; } = "";
     public string Artist { get; set; } = "";

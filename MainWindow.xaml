@@ -974,7 +974,9 @@
                     <WrapPanel Margin="0,0,0,6">
                       <CheckBox x:Name="ConnectInvisibleCheck" Content="Невидимка" FontSize="10.5" Margin="0,0,8,2" Foreground="{DynamicResource Fg2}" Click="ConnectPrivacy_Click"/>
                       <CheckBox x:Name="ConnectShareGameCheck" Content="Игра" FontSize="10.5" Margin="0,0,8,2" Foreground="{DynamicResource Fg2}" Click="ConnectPrivacy_Click"/>
-                      <CheckBox x:Name="ConnectShareMusicCheck" Content="Трек" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Fg2}" Click="ConnectPrivacy_Click"/>
+                      <CheckBox x:Name="ConnectShareMusicCheck" Content="Трек" FontSize="10.5" Margin="0,0,8,2" Foreground="{DynamicResource Fg2}" Click="ConnectPrivacy_Click"/>
+                      <CheckBox x:Name="ConnectShareClipboardCheck" Content="Буфер" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Fg2}" Click="ConnectPrivacy_Click"
+                                ToolTip="Общий буфер обмена (только LAN, оба ПК должны включить)"/>
                     </WrapPanel>
                     <ScrollViewer MaxHeight="225" VerticalScrollBarVisibility="Auto" Style="{StaticResource ThinScrollViewer}">
                       <StackPanel x:Name="ConnectPeersList"/>
@@ -1893,6 +1895,26 @@
                                Text="Выключено — нулевая нагрузка в простое."/>
                     <TextBlock Style="{StaticResource Caption}" Text="ДОВЕРЕННЫЕ ПК" FontSize="10" Margin="0,0,0,4"/>
                     <StackPanel x:Name="LanDropTrustedList"/>
+                    <Border Height="1" Margin="0,10,0,8" Background="{DynamicResource TrackBg}"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="RELAY-СЕРВЕР (ИНТЕРНЕТ · E2EE)" FontSize="10" Margin="0,0,0,6"/>
+                    <CheckBox x:Name="RelayEnabledSwitch" Style="{StaticResource Switch}" Click="RelayEnabled_Click"
+                              Content="Подключаться через Relay-сервер (без Radmin VPN)"/>
+                    <DockPanel Margin="0,2,0,4">
+                      <TextBox x:Name="RelayUrlBox" Style="{StaticResource SoftBox}" Width="240" Height="26" DockPanel.Dock="Right"
+                               LostFocus="RelayUrlBox_LostFocus" ToolTip="wss://relay.example.com/ws"/>
+                      <TextBlock Text="Адрес сервера" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,4">
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBox x:Name="RelayRoomBox" Style="{StaticResource SoftBox}" Width="116" Height="26" Margin="0,0,4,0"
+                                 LostFocus="RelayRoomBox_LostFocus" ToolTip="Код комнаты (одинаковый у обоих ПК)"/>
+                        <Button Style="{StaticResource GhostPill}" Content="Создать" Padding="8,3" Margin="0,0,4,0" Click="RelayGenCode_Click"/>
+                        <Button Style="{StaticResource GhostPill}" Content="Копировать" Padding="8,3" Click="RelayCopyCode_Click"/>
+                      </StackPanel>
+                      <TextBlock Text="Код комнаты" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="RelayStatusText" Style="{StaticResource Muted}" FontSize="10.5" TextWrapping="Wrap"
+                               Text="Выключено — обмен только в локальной сети / VPN."/>
                   </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
