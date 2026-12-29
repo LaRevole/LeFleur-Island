@@ -43,7 +43,7 @@ public partial class MainWindow
     internal static readonly TimeSpan MusicSuspendAfter = TimeSpan.FromMinutes(15);
     internal static readonly TimeSpan MusicIdle = TimeSpan.FromMinutes(30);
 
-    private bool MusicSiteShown => _musicWeb != null && _musicSource == _musicSite && !_musicFullView;
+    private bool MusicSiteShown => _musicWeb != null && _musicSource == _musicSite && !_musicFullView && !UseNativeYandex(_musicSource);
     private bool EmbeddedMusicControlsActive
     {
         get
@@ -70,6 +70,7 @@ public partial class MainWindow
         _musicIdleTimer.Tick += (_, _) => ReleaseIdleMusic();
         MusicWebHost.SizeChanged += (_, _) =>
             MusicWebHost.Clip = new RectangleGeometry(new Rect(0, 0, MusicWebHost.ActualWidth, MusicWebHost.ActualHeight), 17, 17);
+        InitYandexMusic();
         RebuildMusicChips();
     }
 
@@ -117,8 +118,15 @@ public partial class MainWindow
         _settings.Save();
         _musicFullView = false;
         _musicSubfolder = "";
+        _yandexForceWeb = false;
         ClearMusicResults();
-        if (_musicSource.IsSite)
+        if (UseNativeYandex(_musicSource))
+        {
+            if (_musicSite?.Id == "yandex" && _musicWeb != null) CloseMusicSite();
+            ShowMusicPart();
+            ShowYandexPanel();
+        }
+        else if (_musicSource.IsSite)
         {
             if (_musicSite == _musicSource) ShowMusicPart();
             else { _musicLastUrl = ""; _webLiked = null; _webRepeat = null; _webShuffle = null; _webVolume = null; _ = OpenMusicSiteAsync(_musicSource, _musicSource.Home); }
@@ -197,6 +205,7 @@ public partial class MainWindow
         _musicSearch++;   // a search still running belongs to the previous source
         MusicResults.Children.Clear();
         MusicResultsScroll.Visibility = Visibility.Collapsed;
+        HideYandexPanel();
     }
 
     private void MusicView_Click(object sender, RoutedEventArgs e) { _musicFullView = !_musicFullView; ShowMusicPart(); }
@@ -234,6 +243,7 @@ public partial class MainWindow
         var query = MusicQuery.Text.Trim();
         _musicFullView = false;
         ClearMusicResults();
+        if (UseNativeYandex(p)) { await SearchYandexNativeAsync(query); return; }
         if (p.IsSite) { await OpenMusicSiteAsync(p, MusicPlayers.AddressFor(p, query)); return; }
 
         ShowMusicPart();
@@ -280,6 +290,7 @@ public partial class MainWindow
     {
         _musicFullView = false;
         ClearMusicResults();
+        if (UseNativeYandex(_musicSource)) { await LoadYandexLikesAsync(); return; }
         if (_musicSource.IsSite) { await OpenMusicSiteAsync(_musicSource, _musicSource.Playlists); return; }
         int search = _musicSearch;
         if (_musicSource.Id == "radio")
@@ -376,6 +387,8 @@ public partial class MainWindow
 
     private void MusicStop_Click(object sender, RoutedEventArgs e)
     {
+        ClearYandexQueueState();
+        HideYandexPanel();
         _player.Close();
         CloseMusicSite();
     }
@@ -755,6 +768,7 @@ public partial class MainWindow
     private void ShutdownMusicPlayer()
     {
         _musicIdleTimer.Stop();
+        ShutdownYandexMusic();
         _player.Close();
         int? browserPid = null;
         try { if (WebViewHelper.TryCore(_musicWeb) is { } core) browserPid = (int)core.BrowserProcessId; }

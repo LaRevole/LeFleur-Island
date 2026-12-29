@@ -64,9 +64,12 @@ public partial class MainWindow
         bool webActive = _demoMedia == null && EmbeddedMusicControlsActive;
 
         bool canWebRepeat = webActive && _webRepeat != null;
+        bool ymActive = _demoMedia == null && IsNativeYandexPlaying;
+        bool canYmRepeat = ymActive && CanNativeYandexRepeat;
         bool nativeRepeat = _demoMedia == null && _media.CanRepeat;
         var repeat = _demoMedia != null ? Windows.Media.MediaPlaybackAutoRepeatMode.List
                    : canWebRepeat ? _webRepeat
+                   : canYmRepeat ? _ymRepeat
                    : nativeRepeat ? _media.Repeat
                    : _ownRepeatKey != null ? Windows.Media.MediaPlaybackAutoRepeatMode.Track : Windows.Media.MediaPlaybackAutoRepeatMode.None;
         bool repeatOn = repeat is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track;
@@ -82,8 +85,9 @@ public partial class MainWindow
         };
 
         bool canWebShuffle = webActive && _webShuffle != null;
-        bool canShuffle = _demoMedia != null || canWebShuffle || _media.CanShuffle;
-        bool shuffleOn = _demoMedia == null && (canWebShuffle ? _webShuffle == true : _media.Shuffle == true);
+        bool canYmShuffle = ymActive && CanNativeYandexShuffle;
+        bool canShuffle = _demoMedia != null || canWebShuffle || canYmShuffle || _media.CanShuffle;
+        bool shuffleOn = _demoMedia == null && (canWebShuffle ? _webShuffle == true : canYmShuffle ? _ymShuffle : _media.Shuffle == true);
         ShuffleButton.Visibility = hasTrack ? Visibility.Visible : Visibility.Hidden;
         ShuffleButton.Opacity = shuffleOn ? 1 : canShuffle ? 0.50 : 0.24;
         ShuffleButton.Foreground = shuffleOn ? (Brush)FindResource("Accent") : (Brush)FindResource("Fg");
@@ -112,14 +116,17 @@ public partial class MainWindow
             LocalLikeButton.Visibility = Visibility.Collapsed;
         }
 
-        bool liked = hasTrack && (webActive ? siteLiked : localLiked);
+        bool ymLiked = ymActive && _ymLikedIds.Contains(_ymQueue[_ymQueueIndex].Id);
+        bool liked = hasTrack && (webActive ? siteLiked : ymActive ? ymLiked : localLiked);
         LikeButton.Visibility = hasTrack ? Visibility.Visible : Visibility.Hidden;
         LikeButton.Content = liked ? "" : "";
         LikeButton.Opacity = webActive && !canWebLike ? 0.24 : 1;
         LikeButton.Foreground = liked ? new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x8A)) : (Brush)FindResource("Fg");
         LikeButton.ToolTip = webActive
             ? (liked ? L.T("Убрать лайк на сайте") : L.T("Нравится на сайте"))
-            : (liked ? L.T("Убрать из избранного") : L.T("В избранное"));
+            : ymActive
+                ? (liked ? L.T("Убрать лайк в Яндекс Музыке") : L.T("Нравится в Яндекс Музыке"))
+                : (liked ? L.T("Убрать из избранного") : L.T("В избранное"));
     }
 
     private static string LikeKey(MediaSnapshot m) => m.Artist.Length > 0 ? $"{m.Artist} — {m.Title}" : m.Title;
@@ -135,6 +142,11 @@ public partial class MainWindow
         if (_demoMedia == null && EmbeddedMusicControlsActive)
         {
             if (await InvokeWebMusicActionAsync("toggleShuffle")) return;
+        }
+        if (_demoMedia == null && CanNativeYandexShuffle)
+        {
+            ToggleYandexShuffle();
+            return;
         }
         if (_demoMedia == null && _media.CanShuffle)
         {
@@ -161,6 +173,11 @@ public partial class MainWindow
         {
             if (await InvokeWebMusicActionAsync("cycleRepeat")) return;
             ShowKeyPill("\uE8EE", L.T("Повтор недоступен на этой странице"), _lastMedia?.SourceApp, null, kind: "music");
+            return;
+        }
+        if (_demoMedia == null && CanNativeYandexRepeat)
+        {
+            CycleYandexRepeat();
             return;
         }
         if (_demoMedia == null && _media.CanRepeat) { _ = _media.CycleRepeat(); return; }
@@ -209,6 +226,10 @@ public partial class MainWindow
     {
         var m = _lastMedia;
         if (m == null) return;
+        if (_demoMedia == null && IsNativeYandexPlaying)
+        {
+            if (await TryYandexLikeCurrentAsync()) return;
+        }
         if (_demoMedia == null && EmbeddedMusicControlsActive)
         {
             if (await InvokeWebMusicActionAsync("toggleLike"))

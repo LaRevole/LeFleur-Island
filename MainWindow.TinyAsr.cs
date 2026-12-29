@@ -32,6 +32,8 @@ public partial class MainWindow
     private readonly DpdfNetDenoiserService _denoiser = new();
     private readonly VoiceWakeService _wakeService = new();
     private DateTime _wakeFollowUpUntil;
+    private DateTime _lastTinyAsrUseUtc;
+    private DateTime _lastDenoiserUseUtc;
     private int _wakeBusy;
     private float? _duckedPrevVolume;
     private DispatcherTimer? _duckRestoreTimer;
@@ -141,19 +143,15 @@ public partial class MainWindow
         string dll = _settings.TinyAsrDllPath;
         string lang = _settings.TinyAsrLanguage;
         string wakeWord = _settings.TinyAsrWakeWord;
-        bool useDenoiser = _settings.TinyAsrDenoiseEnabled;
-        string denoiserPath = _settings.TinyAsrDenoiserModelPath;
         IntPtr targetWindow = Native.GetForegroundWindow();
 
         _ = Task.Run(async () =>
         {
             try
             {
-                if (useDenoiser)
-                {
-                    var (clean, _) = _denoiser.Enhance(samples, denoiserPath);
-                    samples = clean;
-                }
+                // Skip heavy DPDFNet ONNX denoising on background wake-word triggers to keep idle CPU & RAM low.
+                // DPDFNet still runs on explicit Push-to-Talk and Voice Recorder files.
+                _lastTinyAsrUseUtc = DateTime.UtcNow;
                 var (text, _) = await _tinyAsr.TranscribePcmAsync(samples, model, vad, dll, lang);
                 if (string.IsNullOrWhiteSpace(text)) return;
 
@@ -345,10 +343,12 @@ public partial class MainWindow
         {
             if (useDenoiser)
             {
+                _lastDenoiserUseUtc = DateTime.UtcNow;
                 var (clean, dErr) = _denoiser.Enhance(samples, denoiserPath);
                 if (dErr != null) Log.Write("dpdfnet ptt: " + dErr);
                 samples = clean;
             }
+            _lastTinyAsrUseUtc = DateTime.UtcNow;
             var (text, err) = await _tinyAsr.TranscribePcmAsync(samples, model, vad, dll, lang);
             _ = Dispatcher.BeginInvoke(() =>
             {
@@ -846,6 +846,7 @@ public partial class MainWindow
         {
             try
             {
+                _lastDenoiserUseUtc = DateTime.UtcNow;
                 var pcm = TinyAsrService.ReadWavAs16kMono(wavPath);
                 var (clean, err) = _denoiser.Enhance(pcm, denoiserPath);
                 if (err != null)
@@ -933,6 +934,26 @@ public partial class MainWindow
     }
 
     // ------------------------------------------------------------------ settings UI
+
+    private void MaybeUnloadIdleVoiceModels()
+    {
+        if (_pttListening || _pttBusy || _wakeBusy != 0) return;
+        var now = DateTime.UtcNow;
+        bool freed = false;
+        if (_denoiser.IsLoaded && _lastDenoiserUseUtc != default && (now - _lastDenoiserUseUtc).TotalMinutes >= 2)
+        {
+            _denoiser.Unload();
+            freed = true;
+            Log.Write("dpdfnet: unloaded idle model to save RAM");
+        }
+        if (_tinyAsr.IsLoaded && _lastTinyAsrUseUtc != default && (now - _lastTinyAsrUseUtc).TotalMinutes >= 5)
+        {
+            _tinyAsr.Unload();
+            freed = true;
+            Log.Write("tinyasr: unloaded idle model to save RAM");
+        }
+        if (freed) Native.TrimWorkingSet(collectGc: true);
+    }
 
     private void InitTinyAsrSettingsUi()
     {

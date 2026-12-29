@@ -24,7 +24,7 @@ public partial class MainWindow
     private bool _flagLoadBusy;
     private bool _controlBusy;
     /// <summary>Demo / recording: made-up states, and clicks never touch the real radios, VPN or power.</summary>
-    private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true, ["out"] = false };
+    private readonly Dictionary<string, bool> _demoToggles = new() { ["wifi"] = true, ["bt"] = true, ["air"] = false, ["vpn"] = false, ["clean"] = false, ["sound"] = true, ["out"] = false, ["caffeine"] = false, ["kblock"] = false };
 
     private void InitControlCenter()
     {
@@ -47,6 +47,18 @@ public partial class MainWindow
             return Task.CompletedTask;
         });
         AddToggle("out", "", L.T("Вывод звука"), Color.FromRgb(0x0A, 0x84, 0xFF), SwitchOutput);
+        AddToggle("caffeine", "\uEC32", L.T("Не спать"), Color.FromRgb(0xFF, 0x9F, 0x0A), () =>
+        {
+            if (_caffeine.Active) _caffeine.Stop();
+            else _caffeine.Start(_settings.CaffeineDefaultMinutes);
+            RefreshCaffeineUi();
+            return Task.CompletedTask;
+        });
+        AddToggle("kblock", "\uE765", L.T("Клавиатура"), Color.FromRgb(0xFF, 0x45, 0x3A), () =>
+        {
+            ToggleKeyboardLock();
+            return Task.CompletedTask;
+        });
 
         AddPower("", L.T("Блокировка"), () => Native.LockWorkStation());
         AddPower("", L.T("Сон"), ControlCenter.Sleep);
@@ -55,6 +67,8 @@ public partial class MainWindow
 
         if (_toggles.TryGetValue("vpn", out var vpnTile))
             vpnTile.Circle.ContextMenu = BuildVpnMenu();
+        if (_toggles.TryGetValue("caffeine", out var cafTile))
+            cafTile.Circle.ContextMenu = BuildCaffeineMenu();
 
         _controlTimer.Tick += async (_, _) => await Measure("control", RefreshControlsAsync);
         IsVisibleChanged += (_, _) => UpdateControlTimer();
@@ -208,16 +222,20 @@ public partial class MainWindow
     {
         var icon = new TextBlock
         {
-            Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 18,
+            Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 16,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
-        var circle = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(26), Child = icon, Cursor = Cursors.Hand };
+        var circle = new Border { Width = 46, Height = 46, CornerRadius = new CornerRadius(23), Child = icon, Cursor = Cursors.Hand };
         circle.SetResourceReference(Border.BackgroundProperty, "TileBgHover");
         icon.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
-        var name = new TextBlock { Text = label, FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        var name = new TextBlock
+        {
+            Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 60,
+        };
         var sub = new TextBlock
         {
-            FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 88,
+            FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 60,
         };
         sub.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
@@ -293,6 +311,8 @@ public partial class MainWindow
             Paint("vpn", _demoToggles["vpn"], _demoToggles["vpn"] ? D("Рабочий", "Work") : L.T("выкл."));
             Paint("clean", _demoToggles["clean"], OnOff("clean"));
             Paint("sound", _demoToggles["sound"], OnOff("sound"));
+            Paint("caffeine", _demoToggles["caffeine"], OnOff("caffeine"));
+            Paint("kblock", _demoToggles["kblock"], OnOff("kblock"));
             PaintOutput(DemoOutputs());
             BatteryLine.Visibility = Visibility.Collapsed;
             return;
@@ -313,6 +333,8 @@ public partial class MainWindow
         Paint("clean", _settings.CleanDesktop, _settings.CleanDesktop ? L.T("вкл.") : L.T("выкл."));
         bool? soundOn = _audio.SoundMuted is bool sm ? !sm : null;
         Paint("sound", soundOn, soundOn == null ? L.T("нет") : soundOn == true ? L.T("вкл.") : L.T("выкл."));
+        PaintCaffeineToggle();
+        PaintKeyboardLockToggle();
         PaintOutput(await Task.Run(AudioOutputs.List));
 
         var battery = ControlCenter.Battery();

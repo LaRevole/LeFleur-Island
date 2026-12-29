@@ -387,16 +387,11 @@ public partial class MainWindow
             return true;
         });
 
-        Reorderable("system", SystemPage);
+        Views.TileReorder.Apply(SystemPage, _settings.TileOrder.GetValueOrDefault("system"));
+        Views.TileReorder.Attach(SystemPage,
+            () => { Keep("system", SystemPage); EvenSystemVerticalGaps(); },
+            can: (a, b) => a != SystemCustomizePanel && b != SystemCustomizePanel);
         foreach (var (name, row) in new[] { ("system-load", SystemLoads), ("system-row2", SystemRow2), ("system-row3", SystemRow3) })
-            Reorderable(name, row, () => EvenGaps(row));
-    }
-
-    /// <summary>A row of tiles keeps its gaps between neighbours, not at the ends, whatever their order.</summary>
-    private static void EvenGaps(Panel row)
-    {
-        var tiles = row.Children.OfType<FrameworkElement>().ToList();
-        for (int i = 0; i < tiles.Count; i++)
-            tiles[i].Margin = new Thickness(i == 0 ? 0 : 5, tiles[i].Margin.Top, i == tiles.Count - 1 ? 0 : 5, tiles[i].Margin.Bottom);
+            Reorderable(name, row, () => EvenVisibleGaps(row));
     }
 }

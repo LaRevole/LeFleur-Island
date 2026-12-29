@@ -6,13 +6,12 @@ using DynamicIsland.Services;
 namespace DynamicIsland;
 
 /// <summary>
-/// Caffeine (Keep Awake) UI inside the System tab and folded pill indicator.
+/// Caffeine (Keep Awake) button inside the Control Center (right-click chooses duration) and folded pill indicator.
 /// </summary>
 public partial class MainWindow
 {
     private readonly CaffeineService _caffeine = new();
     private static readonly SolidColorBrush CaffeineRingBrush = new(Color.FromRgb(0xFF, 0x9F, 0x0A));
-    private bool _caffeineUiLoading;
 
     static MainWindow()
     {
@@ -29,50 +28,52 @@ public partial class MainWindow
         RefreshCaffeineUi();
     }
 
-    private void RefreshCaffeineUi()
+    private void RefreshCaffeineUi() => PaintCaffeineToggle();
+
+    private void PaintCaffeineToggle()
     {
-        if (CaffeineToggle == null) return;
-        _caffeineUiLoading = true;
-        bool active = _caffeine.Active;
-        CaffeineToggle.IsChecked = active;
-        if (active)
+        if (!_toggles.ContainsKey("caffeine")) return;
+        if (_caffeine.Active)
         {
             var left = _caffeine.Remaining();
-            CaffeineStatus.Text = left is null
-                ? L.T("Активен · экран не погаснет (∞)")
-                : L.F("Активен · осталось {0}", CaffeineService.FormatRemaining(left));
-            CaffeineStatus.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            var sub = left is null ? "∞" : CaffeineService.FormatRemaining(left);
+            Paint("caffeine", true, sub);
         }
         else
         {
-            CaffeineStatus.Text = L.T("Выключен · обычный сон Windows");
-            CaffeineStatus.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
+            Paint("caffeine", false, L.T("выкл."));
         }
-
-        int sel = active ? _caffeine.DurationMinutes : _settings.CaffeineDefaultMinutes;
-        foreach (var rb in CaffeineDurationRow.Children.OfType<RadioButton>())
-            rb.IsChecked = rb.Tag is string tag && int.TryParse(tag, out int m) && m == sel;
-        _caffeineUiLoading = false;
     }
 
-    private void CaffeineToggle_Click(object sender, RoutedEventArgs e)
+    private ContextMenu BuildCaffeineMenu()
     {
-        if (_caffeineUiLoading) return;
-        if (CaffeineToggle.IsChecked == true)
-            _caffeine.Start(_settings.CaffeineDefaultMinutes);
-        else
-            _caffeine.Stop();
-        RefreshCaffeineUi();
-    }
-
-    private void CaffeineDuration_Checked(object sender, RoutedEventArgs e)
-    {
-        if (_caffeineUiLoading || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out int mins))
-            return;
-        _settings.CaffeineDefaultMinutes = mins;
-        _settings.Save();
-        if (_caffeine.Active) _caffeine.Start(mins);
-        RefreshCaffeineUi();
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) =>
+        {
+            menu.Items.Clear();
+            int sel = _caffeine.Active ? _caffeine.DurationMinutes : _settings.CaffeineDefaultMinutes;
+            foreach (var (mins, label) in new[] { (30, L.T("30 мин")), (60, L.T("1 ч")), (180, L.T("3 ч")), (0, L.T("Бессрочно (∞)")) })
+            {
+                int m = mins;
+                var item = new MenuItem { Header = label, IsChecked = sel == m };
+                item.Click += (_, _) =>
+                {
+                    _settings.CaffeineDefaultMinutes = m;
+                    _settings.Save();
+                    _caffeine.Start(m);
+                    RefreshCaffeineUi();
+                };
+                menu.Items.Add(item);
+            }
+            if (_caffeine.Active)
+            {
+                menu.Items.Add(new Separator());
+                var off = new MenuItem { Header = L.T("Выключить") };
+                off.Click += (_, _) => { _caffeine.Stop(); RefreshCaffeineUi(); };
+                menu.Items.Add(off);
+            }
+        };
+        return menu;
     }
 
     private string CaffeinePillText()

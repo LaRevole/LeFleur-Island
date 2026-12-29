@@ -36,7 +36,12 @@ public partial class MainWindow
         List<AudioService.AppSound> apps = _demoMedia != null
             ? [new("Spotify", 0.8f, false), new("Discord", 0.6f, false), new("chrome", 0.45f, false)]   // screenshots show nobody's real programs
             : _audio.AppSounds();
-        MixerTile.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var mixerVis = apps.Count > 0 && !_settings.HiddenSystemBlocks.Contains("mixer") ? Visibility.Visible : Visibility.Collapsed;
+        if (MixerTile.Visibility != mixerVis)
+        {
+            MixerTile.Visibility = mixerVis;
+            EvenSystemVerticalGaps();
+        }
         if (MixerCount != null)
             MixerCount.Text = apps.Count.ToString();
         ApplyMixerCollapse();

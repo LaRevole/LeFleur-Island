@@ -382,6 +382,9 @@
               </Grid>
             </Border>
             <TextBlock x:Name="ExpandedTime" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <Button x:Name="SystemCustomizeButton" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="12"
+                    Content="&#xE90F;" Margin="0,0,2,0" Visibility="Collapsed"
+                    ToolTip="Настроить блоки вкладки «Система»" Click="SystemCustomizeToggle_Click"/>
             <RadioButton x:Name="TabSettings" Style="{StaticResource TabButton}" GroupName="Tabs" Content="Настройки" Tag="&#xE713;" Checked="Tab_Checked"/>
             <Button x:Name="PinButton" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="12" Content="&#xE718;"
                     ToolTip="Закрепить открытым" Click="PinButton_Click"/>
@@ -660,9 +663,41 @@
                   <TextBlock x:Name="MusicQueryHint" Text="Песня, исполнитель или станция" Style="{StaticResource Muted}" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 </Grid>
               </DockPanel>
-              <ScrollViewer x:Name="MusicResultsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="190" Margin="0,8,0,0" Visibility="Collapsed">
-                <StackPanel x:Name="MusicResults"/>
+              <ScrollViewer x:Name="MusicResultsScroll" Style="{StaticResource ThinScrollViewer}" VerticalScrollBarVisibility="Auto" MaxHeight="190" Margin="0,8,0,0" Visibility="Collapsed">
+                <StackPanel x:Name="MusicResults" Margin="0,0,4,0"/>
               </ScrollViewer>
+              <Border x:Name="YandexPanel" Style="{StaticResource Tile}" Margin="0,8,0,0" Visibility="Collapsed">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="YandexWaveBtn" Style="{StaticResource AccentPill}" Padding="11,4" FontSize="11.5" Margin="0,0,6,0"
+                              Content="Моя волна" Click="YandexWave_Click" Visibility="Collapsed"/>
+                      <Button x:Name="YandexLikesBtn" Style="{StaticResource ToolChip}" Padding="10,4" FontSize="11.5" Margin="0,0,6,0"
+                              Content="Мне нравится" Click="YandexLikes_Click" Visibility="Collapsed"/>
+                      <Button x:Name="YandexShuffleBtn" Style="{StaticResource IconButton}" Content="&#xE8B1;" FontSize="12" Width="28" Height="28"
+                              Margin="0,0,2,0" ToolTip="Случайный порядок" Click="YandexShuffle_Click" Visibility="Collapsed"/>
+                      <Button x:Name="YandexWebBtn" Style="{StaticResource IconButton}" Content="&#xE774;" FontSize="12" Width="28" Height="28"
+                              Margin="0,0,2,0" ToolTip="Веб-версия (WebView2)" Click="YandexWeb_Click"/>
+                      <Button x:Name="YandexLogoutBtn" Style="{StaticResource IconButton}" Content="&#xE7E8;" FontSize="12" Width="28" Height="28"
+                              Margin="0,0,2,0" ToolTip="Выйти из Яндекс Музыки" Click="YandexLogout_Click" Visibility="Collapsed"/>
+                      <Button x:Name="YandexCloseBtn" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="11" Width="28" Height="28"
+                              ToolTip="Скрыть" Click="YandexClose_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource Caption}" Text="Яндекс Музыка" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="YandexAccountText" FontSize="11" Foreground="{DynamicResource Fg3}"
+                                 Margin="8,1,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <TextBlock x:Name="YandexStatusText" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"
+                             Margin="0,0,0,6" Visibility="Collapsed"/>
+                  <StackPanel x:Name="YandexAuthHost" Visibility="Collapsed"/>
+                  <ScrollViewer x:Name="YandexListScroll" Style="{StaticResource ThinScrollViewer}"
+                                VerticalScrollBarVisibility="Auto" MaxHeight="196" PanningMode="VerticalOnly" Visibility="Collapsed">
+                    <StackPanel x:Name="YandexTrackList" Margin="0,0,4,0"/>
+                  </ScrollViewer>
+                </StackPanel>
+              </Border>
               <StackPanel x:Name="RecognizePanel" Visibility="Collapsed"/>
               <Border x:Name="AmbientPanel" Style="{StaticResource Tile}" Margin="0,8,0,0" Visibility="Collapsed">
                 <StackPanel>
@@ -1229,18 +1264,34 @@
 
             <!-- ======== SYSTEM ======== -->
             <StackPanel x:Name="SystemPage" Width="600" Visibility="Collapsed">
-              <!-- control centre: radios, VPN, clean desktop, dock, power -->
-              <Border Uid="control" Style="{StaticResource Tile}" Margin="0,0,0,10">
+              <Border x:Name="SystemCustomizePanel" Style="{StaticResource Tile}" Margin="0,0,0,10" Padding="12,10" Visibility="Collapsed">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button Style="{StaticResource GhostPill}" Padding="9,3" FontSize="11" Margin="0,0,4,0"
+                              Content="Показать все" Click="SystemBlocksShowAll_Click"/>
+                      <Button Style="{StaticResource GhostPill}" Padding="9,3" FontSize="11"
+                              Content="Сбросить порядок" Click="SystemBlocksResetOrder_Click"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="БЛОКИ ВО ВКЛАДКЕ «СИСТЕМА»" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <WrapPanel x:Name="SystemCustomizeChips"/>
+                  <TextBlock Style="{StaticResource Muted}" FontSize="10.5" Margin="0,4,0,0"
+                             Text="Порядок блоков меняется через Ctrl + перетаскивание"/>
+                </StackPanel>
+              </Border>
+              <!-- control centre: radios, VPN, clean desktop, sound, caffeine, keyboard lock, power -->
+              <Border Uid="control" Style="{StaticResource Tile}" Margin="0,0,0,0">
                 <StackPanel>
                   <DockPanel>
                     <TextBlock x:Name="BatteryLine" DockPanel.Dock="Right" Style="{StaticResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
                     <TextBlock Style="{StaticResource Caption}" Text="ПУНКТ УПРАВЛЕНИЯ" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <UniformGrid x:Name="ControlTiles" Columns="7" Margin="0,12,0,0"/>
+                  <UniformGrid x:Name="ControlTiles" Columns="9" Margin="0,12,0,0"/>
                   <WrapPanel x:Name="PowerButtons" Margin="0,10,0,0"/>
                 </StackPanel>
               </Border>
-              <Border x:Name="MixerTile" Style="{StaticResource Tile}" Margin="0,0,0,10" Visibility="Collapsed">
+              <Border x:Name="MixerTile" Uid="mixer" Style="{StaticResource Tile}" Margin="0,10,0,0" Visibility="Collapsed">
                 <StackPanel>
                   <DockPanel>
                     <Button x:Name="MixerToggleBtn" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
@@ -1257,39 +1308,7 @@
                   </ScrollViewer>
                 </StackPanel>
               </Border>
-              <UniformGrid Columns="2" Margin="0,0,0,10">
-                <Border Uid="caffeine" Style="{StaticResource Tile}" Margin="0,0,5,0">
-                  <StackPanel>
-                    <DockPanel>
-                      <CheckBox x:Name="CaffeineToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center" Click="CaffeineToggle_Click"/>
-                      <StackPanel>
-                        <TextBlock Style="{StaticResource Caption}" Text="НЕ СПАТЬ (CAFFEINE)"/>
-                        <TextBlock x:Name="CaffeineStatus" Style="{StaticResource Muted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Text="Выключен · обычный сон Windows"/>
-                      </StackPanel>
-                    </DockPanel>
-                    <WrapPanel x:Name="CaffeineDurationRow" Margin="0,8,0,0">
-                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="30" Content="30 мин" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
-                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="60" Content="1 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
-                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="180" Content="3 ч" Margin="0,0,4,0" Checked="CaffeineDuration_Checked"/>
-                      <RadioButton Style="{StaticResource Segment}" GroupName="CaffeineDur" Tag="0" Content="∞" Checked="CaffeineDuration_Checked"/>
-                    </WrapPanel>
-                  </StackPanel>
-                </Border>
-                <Border Uid="kblock" Style="{StaticResource Tile}" Margin="5,0,0,0">
-                  <StackPanel>
-                    <DockPanel>
-                      <CheckBox x:Name="KbLockToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="0" VerticalAlignment="Center" Click="KbLockToggle_Click"/>
-                      <StackPanel>
-                        <TextBlock Style="{StaticResource Caption}" Text="ЗАМОК КЛАВИАТУРЫ"/>
-                        <TextBlock x:Name="KbLockStatus" Style="{StaticResource Muted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Text="Для чистки или кота на клавишах"/>
-                      </StackPanel>
-                    </DockPanel>
-                    <TextBlock Style="{StaticResource Muted}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap"
-                               Text="Мышь остаётся активной · разблокировка: клик по баннеру или Esc ×5."/>
-                  </StackPanel>
-                </Border>
-              </UniformGrid>
-              <UniformGrid x:Name="SystemLoads" Columns="3">
+              <UniformGrid x:Name="SystemLoads" Columns="3" Margin="0,10,0,0">
                 <Border Uid="cpu" Style="{StaticResource Tile}" Margin="0,0,5,0">
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="ПРОЦЕССОР"/>
@@ -1423,6 +1442,42 @@
                       <RadioButton GroupName="CpuBoostDc" Style="{StaticResource Segment}" Content="Агресс." Tag="2" Checked="CpuBoostDc_Checked"/>
                     </WrapPanel>
                   </Grid>
+                </StackPanel>
+              </Border>
+              <Border Uid="ramclean" Style="{StaticResource Tile}" Margin="0,10,0,0" Padding="12,8">
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <CheckBox x:Name="MemoryAutoCleanSwitch" Style="{StaticResource Switch}" Margin="0,0,6,0"
+                                ToolTip="Автоочистка при достижении порога (кулдаун 5 мин)"
+                                Click="MemoryCleanOption_Changed"/>
+                      <Button x:Name="MemoryAutoCleanThresholdBtn" Style="{StaticResource ToolChip}" Padding="8,3" FontSize="11"
+                              Margin="0,0,6,0" Content="90%" ToolTip="Порог автоочистки ОЗУ"
+                              Click="MemoryAutoCleanThreshold_Click"/>
+                      <Button Style="{StaticResource IconButton}" Width="26" Height="26" FontSize="11" Margin="0,0,6,0"
+                              Content="&#xE713;" ToolTip="Области очистки памяти"
+                              Click="MemoryCleanToggleOptions_Click"/>
+                      <Button x:Name="MemoryCleanNowBtn" Style="{StaticResource AccentPill}" Padding="12,4" FontSize="11.5"
+                              Content="Очистить" Click="MemoryCleanNow_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource Caption}" Text="ОЧИСТКА ОЗУ" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="RamCleanStatusText" Style="{StaticResource Muted}" FontSize="11"
+                                 Margin="8,1,0,0" VerticalAlignment="Center" Text="—"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <StackPanel x:Name="MemoryCleanOptionsPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                    <WrapPanel>
+                      <CheckBox x:Name="MemCleanWorkingSetCb" Style="{StaticResource ChipToggle}" Content="Working set" Click="MemoryCleanOption_Changed"/>
+                      <CheckBox x:Name="MemCleanSystemFileCacheCb" Style="{StaticResource ChipToggle}" Content="System file cache" Click="MemoryCleanOption_Changed"/>
+                      <CheckBox x:Name="MemCleanLowPriorityStandbyCb" Style="{StaticResource ChipToggle}" Content="Standby list (without priority)" Click="MemoryCleanOption_Changed"/>
+                      <CheckBox x:Name="MemCleanModifiedFileCacheCb" Style="{StaticResource ChipToggle}" Content="Modified file cache" Click="MemoryCleanOption_Changed"/>
+                      <CheckBox x:Name="MemCleanRegistryCacheCb" Style="{StaticResource ChipToggle}" Content="Registry cache (Win8.1+)" Click="MemoryCleanOption_Changed"/>
+                      <CheckBox x:Name="MemCleanCombineListsCb" Style="{StaticResource ChipToggle}" Content="Combine memory lists (Win10+)" Click="MemoryCleanOption_Changed"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="MemCleanPrivilegeNote" Style="{StaticResource Muted}" FontSize="10.5"
+                               TextWrapping="Wrap" Margin="0,4,0,0"/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
               <Border Uid="monitorbrightness" Style="{StaticResource Tile}" Margin="0,10,0,0" Padding="12,8">
@@ -1667,7 +1722,7 @@
                     <CheckBox x:Name="DownloadsWatchSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
                               ToolTip="Фоновая проверка папки «Загрузки» для прогресса в пилюле" Content="Отслеживать папку Загрузки"/>
                     <CheckBox x:Name="HardwareMonitorSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
-                              ToolTip="Загрузка счётчиков ЦП/GPU Windows (PDH) и датчиков температур (~20–50 МБ ОЗУ)" Content="Мониторинг ЦП, GPU и датчиков (PDH)"/>
+                              ToolTip="Загрузка счётчиков ЦП/GPU Windows (PDH), датчиков температур и алертов перегрева/ОЗУ (~20–50 МБ ОЗУ)" Content="Мониторинг ЦП, GPU и датчиков (PDH)"/>
                     <CheckBox x:Name="AggressiveTrimSwitch" Style="{StaticResource Switch}" Click="Opt_Click"
                               ToolTip="Освобождает кэш .NET и подрезает процессы WebView2 при каждом сворачивании острова" Content="Очищать ОЗУ и WebView2 при сворачивании"/>
                     <TextBlock x:Name="PerfStatusText" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,8"/>
@@ -1704,6 +1759,31 @@
                     </WrapPanel>
                     <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"
                                Text="Порядок плиток меняется прямо на острове: зажмите Ctrl и перетащите плитку — на «Главной» и во вкладке «Система»."/>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource GhostPill}" Padding="9,3" FontSize="11" Margin="0,0,4,0"
+                                Content="Показать все" Click="SystemBlocksShowAll_Click"/>
+                        <Button Style="{StaticResource GhostPill}" Padding="9,3" FontSize="11"
+                                Content="Сбросить порядок" Click="SystemBlocksResetOrder_Click"/>
+                      </StackPanel>
+                      <TextBlock Style="{StaticResource Caption}" Text="БЛОКИ ВО ВКЛАДКЕ «СИСТЕМА»" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <WrapPanel x:Name="SettingsSystemBlocksChips"/>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="ОБЛАСТЬ УВЕДОМЛЕНИЙ (ТРЕЙ)" Margin="0,0,0,8"/>
+                    <CheckBox x:Name="ShowTrayIconSwitch" Style="{StaticResource Switch}" Click="TraySettings_Click"
+                              Content="Показывать значок LFI в трее"
+                              ToolTip="При скрытии остров по-прежнему открывается горячей клавишей Ctrl+Alt+I"/>
+                    <CheckBox x:Name="ShowRamTrayIconSwitch" Style="{StaticResource Switch}" Click="TraySettings_Click"
+                              Content="Значок загрузки ОЗУ в трее (клик — очистить)"
+                              ToolTip="Отдельный компактный индикатор процента ОЗУ в трее без нагрузки PDH/WMI"/>
                   </StackPanel>
                 </Border>
                 <StackPanel x:Name="IslandHost"/>

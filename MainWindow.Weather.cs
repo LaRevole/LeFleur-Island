@@ -67,13 +67,14 @@ public partial class MainWindow
             // Typical right after Windows starts: the island is up before the network is.
             // The city is still saved - just try again soon (5 s, 10 s, 20 s … up to a minute).
             _weatherFailures++;
-            if (_weatherFailures == 1 || _weatherFailures % 20 == 0) Log.Write("weather: " + ex.Message);
-            var retry = TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Pow(2, Math.Min(4, _weatherFailures - 1))));
+            if (_weatherFailures == 1 || _weatherFailures % 10 == 0) Log.Write("weather: " + ex.Message);
+            // Exponential backoff starting above the 12 s HTTP timeout so retries never overlap and spam.
+            var retry = TimeSpan.FromSeconds(Math.Min(300, 30 * Math.Pow(2, Math.Min(4, _weatherFailures - 1))));
             _weatherRefresh.Interval = retry;
             WeatherStatus.Text = L.F("Нет связи, повторю через {0} с", (int)retry.TotalSeconds);
             if (!_weatherLoaded) HomeWDesc.Text = L.F("{0} · жду сеть…", _settings.City);
         }
-        catch (Exception ex) { Log.Write("weather: an older request (" + city + "): " + ex.GetType().Name); }   // the newer one tells
+        catch (Exception) { }   // superseded by a newer request
     }
 
     /// <summary>Tests: the weather on screen is made up; real updates (the user's city) must not replace it.</summary>

@@ -200,8 +200,50 @@ public sealed class Settings
     public Dictionary<string, int> AmbientLevels { get; set; } = [];
     /// <summary>Show a standalone floating camera indicator dot beside the island when the camera is in use.</summary>
     public bool ShowCameraSideDot { get; set; } = true;
+    /// <summary>Use lightweight native Yandex Music API client instead of WebView2 (~5 MB vs ~300 MB RAM).</summary>
+    public bool YandexNativeClient { get; set; } = true;
+    private string _yandexTokenSealed = "";
+    private string _yandexToken = "";
+
+    [JsonIgnore]
+    public string YandexMusicToken
+    {
+        get => _yandexToken;
+        set
+        {
+            _yandexToken = value ?? "";
+            Log.Hide(_yandexToken);
+            _yandexTokenSealed = Seal(_yandexToken);
+        }
+    }
+
+    /// <summary>DPAPI-encrypted Yandex Music OAuth token (CurrentUser scope, never exported).</summary>
+    public string YandexMusicTokenSealed
+    {
+        get => _yandexTokenSealed;
+        set
+        {
+            _yandexTokenSealed = value ?? "";
+            _yandexToken = Unseal(_yandexTokenSealed);
+            Log.Hide(_yandexToken);
+        }
+    }
+
     /// <summary>Alert via outside-the-island KeyPill on high CPU/GPU temp (85°C+) or critical RAM (99%).</summary>
     public bool ResourceAlertsEnabled { get; set; } = true;
+    /// <summary>Tray icon visibility options and hidden blocks on the System tab.</summary>
+    public bool ShowTrayIcon { get; set; } = true;
+    public bool ShowRamTrayIcon { get; set; }
+    public List<string> HiddenSystemBlocks { get; set; } = [];
+    /// <summary>Built-in RAM cleanup options (regular priority Standby list is intentionally excluded).</summary>
+    public bool MemoryAutoClean { get; set; }
+    public int MemoryAutoCleanThreshold { get; set; } = 90;
+    public bool MemoryCleanWorkingSet { get; set; } = true;
+    public bool MemoryCleanSystemFileCache { get; set; } = true;
+    public bool MemoryCleanLowPriorityStandby { get; set; } = true;
+    public bool MemoryCleanModifiedFileCache { get; set; } = true;
+    public bool MemoryCleanRegistryCache { get; set; } = true;
+    public bool MemoryCleanCombineLists { get; set; } = true;
     /// <summary>Enable the opt-in local HTTP/JSON Plugin API on 127.0.0.1.</summary>
     public bool PluginApiEnabled { get; set; }
     /// <summary>Loopback port for the local Plugin API (default: 29342).</summary>
@@ -1080,7 +1122,11 @@ public sealed class Settings
         nameof(TypingSounds), nameof(TypingSoundPack), nameof(TypingSoundVolume),
         nameof(TypingSoundPitchJitter), nameof(TypingSoundMuteInGames), nameof(TypingSoundMuteInCalls),
         nameof(ScheduleEnabled), nameof(ShowScheduleInPill), nameof(ShowScheduleWithKaraoke),
-        nameof(PluginApiEnabled), nameof(ResourceAlertsEnabled),
+        nameof(PluginApiEnabled), nameof(ResourceAlertsEnabled), nameof(YandexNativeClient),
+        nameof(ShowTrayIcon), nameof(ShowRamTrayIcon), nameof(HiddenSystemBlocks),
+        nameof(MemoryAutoClean), nameof(MemoryAutoCleanThreshold),
+        nameof(MemoryCleanWorkingSet), nameof(MemoryCleanSystemFileCache), nameof(MemoryCleanLowPriorityStandby),
+        nameof(MemoryCleanModifiedFileCache), nameof(MemoryCleanRegistryCache), nameof(MemoryCleanCombineLists),
         nameof(PomodoroFocus), nameof(PomodoroWorkMin), nameof(PomodoroBreakMin), nameof(PomodoroLongMin),
         nameof(WaterGoal), nameof(TranslateTo), nameof(ChatProvider), nameof(GeminiVoice), nameof(GeminiVoiceVolume),
 

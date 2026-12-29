@@ -83,7 +83,7 @@ public class V240SyncTests
             "x:Name=\"CpuSensorText\"",
             "x:Name=\"GpuSensorText\"",
             "x:Name=\"AntigravityHooksButton\"",
-            "Columns=\"7\"",
+            "Columns=\"9\"",
         ];
         foreach (var item in requiredV240Controls)
             Assert.Contains(item, xaml);

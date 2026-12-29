@@ -431,7 +431,7 @@ public partial class MainWindow
     }
 
     private void PlayPause_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); _ = _media.TogglePlayPause(); }
-    private void Next_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); } _ = _media.Next(); }
+    private void Next_Click(object sender, RoutedEventArgs e) { ResumeEmbeddedMusicIfNeeded(); if (_ownRepeatKey != null) { _ownRepeatKey = null; RefreshMusicExtras(); } if (TryYandexNextTrack()) return; _ = _media.Next(); }
     private void Prev_Click(object sender, RoutedEventArgs e)
     {
         ResumeEmbeddedMusicIfNeeded();
@@ -442,6 +442,7 @@ public partial class MainWindow
             _ = SeekMediaAsync(TimeSpan.Zero);
             return;
         }
+        if (TryYandexPrevTrack()) return;
         _ = _media.Previous();
     }
 

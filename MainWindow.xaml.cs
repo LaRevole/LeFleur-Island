@@ -220,7 +220,8 @@ public partial class MainWindow : Window
         _gaze.Start();
         _watch.Start();
         ScheduleBlink();
-        Safely("tray", CreateTray);
+        Safely("tray", () => { CreateTray(); ApplyTrayVisibility(); });
+        Safely("system customize", InitSystemCustomize);
 
         if (rescued)
             _ = Dispatcher.InvokeAsync(() => ShowToast("\uE7BA", L.T("Включена облегчённая графика"),
@@ -3840,6 +3841,7 @@ public partial class MainWindow : Window
         _deviceBatteries.Dispose();
         ShutdownTinyAsr();
         ShutdownControlCenter(); // taskbar and desktop icons come back
+        DisposeRamTray();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         if (_recording.IsRecording) _recording.Stop();
         _voiceRec.Dispose();
@@ -4575,6 +4577,11 @@ public partial class MainWindow : Window
         SwapPages(next, slide);   // the page that was on screen slips away while the new one comes in
         Reveal(next, 0.98, slide, 0);
         UpdatePageDots();
+        bool isSystem = TabSystem.IsChecked == true;
+        if (SystemCustomizeButton != null)
+            SystemCustomizeButton.Visibility = isSystem ? Visibility.Visible : Visibility.Collapsed;
+        if (!isSystem && SystemCustomizePanel != null)
+            SystemCustomizePanel.Visibility = Visibility.Collapsed;
         FitTabStrip();   // each page has its own width
         ApplyTabBackground();
         if (_mode == Mode.Expanded)

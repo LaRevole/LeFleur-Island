@@ -30,24 +30,16 @@ public partial class MainWindow
         RefreshKeyboardLockUi();
     }
 
-    private void RefreshKeyboardLockUi()
+    private void RefreshKeyboardLockUi() => PaintKeyboardLockToggle();
+
+    private void PaintKeyboardLockToggle()
     {
-        if (KbLockToggle == null || KbLockStatus == null) return;
+        if (!_toggles.ContainsKey("kblock")) return;
         bool locked = _keyboardLock.IsLocked;
-        KbLockToggle.IsChecked = locked;
-        if (locked)
-        {
-            KbLockStatus.Text = L.T("Заблокирована · Esc ×5 или клик");
-            KbLockStatus.SetResourceReference(TextBlock.ForegroundProperty, "Warm");
-        }
-        else
-        {
-            KbLockStatus.Text = L.T("Для чистки или кота на клавишах");
-            KbLockStatus.SetResourceReference(TextBlock.ForegroundProperty, "Fg3");
-        }
+        Paint("kblock", locked, locked ? L.T("блок.") : L.T("выкл."));
     }
 
-    private void KbLockToggle_Click(object sender, RoutedEventArgs e)
+    private void ToggleKeyboardLock()
     {
         if (_keyboardLock.IsLocked)
         {

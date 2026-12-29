@@ -483,6 +483,27 @@ public sealed class AtollPlayer
         Start(Item(new Uri(station.Url), station.Name));
     }
 
+    /// <summary>Plays a direct HTTPS audio stream (e.g. native Yandex Music) with full Windows SMTC metadata.</summary>
+    public void PlayStream(string url, string title, string artist, string? coverUrl, Action? onEnded = null)
+    {
+        Close();
+        Radio = false;
+        var item = new MediaPlaybackItem(MediaSource.CreateFromUri(new Uri(url)));
+        var d = item.GetDisplayProperties();
+        d.Type = global::Windows.Media.MediaPlaybackType.Music;
+        d.MusicProperties.Title = title;
+        d.MusicProperties.Artist = artist;
+        if (!string.IsNullOrWhiteSpace(coverUrl) && Uri.TryCreate(coverUrl, UriKind.Absolute, out var coverUri))
+            d.Thumbnail = RandomAccessStreamReference.CreateFromUri(coverUri);
+        item.ApplyDisplayProperties(d);
+        Start(item);
+        if (onEnded != null && _player != null)
+        {
+            var cur = _player;
+            cur.MediaEnded += (_, _) => { if (ReferenceEquals(_player, cur)) onEnded(); };
+        }
+    }
+
     /// <summary>Plays this file and goes on through the list.</summary>
     public void PlayFiles(IReadOnlyList<string> files, int index)
     {

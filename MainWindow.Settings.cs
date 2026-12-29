@@ -223,6 +223,8 @@ public partial class MainWindow
         DownloadsWatchSwitch.IsChecked = _settings.WatchDownloads;
         HardwareMonitorSwitch.IsChecked = _settings.HardwareMonitor;
         AggressiveTrimSwitch.IsChecked = _settings.AggressiveMemoryTrim;
+        ShowTrayIconSwitch.IsChecked = _settings.ShowTrayIcon;
+        ShowRamTrayIconSwitch.IsChecked = _settings.ShowRamTrayIcon;
         UpdatePerfStatusText();
         if (OpenHotkeyBox.Items.Count == 0)
         {
@@ -714,6 +716,7 @@ public partial class MainWindow
         RenderClipboard();
 
         if (_settings.AggressiveMemoryTrim) Native.TrimWorkingSet(collectGc: true);
+        UpdateSystemLoadsVisibility();
         UpdatePerfStatusText();
         UpdateLive();
     }

@@ -406,8 +406,9 @@ public partial class MainWindow
     {
         NewYearMinute();
         if (_slowCount % 15 == 7) WatchMemory();
+        if (_slowCount % 30 == 12) MaybeUnloadIdleVoiceModels();
         if (_slowCount % 60 == 45 && _mode == Mode.Compact && !Morphing && _musicWeb == null && _chat == null && !_gameFront && !_gameMode)
-            Native.TrimWorkingSet(collectGc: false);
+            Native.TrimWorkingSet(collectGc: _settings.AggressiveMemoryTrim);
         CheckAlarms();
         TrackExternalWindow();
         _pinWindow.Prune(_hwnd);
@@ -530,10 +531,13 @@ public partial class MainWindow
         }
 
         bool systemVisible = _mode == Mode.Expanded && TabSystem.IsChecked == true;
-        bool alertCheck = _settings.ResourceAlertsEnabled && !Settings.Safe && _slowCount % 10 == 4;
+        if (_settings.ShowRamTrayIcon && _slowCount % 3 == 1) UpdateRamTrayIcon();
+        if (_slowCount % 15 == 9) MaybeAutoCleanMemory();
+        // Resource alerts strictly follow the HardwareMonitor (PDH) toggle: when off, zero PDH/sensor polling runs.
+        bool alertCheck = _settings.HardwareMonitor && _settings.ResourceAlertsEnabled && !Settings.Safe && _slowCount % 15 == 4;
         // the pill's own line shows the load or the temperatures: read them for it too (the sensors every few seconds)
         bool pillTemps = PillWants("cputemp", "gputemp") && _slowCount % 4 == 0;
-        if ((_settings.HardwareMonitor && (_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) || alertCheck) && !_statsBusy)
+        if (_settings.HardwareMonitor && (_gameMode || systemVisible || pillTemps || alertCheck || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
         {
             _statsBusy = true;
             var snap = await Task.Run(_stats.Sample);
@@ -677,12 +681,13 @@ public partial class MainWindow
 
     private async Task RefreshSystemAsync(bool full)
     {
+        UpdateSystemLoadsVisibility();
+        RefreshMemoryCleanUi();
         if (!_settings.HardwareMonitor && _demoMedia == null)
         {
             CpuText.Text = GpuText.Text = RamText.Text = "—";
             CpuBar.ScaleX = GpuBar.ScaleX = RamBar.ScaleX = 0;
-            CpuSensorText.Text = L.T("Мониторинг ЦП/GPU отключён в настройках");
-            CpuSensorText.Visibility = Visibility.Visible;
+            CpuSensorText.Visibility = Visibility.Collapsed;
             GpuSensorText.Visibility = Visibility.Collapsed;
         }
         else

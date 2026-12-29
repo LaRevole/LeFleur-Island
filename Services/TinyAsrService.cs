@@ -324,7 +324,7 @@ public sealed class TinyAsrService : IDisposable
                 return reason;
             }
 
-            uint threads = (uint)Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+            uint threads = (uint)Math.Clamp(Environment.ProcessorCount / 4, 1, 2);
             _setThreads(_models, threads);
             _loadedKey = key;
             Log.Write($"tinyasr: loaded {Path.GetFileName(modelPath)} (api v{apiVer}, threads={threads})");
